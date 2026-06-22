@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { playSound, getPitchRollSound } from '../../lib/sounds';
+import { playSound } from '../../lib/sounds';
 
 interface DiceSpinnerProps {
     cx: number;
@@ -18,8 +18,6 @@ interface DiceSpinnerProps {
     swingRoll?: number;
     /** True if this client is the batting team */
     iAmBatting?: boolean;
-    /** Current pitcher's cardId for custom roll sounds */
-    pitcherCardId?: string;
     /** "svg" (default) renders inside the parent game-board SVG using the
      *  cx/botY props as positioning anchors. "html" renders a compact flex
      *  row of HTML elements (cx/botY ignored). */
@@ -64,7 +62,6 @@ export default function DiceSpinner({
     pitchRoll, pitchControl = 0, fatiguePenalty = 0, controlModifier = 0,
     pitchTotal, batterOnBase, usedPitcherChart, swingRoll,
     iAmBatting = false,
-    pitcherCardId,
     layout = 'svg',
 }: DiceSpinnerProps) {
     const [displayValue, setDisplayValue] = useState<number>(roll || 1);
@@ -85,7 +82,7 @@ export default function DiceSpinner({
         prevKeyRef.current = triggerKey;
         cleanup();
         setSpinning(true);
-        playSound(rollType === 'pitch' && pitcherCardId ? getPitchRollSound(pitcherCardId) : 'dice-roll');
+        playSound('dice-roll');
         setSettled(false);
         intervalRef.current = setInterval(() => {
             setDisplayValue(Math.floor(Math.random() * 20) + 1);

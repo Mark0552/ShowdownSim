@@ -205,9 +205,7 @@ function MobileRollBox({ roll, onSpinComplete }: {
         }
         lastKeyRef.current = roll.triggerKey;
         setSpinning(true);
-        // Mobile sound parity with desktop's DiceSpinner. Desktop plays a
-        // per-pitcher sound (getPitchRollSound), but on mobile we keep it
-        // simple and always play the standard dice-roll. Without this,
+        // Mobile sound parity with desktop's DiceSpinner. Without this,
         // mobile users heard nothing on rolls — DiceSpinner is not mounted
         // on mobile, so its own playSound call never fired.
         playSound('dice-roll');
@@ -860,24 +858,6 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
         }
     }, [state.halfInning, state.inning, diceAnimating, state.isOver]);
 
-    // Brad Radke entrance — plays once per half-inning he's the active fielder.
-    // Fires after switch-sides (queued; FIFO) and on the very first inning after
-    // the SP roll if he's the home team's chosen starter.
-    const RADKE_CARD_ID = "Brad Radke|'04|UL|204|Twins";
-    const radkePlayedRef = useRef<string>('');
-    useEffect(() => {
-        if (diceAnimating) return;
-        if (state.isOver) return;
-        if (state.phase === 'sp_roll') return;
-        const fieldingPitcher = state.halfInning === 'top' ? state.homeTeam.pitcher : state.awayTeam.pitcher;
-        if (!fieldingPitcher || fieldingPitcher.cardId !== RADKE_CARD_ID) return;
-        const key = `${state.inning}-${state.halfInning}`;
-        if (radkePlayedRef.current === key) return;
-        radkePlayedRef.current = key;
-        // Queue after switch-sides; first inning has no transition sound to wait for
-        queueSound('radke-alert', 1500);
-    }, [state.inning, state.halfInning, state.phase, state.homeTeam.pitcher.cardId, state.awayTeam.pitcher.cardId, diceAnimating, state.isOver]);
-
     // Frozen display values for field visuals during dice animation
     const displayBases = frozenRef.current.bases;
     const displayOuts = frozenRef.current.outs;
@@ -1368,7 +1348,6 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                         usedPitcherChart={state.usedPitcherChart}
                         swingRoll={state.lastSwingRoll}
                         iAmBatting={iAmBatting}
-                        pitcherCardId={pitcher.cardId}
                     />
                 )}
 
