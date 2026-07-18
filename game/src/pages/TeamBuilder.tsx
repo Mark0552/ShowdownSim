@@ -224,6 +224,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         filters={effectiveFilters}
                         options={filterOptions}
                         onChange={updateFilter}
+                        onRulesChange={(rules) => setFilters(prev => ({ ...prev, rules }))}
                         onClear={clearFilters}
                         resultCount={filteredCards.length}
                         totalCount={cards.length}

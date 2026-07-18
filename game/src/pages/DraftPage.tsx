@@ -324,6 +324,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                         filters={filters}
                         options={filterOptions}
                         onChange={(key, value) => setFilters(prev => ({ ...prev, [key]: value }))}
+                        onRulesChange={(rules) => setFilters(prev => ({ ...prev, rules }))}
                         onClear={() => setFilters({ ...DEFAULT_FILTERS })}
                         resultCount={visibleCards.length}
                         totalCount={allCards.length - draftedSet.size}

@@ -1,22 +1,21 @@
 import { useState } from 'react';
-import type { FilterState } from '../../data/filters';
+import type { FilterState, FilterRule, RangeField, FilterOptions } from '../../data/filters';
+import { RANGE_FIELDS } from '../../data/filters';
 import './FilterBar.css';
 
 interface Props {
     filters: FilterState;
-    options: {
-        years: string[];
-        expansions: string[];
-        editions: string[];
-        teams: string[];
-    };
+    options: FilterOptions;
     onChange: (key: keyof FilterState, value: string | number) => void;
+    onRulesChange: (rules: FilterRule[]) => void;
     onClear: () => void;
     resultCount: number;
     totalCount: number;
 }
 
-export default function FilterBar({ filters, options, onChange, onClear, resultCount, totalCount }: Props) {
+const RANGE_LABEL = Object.fromEntries(RANGE_FIELDS.map(f => [f.field, f.label])) as Record<RangeField, string>;
+
+export default function FilterBar({ filters, options, onChange, onRulesChange, onClear, resultCount, totalCount }: Props) {
     // Combined position/type value
     const posValue = filters.position || (filters.type === 'hitter' ? 'AllHitters' : filters.type === 'pitcher' ? 'AllPitchers' : '');
 
@@ -37,7 +36,7 @@ export default function FilterBar({ filters, options, onChange, onClear, resultC
         filters.year ? 1 : 0,
         filters.expansion ? 1 : 0,
         filters.edition ? 1 : 0,
-    ].reduce((a, b) => a + b, 0);
+    ].reduce((a, b) => a + b, 0) + filters.rules.length;
 
     const handlePosChange = (val: string) => {
         // Reset both type and position, then set based on selection
@@ -57,6 +56,31 @@ export default function FilterBar({ filters, options, onChange, onClear, resultC
             onChange('type', 'hitter');
             onChange('position', val);
         }
+    };
+
+    // ---- Rule builder (range + icon filters) ----
+    const addRule = (spec: string) => {
+        if (spec.startsWith('range:')) {
+            const field = spec.slice(6) as RangeField;
+            if (filters.rules.some(r => r.kind === 'range' && r.field === field)) return;
+            onRulesChange([...filters.rules, { kind: 'range', field, min: null, max: null }]);
+        } else if (spec.startsWith('icon:')) {
+            const icon = spec.slice(5);
+            if (filters.rules.some(r => r.kind === 'icon' && r.icon === icon)) return;
+            onRulesChange([...filters.rules, { kind: 'icon', icon }]);
+        }
+    };
+
+    const removeRule = (idx: number) => {
+        onRulesChange(filters.rules.filter((_, i) => i !== idx));
+    };
+
+    const setBound = (idx: number, key: 'min' | 'max', raw: string) => {
+        const n = raw === '' ? null : Number(raw);
+        const val = n === null || Number.isNaN(n) ? null : n;
+        onRulesChange(filters.rules.map((r, i) =>
+            i === idx && r.kind === 'range' ? { ...r, [key]: val } : r
+        ));
     };
 
     return (
@@ -137,6 +161,77 @@ export default function FilterBar({ filters, options, onChange, onClear, resultC
                 </button>
                 <button className="clear-btn" onClick={onClear}>Clear</button>
                 <span className="result-count filter-row-result-count">{resultCount} / {totalCount}</span>
+            </div>
+            {/* Rule builder — stat-range + icon filters, ANDed. Shared by the
+                lineup creator and the draft page. On mobile it folds into the
+                "More filters" collapse (see FilterBar.css); the active-rule
+                count is included in the toggle chip above. */}
+            <div className="filter-rules-row">
+                {filters.rules.map((rule, idx) => (
+                    <div key={idx} className="filter-rule">
+                        {rule.kind === 'range' ? (
+                            <>
+                                <span className="filter-rule-label">{RANGE_LABEL[rule.field]}</span>
+                                <input
+                                    type="number"
+                                    className="filter-rule-num"
+                                    placeholder={String(options.statBounds[rule.field].min)}
+                                    value={rule.min ?? ''}
+                                    onChange={e => setBound(idx, 'min', e.target.value)}
+                                    aria-label={`${RANGE_LABEL[rule.field]} minimum`}
+                                />
+                                <span className="filter-rule-dash">–</span>
+                                <input
+                                    type="number"
+                                    className="filter-rule-num"
+                                    placeholder={String(options.statBounds[rule.field].max)}
+                                    value={rule.max ?? ''}
+                                    onChange={e => setBound(idx, 'max', e.target.value)}
+                                    aria-label={`${RANGE_LABEL[rule.field]} maximum`}
+                                />
+                            </>
+                        ) : (
+                            <span className="filter-rule-label">Icon: {rule.icon}</span>
+                        )}
+                        <button
+                            type="button"
+                            className="filter-rule-remove"
+                            onClick={() => removeRule(idx)}
+                            aria-label="Remove filter"
+                        >×</button>
+                    </div>
+                ))}
+                <select
+                    className="filter-rule-add"
+                    value=""
+                    onChange={e => addRule(e.target.value)}
+                >
+                    <option value="">+ Add filter…</option>
+                    <optgroup label="Stat range">
+                        {RANGE_FIELDS.map(f => (
+                            <option
+                                key={f.field}
+                                value={`range:${f.field}`}
+                                disabled={filters.rules.some(r => r.kind === 'range' && r.field === f.field)}
+                            >
+                                {f.label}{f.type === 'hitter' ? ' (hitter)' : f.type === 'pitcher' ? ' (pitcher)' : ''}
+                            </option>
+                        ))}
+                    </optgroup>
+                    {options.icons.length > 0 && (
+                        <optgroup label="Has icon">
+                            {options.icons.map(ic => (
+                                <option
+                                    key={ic}
+                                    value={`icon:${ic}`}
+                                    disabled={filters.rules.some(r => r.kind === 'icon' && r.icon === ic)}
+                                >
+                                    {ic}
+                                </option>
+                            ))}
+                        </optgroup>
+                    )}
+                </select>
             </div>
         </div>
     );

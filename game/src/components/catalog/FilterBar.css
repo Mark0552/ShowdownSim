@@ -69,6 +69,76 @@
     margin-left: auto;
 }
 
+/* ---------- Rule builder (stat-range + icon filters) ---------- */
+.filter-rules-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.filter-rule {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 4px 3px 9px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+}
+
+.filter-rule-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+.filter-rule-num {
+    width: 46px;
+    padding: 3px 4px;
+    background: var(--bg-secondary);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    outline: none;
+    font-size: 12px;
+    text-align: center;
+    /* strip the native number spinners for a cleaner chip */
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+.filter-rule-num::-webkit-outer-spin-button,
+.filter-rule-num::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.filter-rule-num:focus { border-color: var(--accent); }
+.filter-rule-num::placeholder { color: var(--text-muted); }
+
+.filter-rule-dash { color: var(--text-muted); font-size: 12px; }
+
+.filter-rule-remove {
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    font-size: 16px;
+    line-height: 1;
+    border-radius: 50%;
+    cursor: pointer;
+}
+.filter-rule-remove:hover { color: var(--accent); background: var(--bg-hover); }
+
+.filter-rule-add {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+
 /* Mobile-only "More filters" toggle row. Hidden on desktop where the
    full 2-row filter is always visible. */
 .filter-more-row { display: none; }
@@ -175,4 +245,27 @@
     /* Hide the row 2 result-count on mobile — the count lives in the
        toggle row instead so it's always visible. */
     .filter-row-result-count { display: none; }
+
+    /* Rule builder folds into the collapsible "more" area on mobile; the
+       active-rule count still shows in the "More filters" chip. */
+    .filter-rules-row {
+        display: none;
+        gap: 6px;
+    }
+    .filter-bar.more-open .filter-rules-row { display: flex; flex-wrap: wrap; }
+    .filter-rule { padding: 4px 6px 4px 10px; }
+    .filter-rule-label { font-size: 13px; }
+    .filter-rule-num {
+        width: 54px;
+        font-size: 16px; /* keeps iOS from auto-zooming on focus */
+        min-height: 36px;
+        padding: 6px 4px;
+    }
+    .filter-rule-remove { width: 28px; height: 28px; font-size: 18px; }
+    .filter-rule-add {
+        flex: 1 1 100%;
+        min-height: 40px;
+        font-size: 14px;
+        padding: 8px;
+    }
 }
