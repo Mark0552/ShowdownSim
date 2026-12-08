@@ -87,6 +87,11 @@ export default function App() {
                     setPage('menu');
                 }
             }
+        }).catch((err) => {
+            // A stored session that could not be refreshed (offline with an
+            // expired token). Stay on the login page; signing in again, or a
+            // reload once back online, recovers.
+            console.warn('Could not restore session', err);
         });
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
@@ -118,7 +123,7 @@ export default function App() {
     }, []);
 
     const handleLogin = async () => {
-        const user = await getUser();
+        const user = await getUser().catch(() => null);
         if (user) {
             setUsername(getUsername(user));
             setPage('menu');

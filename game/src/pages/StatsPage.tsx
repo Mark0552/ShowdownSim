@@ -57,7 +57,7 @@ export default function StatsPage({ onBack }: Props) {
     useEffect(() => {
         getUser().then((user) => {
             if (user) setUserId(user.id);
-        });
+        }).catch(() => { /* the data loads below fail the same way and end the spinner */ });
     }, []);
 
     useEffect(() => {

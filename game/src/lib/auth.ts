@@ -187,27 +187,27 @@ export async function updatePassword(newPassword: string) {
     if (error) throw error;
 }
 
-let _userPromise: Promise<User | null> | null = null;
-let _userCache: User | null = null;
-let _userCacheTime = 0;
-const USER_CACHE_MS = 5000;
-
+/**
+ * The signed-in user, or null when signed out.
+ *
+ * Read from the locally stored session rather than supabase.auth.getUser():
+ * that call asks the auth server every time, and this function runs at the
+ * top of nearly every lib call — an extra round trip per query, and on a
+ * flaky connection at startup a valid stored session looked like "signed
+ * out". getSession() only touches the network when the access token needs
+ * refreshing, and reflects sign-in / sign-out immediately.
+ *
+ * The user is used for filters and display names. What a user may read or
+ * write is decided server-side by row-level security from the access token,
+ * so relying on the stored copy here grants nothing.
+ *
+ * Rejects when a stored session could not be refreshed (e.g. offline with
+ * an expired token), which is different from being signed out.
+ */
 export async function getUser(): Promise<User | null> {
-    const now = Date.now();
-    if (_userCache && now - _userCacheTime < USER_CACHE_MS) return _userCache;
-    if (_userPromise) return _userPromise;
-    _userPromise = supabase.auth.getUser()
-        .then(({ data: { user } }) => {
-            _userCache = user;
-            _userCacheTime = Date.now();
-            _userPromise = null;
-            return user;
-        })
-        .catch((err) => {
-            _userPromise = null;
-            throw err;
-        });
-    return _userPromise;
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    return data.session?.user ?? null;
 }
 
 /** Display name for a user. Always a username — never the email.

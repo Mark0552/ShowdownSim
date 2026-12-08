@@ -54,7 +54,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     useEffect(() => {
         getUser().then((user) => {
             if (user) setUserId(user.id);
-        });
+        }).catch(() => { /* loadData reports the failure */ });
     }, []);
 
     // Load data

@@ -2,14 +2,43 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const auth = vi.hoisted(() => ({
     signUp: vi.fn(),
+    getSession: vi.fn(),
+    getUser: vi.fn(),
 }));
 
 vi.mock('./supabase', () => ({ supabase: { auth } }));
 
-import { signUp, describeSignUpError } from './auth';
+import { signUp, describeSignUpError, getUser } from './auth';
 
 beforeEach(() => {
     auth.signUp.mockReset();
+    auth.getSession.mockReset();
+    auth.getUser.mockReset();
+});
+
+describe('getUser', () => {
+    const user = { id: 'u1', user_metadata: { username: 'mark' } };
+
+    it('reads the user from the stored session without asking the auth server', async () => {
+        auth.getSession.mockResolvedValue({ data: { session: { user } }, error: null });
+
+        await expect(getUser()).resolves.toBe(user);
+        expect(auth.getUser).not.toHaveBeenCalled();
+    });
+
+    it('is null when signed out, immediately after having been signed in', async () => {
+        auth.getSession.mockResolvedValueOnce({ data: { session: { user } }, error: null });
+        await getUser();
+        auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+
+        await expect(getUser()).resolves.toBeNull();
+    });
+
+    it('rejects, rather than reporting signed-out, when the session cannot be loaded', async () => {
+        auth.getSession.mockResolvedValue({ data: { session: null }, error: new Error('Failed to fetch') });
+
+        await expect(getUser()).rejects.toThrow('Failed to fetch');
+    });
 });
 
 describe('signUp', () => {
