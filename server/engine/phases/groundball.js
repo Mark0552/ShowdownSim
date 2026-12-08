@@ -253,7 +253,9 @@ export function handleGbDecision(state, action) {
     const hadRoll = pendingDpResult && pendingDpResult.roll > 0;
     let newState = {
         ...state,
-        bases, outs, score: newScore, pendingDpResult, gbOptions: null,
+        bases, outs, score: newScore, gbOptions: null,
+        // One pending result at a time: it describes the latest fielding play.
+        pendingDpResult, pendingExtraBaseResult: null, pendingStealResult: null,
         [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
         gameLog: [...state.gameLog, ...logs],
         ...(hadRoll ? { lastRoll: pendingDpResult.roll, lastRollType: 'fielding', rollSequence: getRollSequence() } : {}),

@@ -70,6 +70,9 @@ export function handleSacBunt(state) {
         ...state, bases, outs, score: newScore, lastOutcome: chartResult === 'PU' ? 'PU' : 'SAC',
         [battingSide]: battingTeam, [fieldingSide]: fieldingTeamUpdated,
         lastRoll: roll, lastRollType: 'bunt', rollSequence: getRollSequence(),
+        // No pitch is thrown on a bunt, so an earlier fielding result would
+        // otherwise still be pending.
+        pendingDpResult: null, pendingExtraBaseResult: null, pendingStealResult: null,
         gameLog: [...state.gameLog, ...logs],
     };
 

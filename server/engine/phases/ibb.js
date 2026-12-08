@@ -58,6 +58,9 @@ export function handleIntentionalWalk(state) {
         bases, score: newScore,
         lastOutcome: 'IBB',
         lastRoll: null, lastRollType: null, lastPitchRoll: 0, lastSwingRoll: 0,
+        // No pitch is thrown on an intentional walk, so an earlier fielding
+        // result would otherwise still be pending.
+        pendingDpResult: null, pendingExtraBaseResult: null, pendingStealResult: null,
         halfInningClean: false,
         [battingSide]: battingTeam,
         [fieldingSide]: fieldingTeamUpdated,

@@ -280,11 +280,14 @@ export function endHalfInning(state, { batterCompleted = true } = {}) {
         if (state.inning >= 9 && state.score.home > state.score.away) {
             return { ...s, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...s.gameLog, `Game Over! Home team wins ${state.score.home}-${state.score.away}`] };
         }
+        // pendingDpResult / pendingExtraBaseResult / pendingStealResult are
+        // deliberately carried over: the client still has to show the play
+        // that ended the half-inning. The next pitch clears them.
         const bottomState = {
             ...s, halfInning: 'bottom', outs: 0, bases: { first: null, second: null, third: null },
-            pendingDpResult: null, extraBaseEligible: null, pendingExtraBaseResult: null,
+            extraBaseEligible: null,
             iconPrompt: null, halfInningClean: true, icon20UsedThisInning: false, gbOptions: null,
-            pendingSteal: null, pendingStealResult: null, matchupLogged: false,
+            pendingSteal: null, matchupLogged: false,
             stealUsedThisPreAtBat: false, runnersAlreadyStole: [],
             // RP bonus is per-pitcher and only applies while that pitcher is on
             // the mound. A new half-inning means a new pitcher (the other team's),
@@ -313,14 +316,15 @@ export function endHalfInning(state, { batterCompleted = true } = {}) {
         ...s, awayTeam: away, homeTeam: home,
         inning: state.inning + 1, halfInning: 'top',
         outs: 0, bases: { first: null, second: null, third: null },
-        pendingDpResult: null, extraBaseEligible: null, pendingExtraBaseResult: null,
+        // Pending fielding results are carried over, as at the top→bottom boundary.
+        extraBaseEligible: null,
         iconPrompt: null, halfInningClean: true, icon20UsedThisInning: false,
         // Same as the top→bottom boundary: RP bonus belongs to the activating
         // pitcher only. New half-inning, new pitcher, fresh slate. The old
         // condition (rpActiveInning === inning+1) was never true anyway since
         // rpActiveInning is set to the inning the icon fired in.
         controlModifier: 0, rpActivePitcherId: null, gbOptions: null,
-        pendingSteal: null, pendingStealResult: null, matchupLogged: false,
+        pendingSteal: null, matchupLogged: false,
         stealUsedThisPreAtBat: false, runnersAlreadyStole: [],
         gameLog: [...s.gameLog, `--- Top of ${state.inning + 1} ---`],
     };

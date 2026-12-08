@@ -231,7 +231,9 @@ export function handleExtraBaseThrow(state, action) {
     }
 
     let newState = {
-        ...state, bases, outs, score: newScore, pendingExtraBaseResult,
+        ...state, bases, outs, score: newScore,
+        // One pending result at a time: it describes the latest fielding play.
+        pendingExtraBaseResult, pendingDpResult: null, pendingStealResult: null,
         [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
         lastRoll: roll, lastRollType: 'extra_base', rollSequence: getRollSequence(),
         gameLog: [...state.gameLog, ...logs],

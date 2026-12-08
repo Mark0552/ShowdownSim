@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, newGame, skipToPitch, fieldingTeam } from './helpers.js';
-import { plainGame, withRunners, playOutcome, batterAt, patchPitcher } from './atbat-fixtures.js';
+import { plainGame, withRunners, playOutcome, batterAt, patchPitcher, patchPlayer } from './atbat-fixtures.js';
 
 /** Runner on 1st, nobody out, offense at its bunt decision. */
 function buntDecision(pitcherChart) {
@@ -70,6 +70,73 @@ test('a popped-up bunt is a bunt roll with outcome PU and the runner holds', () 
     assert.equal(after.lastOutcome, 'PU');
     assert.equal(after.outs, 1);
     assert.equal(after.bases.first, before.bases.first);
+});
+
+// ---------------------------------------------------------------------------
+// Pending results
+// ---------------------------------------------------------------------------
+
+const STALE = {
+    pendingDpResult: { roll: 2, defenseTotal: 5, offenseSpeed: 12, isDP: false, goldGloveUsed: false, choice: 'dp' },
+    pendingExtraBaseResult: { runnerId: 'x', runnerName: 'X', roll: 3, defenseTotal: 6, runnerSpeed: 15, safe: true, goldGloveUsed: false },
+    pendingStealResult: { runnerId: 'y', runnerName: 'Y', roll: 4, defenseTotal: 7, runnerSpeed: 14, safe: true, goldGloveUsed: false },
+};
+
+const pendingCount = (state) =>
+    [state.pendingDpResult, state.pendingExtraBaseResult, state.pendingStealResult].filter(Boolean).length;
+
+test('an inning-ending double play is still described when the next half starts', () => {
+    const gb = playOutcome({ ...withRunners(plainGame(), { first: 5 }), outs: 1 }, 'GB');
+    const after = act(gb, { type: 'GB_DECISION', choice: 'dp' }, [20]);
+    assert.equal(after.halfInning, 'bottom');
+    assert.equal(after.outs, 0);
+    assert.equal(after.pendingDpResult.isDP, true);
+    assert.equal(after.lastRollType, 'fielding');
+
+    const pitched = act(skipToPitch(after), { type: 'ROLL_PITCH' }, [10]);
+    assert.equal(pendingCount(pitched), 0, 'the next pitch clears it');
+});
+
+test('a runner thrown out to end the inning is still described when the next half starts', () => {
+    let start = { ...withRunners(plainGame(), { second: 5 }), outs: 2 };
+    const runner = batterAt(start, 5);
+    // Slow enough that a 20 beats him even with the +5 home and +5 two-out bonuses.
+    start = patchPlayer(start, 'awayTeam', runner.cardId, { speed: 8 });
+    let state = playOutcome(start, 'S');
+    state = act(state, { type: 'SEND_RUNNERS', runnerIds: [runner.cardId] });
+    state = act(state, { type: 'EXTRA_BASE_THROW', runnerId: runner.cardId }, [20]);
+    assert.equal(state.halfInning, 'bottom');
+    assert.equal(state.pendingExtraBaseResult.safe, false);
+    assert.equal(state.pendingExtraBaseResult.runnerId, runner.cardId);
+
+    const pitched = act(skipToPitch(state), { type: 'ROLL_PITCH' }, [10]);
+    assert.equal(pendingCount(pitched), 0);
+});
+
+test('a new fielding result replaces whatever result was still pending', () => {
+    // The pitch has normally cleared everything by this point; each handler
+    // still enforces the one-at-a-time contract on its own.
+    const gb = { ...playOutcome(withRunners(plainGame(), { first: 5 }), 'GB'), ...STALE, pendingDpResult: null };
+    const afterGb = act(gb, { type: 'GB_DECISION', choice: 'dp' }, [1]);
+    assert.ok(afterGb.pendingDpResult);
+    assert.equal(pendingCount(afterGb), 1);
+
+    const start = withRunners(plainGame(), { second: 5 });
+    const runner = batterAt(start, 5);
+    let offer = playOutcome(start, 'S');
+    offer = act({ ...offer, ...STALE, pendingExtraBaseResult: null }, { type: 'SEND_RUNNERS', runnerIds: [runner.cardId] });
+    const afterThrow = act(offer, { type: 'EXTRA_BASE_THROW', runnerId: runner.cardId }, [1]);
+    assert.ok(afterThrow.pendingExtraBaseResult);
+    assert.equal(pendingCount(afterThrow), 1);
+});
+
+test('a bunt or an intentional walk leaves no earlier result pending', () => {
+    const bunt = act({ ...buntDecision({ GB: '1-20' }), ...STALE }, { type: 'SAC_BUNT' }, [9]);
+    assert.equal(pendingCount(bunt), 0);
+
+    const walk = act({ ...plainGame(), ...STALE }, { type: 'INTENTIONAL_WALK' });
+    assert.equal(walk.lastOutcome, 'IBB');
+    assert.equal(pendingCount(walk), 0);
 });
 
 test('the starting-pitcher roll is typed sp', () => {
