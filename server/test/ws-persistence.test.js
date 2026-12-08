@@ -315,17 +315,22 @@ describe('series games', () => {
     });
 });
 
-describe('substituting from the bench', () => {
-    /** A saved game in the 7th (bench players may enter), defence to act. */
-    async function seventhInningDefence() {
+describe('acting with cards the sender does not hold', () => {
+    /**
+     * A saved game in the 7th (bench players may enter, RP may be used),
+     * defence to act. `edit` may adjust the state before it is saved.
+     */
+    async function seventhInningDefence(edit = state => state) {
         const game = { gameId: uuid(), homeId: uuid(), awayId: uuid() };
-        let state = playState(game.homeId, game.awayId, { inning: 7 });
-        assert.equal(state.phase, 'defense_sub');
+        const base = playState(game.homeId, game.awayId, { inning: 7 });
+        assert.equal(base.phase, 'defense_sub');
+        let state = edit(base);
         fake.tables.games.push(gameRow({
             id: game.gameId, status: 'in_progress', home_user_id: game.homeId, away_user_id: game.awayId, state,
         }));
         game.home = await join(server, { gameId: game.gameId, userId: game.homeId, role: 'home' });
         game.away = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        await game.home.next('game_state');
         state = (await game.away.next('game_state')).state;   // top of the inning: home fields
         return { ...game, state };
     }
@@ -341,6 +346,65 @@ describe('substituting from the bench', () => {
         away.close();
     });
 
+    test('the RP icon cannot be spent by a pitcher who lacks it, or under a made-up card id', async () => {
+        const { home, away, state } = await seventhInningDefence();
+        assert.deepEqual(state.homeTeam.pitcher.icons, [], 'the fixture starter has no RP icon');
+
+        // Each made-up id would otherwise count as a fresh, unused icon and
+        // add +3 control again.
+        for (const cardId of [state.homeTeam.pitcher.cardId, 'made-up-1', 'made-up-2']) {
+            home.action({ type: 'USE_ICON', cardId, icon: 'RP' });
+        }
+        await home.sync();
+        await away.sync();
+        assert.equal(away.peek('game_state').length, 0);
+        home.close();
+        away.close();
+    });
+
+    test('a pitcher who has the RP icon can still use it', async () => {
+        const { home, away, state } = await seventhInningDefence(s => ({
+            ...s,
+            homeTeam: { ...s.homeTeam, pitcher: { ...s.homeTeam.pitcher, icons: ['RP'] } },
+        }));
+        home.action({ type: 'USE_ICON', cardId: state.homeTeam.pitcher.cardId, icon: 'RP' });
+        const after = (await away.next('game_state')).state;
+        assert.equal(after.controlModifier, 3);
+        home.close();
+        away.close();
+    });
+
+    /** The same game one step earlier: offence to act, its leadoff man on first. */
+    const runnerOnFirst = (icons) => (s) => {
+        const [runner, ...rest] = s.awayTeam.lineup;
+        return {
+            ...s,
+            phase: 'pre_atbat',
+            subPhaseStep: 'offense_first',
+            bases: { first: runner.cardId, second: null, third: null },
+            awayTeam: { ...s.awayTeam, currentBatterIndex: 1, lineup: [{ ...runner, icons }, ...rest] },
+        };
+    };
+
+    test('the SB icon cannot be spent by a runner who lacks it', async () => {
+        const { home, away, state } = await seventhInningDefence(runnerOnFirst([]));
+        away.action({ type: 'USE_ICON', cardId: state.bases.first, icon: 'SB' });
+        await away.sync();
+        await home.sync();
+        assert.equal(home.peek('game_state').length, 0, 'no free stolen base');
+        home.close();
+        away.close();
+    });
+
+    test('a runner who has the SB icon can still use it', async () => {
+        const { home, away, state } = await seventhInningDefence(runnerOnFirst(['SB']));
+        away.action({ type: 'USE_ICON', cardId: state.bases.first, icon: 'SB' });
+        const after = (await home.next('game_state')).state;
+        assert.equal(after.bases.second, state.bases.first);
+        assert.equal(after.bases.first, null);
+        home.close();
+        away.close();
+    });
 });
 
 describe('who may join', () => {
