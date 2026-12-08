@@ -583,9 +583,18 @@ describe('picking', () => {
         expect(socket.actions().filter(a => a.type === 'DRAFT_PICK')).toHaveLength(0);
     });
 
+    test('a hitter that can only go to the bench is priced as a bench pick', async () => {
+        const state = draftState();
+        state.home.starterHitters = starters.map(c => c.id);
+        await mountPicking(state);
+
+        expect(within(poolCard('Free Catcher')).getByText('Bench 60 pts')).toBeInTheDocument();
+        expect(within(poolCard('Free Starter')).getByText('250 pts')).toBeInTheDocument();
+    });
+
     test('cards are not clickable while the opponent is on the clock', async () => {
         const { socket } = await mountPicking(draftState({ pickIndex: 1 }));
-        expect(screen.getByText('AWAY IS PICKING')).toBeInTheDocument();
+        expect(screen.getByText("OPPONENT'S PICK")).toBeInTheDocument();
         expect(poolCard('Free Catcher')).toBeDisabled();
         fireEvent.click(poolCard('Free Catcher'));
         expect(screen.queryByText('Where does this player go?')).not.toBeInTheDocument();
@@ -710,7 +719,7 @@ describe('connection', () => {
         const { socket } = await mountDraft();
         socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
         socket.receive({ type: 'draft_state', state: draftState({ pickIndex: 1 }), turn: 'away' });
-        await screen.findByText('AWAY IS PICKING');
+        await screen.findByText("OPPONENT'S PICK");
         expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
 
         // No player_joined reached us, but the opponent's pick was accepted,

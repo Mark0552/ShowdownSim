@@ -438,7 +438,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 <div className="draft-pick-indicator">
                     <span className="draft-pick-num">Pick {Math.min(pickNumber, totalPicks)} / {totalPicks}</span>
                     <span className={`draft-turn ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
-                        {isMyTurn ? 'YOUR PICK' : `${turn === 'home' ? 'HOME' : 'AWAY'} IS PICKING`}
+                        {isMyTurn ? 'YOUR PICK' : "OPPONENT'S PICK"}
                     </span>
                 </div>
                 <div className="draft-points-row">
@@ -468,14 +468,21 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                         totalCount={allCards.length - draftedSet.size}
                     />
                     <div className="draft-grid">
-                        {visibleCards.map(card => (
-                            <DraftPoolCard
-                                key={card.id}
-                                card={card}
-                                onPick={handleCardClick}
-                                disabled={!isMyTurn || !canAct}
-                            />
-                        ))}
+                        {visibleCards.map(card => {
+                            // Late in a draft many cards fit only as a bench
+                            // pick, at a fifth of the price: show that price.
+                            const buckets = eligibility.get(card.id)?.buckets;
+                            const benchOnly = buckets?.length === 1 && buckets[0] === 'benchHitter';
+                            return (
+                                <DraftPoolCard
+                                    key={card.id}
+                                    card={card}
+                                    onPick={handleCardClick}
+                                    disabled={!isMyTurn || !canAct}
+                                    benchCost={benchOnly ? effectiveCost(card, 'benchHitter') : undefined}
+                                />
+                            );
+                        })}
                         {visibleCards.length === 0 && (
                             <div className="draft-grid-empty">
                                 No eligible cards match your filters. Adjust filters or wait — eligible cards may open up after the next pick.
@@ -549,8 +556,10 @@ function useHoverCard() {
  * as they scroll into view, and the memo keeps a filter keystroke from
  * re-rendering every card that is still listed.
  */
-const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled }: {
+const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled, benchCost }: {
     card: Card; onPick: (card: Card) => void; disabled: boolean;
+    /** Set when the card can only go to the bench: what it would cost there. */
+    benchCost?: number;
 }) {
     const tip = useHoverCard();
     return (
@@ -568,7 +577,9 @@ const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled }: {
                 <img src={card.imagePath} alt={card.name} loading="lazy" decoding="async" />
                 <div className="draft-card-meta">
                     <span className="draft-card-name">{card.name}</span>
-                    <span className="draft-card-pts">{card.points} pts</span>
+                    {benchCost != null
+                        ? <span className="draft-card-pts bench" title={`${card.points} pts as a starter`}>Bench {benchCost} pts</span>
+                        : <span className="draft-card-pts">{card.points} pts</span>}
                 </div>
             </button>
             {tip.open && <CardTooltip card={card} />}
@@ -603,7 +614,7 @@ function PointsBadge({ label, team, highlight }: { label: string; team: NonNulla
     return (
         <div className={`draft-points-badge ${highlight ? 'highlight' : ''}`}>
             <span className="draft-points-label">{label}</span>
-            <span className="draft-points-value">{team.pointsRemaining.toLocaleString()} pts</span>
+            <span className="draft-points-value">{team.pointsRemaining.toLocaleString()} pts left</span>
             <span className="draft-points-meta">{slotsTaken}/20 picks</span>
         </div>
     );
