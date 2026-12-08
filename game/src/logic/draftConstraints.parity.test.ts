@@ -150,8 +150,8 @@ for (const seed of [11, 23]) {
 
             for (const actor of ['home', 'away'] as const) {
                 assert.equal(
-                    client.budgetLowerBound(state[actor], pool),
-                    server.budgetLowerBound(state[actor], pool),
+                    client.budgetLowerBound(state[actor], pool, cards),
+                    server.budgetLowerBound(state[actor], pool, cards),
                     `budget bound for ${actor} after ${state.pickIndex} picks`,
                 );
                 // A spread of cards rather than the whole pool keeps this quick.

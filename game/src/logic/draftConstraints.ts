@@ -1,17 +1,19 @@
 /**
  * Pure constraint engine for draft mode. No React, no Supabase, no DOM.
- * Used by:
- *   - Client UI to grey out cards that can't legally be picked
- *   - Server to validate every draft_pick action authoritatively
+ * Used by the client UI to hide cards that can't legally be picked.
  *
  * Two layers of legality per pick:
  *   1. Hard rules (cheap to check): not drafted, fits an open bucket, fits cost
  *   2. Forward-looking feasibility: bipartite matching for the starting 9
  *      hitter slate, lower-bound budget for completing the roster.
  *
- * The bipartite check is exact; the budget check is a valid lower bound that
- * may occasionally let through a card the server then rejects on tighter
- * inspection. That's intentional — UI greying must never block legal picks.
+ * The bipartite check is exact. The budget check is a lower bound: it never
+ * rejects a pick after which the roster could still be completed, but it can
+ * let through one after which it cannot.
+ *
+ * server/engine/draftConstraints.js is a line-for-line port of this file and
+ * the authority on every pick. The two must give identical answers;
+ * draftConstraints.parity.test.ts enforces it.
  */
 
 import type { Card, HitterCard, PitcherCard, FieldPosition } from '../types/cards';
@@ -161,68 +163,120 @@ export function assignHittersToSlots(
 // Budget lower bound
 // ============================================================================
 
+/** Cheapest first; ids break ties so every run walks the pool in one order. */
+function byPoints(a: Card, b: Card): number {
+    return a.points - b.points || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
 /**
- * Lower bound on the total points needed to fill the team's remaining slots,
- * given the available card pool (everything not yet drafted).
+ * Bit i is set when the hitter can fill HITTER_SLOTS[i]. Hitters with equal
+ * masks are interchangeable as far as seating goes.
+ */
+function seatMask(card: HitterCard): number {
+    let mask = 0;
+    HITTER_SLOTS.forEach((slot, i) => {
+        if (hitterFitsSlot(card, slot)) mask |= 1 << i;
+    });
+    return mask;
+}
+
+interface StarterCandidate {
+    card: HitterCard;
+    mask: number;
+}
+
+/**
+ * The pool hitters a cheapest completion of the starting nine could use,
+ * cheapest first: no more than STARTER_HITTER_CAP of any one seat mask are
+ * ever needed, so the rest of the pool is dropped.
+ */
+function starterCandidates(poolHitters: HitterCard[]): StarterCandidate[] {
+    const kept = new Map<number, number>(); // mask -> how many kept so far
+    const out: StarterCandidate[] = [];
+    for (const card of [...poolHitters].sort(byPoints)) {
+        const mask = seatMask(card);
+        const count = kept.get(mask) || 0;
+        if (count >= STARTER_HITTER_CAP) continue;
+        kept.set(mask, count + 1);
+        out.push({ card, mask });
+    }
+    return out;
+}
+
+/**
+ * Cheapest total cost of `need` more starters that can all be seated
+ * alongside the hitters `seated` already holds (which it mutates).
  *
- * - Each remaining starter-hitter slot must be filled by a hitter at full cost.
- * - Each remaining SP slot must be filled by an SP at full cost.
- * - Each remaining flex slot is the cheaper of: a hitter at 1/5 cost, or
- *   an RP/CL at full cost.
+ * Sets of hitters that can be seated together form a matroid, so taking the
+ * cheapest hitter that still seats, over and over, is optimal - and once a
+ * hitter fails to seat, no hitter with the same mask can seat later. If the
+ * pool cannot supply `need` starters, what it can supply is priced.
+ */
+function cheapestSeating(seated: SlotMatcher, candidates: StarterCandidate[], need: number): number {
+    let cost = 0;
+    let taken = 0;
+    const exhausted = new Set<number>(); // masks that no longer seat
+    for (const { card, mask } of candidates) {
+        if (taken >= need) break;
+        if (exhausted.has(mask)) continue;
+        if (!seated.add(card)) { exhausted.add(mask); continue; }
+        cost += card.points;
+        taken++;
+    }
+    return cost;
+}
+
+function sumCheapest(costs: number[], n: number): number {
+    if (n <= 0) return 0;
+    const sorted = [...costs].sort((a, b) => a - b);
+    let sum = 0;
+    for (let i = 0; i < Math.min(n, sorted.length); i++) sum += sorted[i];
+    return sum;
+}
+
+/**
+ * Lower bound on the points needed to fill the team's remaining slots from
+ * `availablePool` (everything not yet drafted):
+ *   - open lineup slots: the cheapest hitters that can actually be seated
+ *     next to the starters already drafted (exact for the lineup on its own);
+ *   - open rotation slots: the cheapest SPs;
+ *   - open flex slots: the cheapest of a hitter at bench cost or an RP/CL.
+ * A hitter may be counted both as a starter and as a bench bat; that only
+ * makes the bound smaller, so it never rejects a completable roster.
  *
- * We sum the cheapest distinct cards in each pool. A given hitter may appear
- * in both the starter-hitter pool and the flex pool — that double-counting
- * makes the bound LOOSER (smaller), which keeps it a valid lower bound on
- * actual cost. Looseness is fine: server validates the final pick.
+ * `allCards` resolves the team's drafted starter ids to cards.
  */
 export function budgetLowerBound(
     team: DraftTeamState,
     availablePool: Card[],
+    allCards: Card[],
 ): number {
     const hittersNeeded = STARTER_HITTER_CAP - team.starterHitters.length;
     const spsNeeded = STARTER_PITCHER_CAP - team.starterPitchers.length;
     const flexNeeded = FLEX_CAP - flexUsed(team);
 
-    // Pre-bucket the pool. (Cheapest-first sorting per bucket.)
-    const hitters: HitterCard[] = [];
-    const sps: PitcherCard[] = [];
-    const flexCosts: number[] = []; // each entry = a possible flex-slot cost
+    const poolHitters: HitterCard[] = [];
+    const spCosts: number[] = [];
+    const flexCosts: number[] = [];
     for (const c of availablePool) {
         if (c.type === 'hitter') {
-            hitters.push(c);
+            poolHitters.push(c);
             flexCosts.push(Math.ceil(c.points / BACKUP_COST_DIVISOR));
+        } else if (c.role === 'Starter') {
+            spCosts.push(c.points);
         } else {
-            const p = c as PitcherCard;
-            if (p.role === 'Starter') {
-                sps.push(p);
-            } else {
-                flexCosts.push(p.points);
-            }
+            flexCosts.push(c.points);
         }
     }
 
-    // Sum cheapest N from a sorted-by-points slice.
-    function sumCheapest<T extends { points: number }>(arr: T[], n: number): number {
-        if (n <= 0) return 0;
-        const sorted = [...arr].sort((a, b) => a.points - b.points);
-        let sum = 0;
-        for (let i = 0; i < Math.min(n, sorted.length); i++) sum += sorted[i].points;
-        return sum;
+    let lineupCost = 0;
+    if (hittersNeeded > 0) {
+        const seated = new SlotMatcher();
+        for (const starter of getStartingHitterCards(team, allCards)) seated.add(starter);
+        lineupCost = cheapestSeating(seated, starterCandidates(poolHitters), hittersNeeded);
     }
 
-    function sumCheapestNumbers(arr: number[], n: number): number {
-        if (n <= 0) return 0;
-        const sorted = [...arr].sort((a, b) => a - b);
-        let sum = 0;
-        for (let i = 0; i < Math.min(n, sorted.length); i++) sum += sorted[i];
-        return sum;
-    }
-
-    return (
-        sumCheapest(hitters, hittersNeeded) +
-        sumCheapest(sps, spsNeeded) +
-        sumCheapestNumbers(flexCosts, flexNeeded)
-    );
+    return lineupCost + sumCheapest(spCosts, spsNeeded) + sumCheapest(flexCosts, flexNeeded);
 }
 
 // ============================================================================
@@ -285,7 +339,7 @@ export function checkEligibility(
         const postBudget = team.pointsRemaining - cost;
         const postPool = availablePool.filter(c => c.id !== card.id);
         const postTeam = simulatePick(team, card, bucket);
-        const lb = budgetLowerBound(postTeam, postPool);
+        const lb = budgetLowerBound(postTeam, postPool, allCards);
         if (lb > postBudget) continue;
 
         finalBuckets.push(bucket);

@@ -356,9 +356,77 @@ test('bench pick uses 1/5 cost', () => {
 test('empty team has positive lower bound', () => {
     const pool = makePool();
     const team = emptyDraftTeam(5000);
-    const lb = budgetLowerBound(team, pool);
+    const lb = budgetLowerBound(team, pool, pool);
     // 9 hitters * 80 + 4 sps * 80 + 7 flex * 16 = 720 + 320 + 112 = 1152
     assert.equal(lb, 9 * 80 + 4 * 80 + 7 * Math.ceil(80 / 5));
+});
+
+/** Eight drafted starters covering every slot but CF; none can play CF. */
+function eightWithoutCentreField(): { starters: HitterCard[]; team: ReturnType<typeof emptyDraftTeam> } {
+    const starters = [
+        C_ONLY(), SS_ONLY(),
+        hitter([{ position: '2B', fielding: 1 }]), hitter([{ position: '3B', fielding: 1 }]),
+        hitter([{ position: 'LF', fielding: 0 }]), hitter([{ position: 'RF', fielding: 0 }]),
+        hitter([{ position: '1B', fielding: 0 }]), hitter([{ position: '1B', fielding: 0 }]),
+    ];
+    const team = {
+        ...emptyDraftTeam(5000),
+        starterHitters: starters.map(h => h.id),
+        starterPitchers: Array(4).fill('sp'),
+        benchHitters: Array(7).fill('bench'),
+    };
+    return { starters, team };
+}
+
+test('an open lineup slot is priced by position, not by the cheapest hitter of any kind', () => {
+    const { starters, team } = eightWithoutCentreField();
+    const pool: Card[] = [SS_ONLY(10), C_ONLY(10), CF_ONLY(40), OF_ALL(70)];
+    // Only CF is open: the ten-point shortstop and catcher cannot fill it.
+    assert.equal(budgetLowerBound(team, pool, [...starters, ...pool]), 40);
+    // Once a cheaper centre fielder is on the board, it sets the price.
+    const bargain = CF_ONLY(10);
+    assert.equal(budgetLowerBound(team, [...pool, bargain], [...starters, ...pool, bargain]), 10);
+});
+
+test('open lineup slots are priced as a group: cheap cards for the same slot count once', () => {
+    // C, 1B and DH are taken by catcher-only starters, so six position slots
+    // are open and each needs its own card.
+    const catchers = [C_ONLY(), C_ONLY(), C_ONLY()];
+    const team = {
+        ...emptyDraftTeam(5000),
+        starterHitters: catchers.map(h => h.id),
+        starterPitchers: Array(4).fill('sp'),
+        benchHitters: Array(7).fill('bench'),
+    };
+    const pool: Card[] = [
+        SS_ONLY(10), SS_ONLY(10), SS_ONLY(10), C_ONLY(10),
+        hitter([{ position: '2B', fielding: 1 }], 30),
+        hitter([{ position: '3B', fielding: 1 }], 50),
+        hitter([{ position: 'LF', fielding: 0 }], 60),
+        hitter([{ position: 'RF', fielding: 0 }], 70),
+        CF_ONLY(90),
+    ];
+    // One of the ten-point shortstops, then one card per remaining slot.
+    assert.equal(budgetLowerBound(team, pool, [...catchers, ...pool]), 10 + 30 + 50 + 60 + 70 + 90);
+});
+
+test('a pick that leaves too little for the position still open is rejected', () => {
+    const { starters, team: full } = eightWithoutCentreField();
+    // One lineup slot (CF) and one flex slot to go.
+    const team = (pointsRemaining: number) => ({ ...full, benchHitters: Array(6).fill('bench'), pointsRemaining });
+    const benchBat = SS_ONLY(10);          // costs 2 on the bench
+    const centreFielder = CF_ONLY(40);
+    const pool: Card[] = [benchBat, SS_ONLY(10), centreFielder, CF_ONLY(60)];
+    const all = [...starters, ...pool];
+    const drafted = new Set(starters.map(h => h.id));
+
+    const short = checkEligibility(benchBat, team(41), all, drafted, pool);
+    assert.equal(short.eligible, false);
+    assert.equal(short.reason, 'budget');
+    assert.equal(checkEligibility(centreFielder, team(41), all, drafted, pool).eligible, false);
+
+    assert.deepEqual(checkEligibility(benchBat, team(42), all, drafted, pool).buckets, ['benchHitter']);
+    assert.deepEqual(checkEligibility(centreFielder, team(42), all, drafted, pool).buckets, ['starterHitter']);
 });
 
 test('full team has zero lower bound', () => {
@@ -369,6 +437,6 @@ test('full team has zero lower bound', () => {
         benchHitters: Array(3).fill('x'),
         reliefPitchers: Array(4).fill('x'),
     };
-    assert.equal(budgetLowerBound(team, []), 0);
+    assert.equal(budgetLowerBound(team, [], []), 0);
 });
 

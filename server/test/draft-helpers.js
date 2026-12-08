@@ -17,6 +17,10 @@ export function cheapestFirst() {
     return [...getAllCards()].sort(byPointsThenId);
 }
 
+export function priciestFirst() {
+    return cheapestFirst().reverse();
+}
+
 export function draftedIds(state) {
     const ids = new Set();
     for (const side of ['home', 'away']) {
@@ -47,14 +51,14 @@ function fitsBucket(card, bucket) {
 
 /**
  * Make one pick for the team on the clock through applyDraftPick: the first
- * card in `order` the engine accepts for `bucket`. Returns the new state, or
- * null when the engine accepts no card for that bucket.
+ * card in `order` (optionally narrowed by `only`) the engine accepts for
+ * `bucket`. Returns the new state, or null when the engine accepts none.
  */
-export function tryPick(state, bucket, order = cheapestFirst()) {
+export function tryPick(state, bucket, order = cheapestFirst(), only = () => true) {
     const actor = whoseDraftTurn(state);
     const taken = draftedIds(state);
     for (const card of order) {
-        if (taken.has(card.id) || !fitsBucket(card, bucket)) continue;
+        if (taken.has(card.id) || !fitsBucket(card, bucket) || !only(card)) continue;
         try {
             return applyDraftPick(state, { type: 'DRAFT_PICK', actor, cardId: card.id, bucket }, getAllCards());
         } catch { /* rejected by the constraint engine; try the next card */ }
@@ -63,8 +67,8 @@ export function tryPick(state, bucket, order = cheapestFirst()) {
 }
 
 /** tryPick that fails loudly, for tests that expect the pick to exist. */
-export function pickFirstAccepted(state, bucket, order = cheapestFirst()) {
-    const next = tryPick(state, bucket, order);
+export function pickFirstAccepted(state, bucket, order = cheapestFirst(), only = () => true) {
+    const next = tryPick(state, bucket, order, only);
     if (!next) throw new Error(`pickFirstAccepted: no card accepted for ${whoseDraftTurn(state)} ${bucket}`);
     return next;
 }
