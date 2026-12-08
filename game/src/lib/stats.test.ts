@@ -33,7 +33,7 @@ vi.mock('./supabase', async () => {
 vi.mock('./auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 
 import {
-    getGameHistory, toHistoryGame, comparePitchingRows, pitchingSortValue, findSavePitcherId,
+    getGameHistory, getGameLineups, toHistoryGame, comparePitchingRows, pitchingSortValue, findSavePitcherId,
     getCareerBattingStats, getCareerPitchingStats,
 } from './stats';
 
@@ -80,6 +80,27 @@ describe('getGameHistory', () => {
         });
         expect(game).not.toHaveProperty('home_pitcher');
         expect(game).not.toHaveProperty('score');
+    });
+});
+
+describe('getGameLineups', () => {
+    it('asks only for the two lineups out of the named games\' state', async () => {
+        http.rows = [{ id: 'g2', home_lineup: { slots: ['h'] }, away_lineup: null }];
+
+        const lineups = await getGameLineups(['g2', 'g5']);
+
+        expect(http.requests).toHaveLength(1);
+        const url = new URL(http.requests[0]);
+        expect(url.searchParams.get('select')!.split(',')).toEqual([
+            'id', 'home_lineup:state->homeLineup', 'away_lineup:state->awayLineup',
+        ]);
+        expect(url.searchParams.get('id')).toBe('in.(g2,g5)');
+        expect(lineups).toEqual({ g2: { homeLineup: { slots: ['h'] }, awayLineup: null } });
+    });
+
+    it('asks nothing for no games', async () => {
+        expect(await getGameLineups([])).toEqual({});
+        expect(http.requests).toHaveLength(0);
     });
 });
 

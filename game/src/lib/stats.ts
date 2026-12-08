@@ -177,6 +177,32 @@ export async function getGameHistory(): Promise<GameRow[]> {
     return (data || []).map(toHistoryGame);
 }
 
+/** The two locked lineups a game was played with, as its play state carries them. */
+export interface GameLineups {
+    homeLineup: any;
+    awayLineup: any;
+}
+
+/**
+ * The lineups of the given games, by game id. History rows leave them out
+ * (see HISTORY_COLUMNS: they hold every card's full data), but a series
+ * card projects the starters of the games still to come from them, so an
+ * undecided series needs one game's worth.
+ */
+export async function getGameLineups(gameIds: string[]): Promise<Record<string, GameLineups>> {
+    if (gameIds.length === 0) return {};
+    const { data, error } = await supabase
+        .from('games')
+        .select('id,home_lineup:state->homeLineup,away_lineup:state->awayLineup')
+        .in('id', gameIds);
+    if (error) throw error;
+    const lineups: Record<string, GameLineups> = {};
+    for (const row of (data || []) as any[]) {
+        lineups[row.id] = { homeLineup: row.home_lineup ?? null, awayLineup: row.away_lineup ?? null };
+    }
+    return lineups;
+}
+
 /** Rows asked for per request when reading a whole result set (see fetchAllRows). */
 const STATS_PAGE_SIZE = 1000;
 
