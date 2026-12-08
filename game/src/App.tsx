@@ -274,6 +274,7 @@ export default function App() {
             return (
                 <StatsPage
                     onBack={() => setPage('menu')}
+                    onPlay={() => setPage('lobby')}
                 />
             );
         case 'simulation':

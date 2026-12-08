@@ -10,6 +10,7 @@ const page = vi.hoisted(() => (name: string) => ({
             {props.onLogin && <button onClick={props.onLogin}>log in</button>}
             {props.onEditLineup && <button onClick={() => props.onEditLineup(null)}>new lineup</button>}
             {props.onBack && <button onClick={props.onBack}>back</button>}
+            {props.onPlay && <button onClick={props.onPlay}>play</button>}
             {props.leaveGuardRef && (
                 // Stands in for the builder holding unsaved edits and the
                 // user answering its "leave without saving?" prompt.
@@ -204,6 +205,18 @@ describe('App hash routing', () => {
         fireEvent.click(screen.getByText('log in'));
 
         await waitFor(async () => expect(await shownPage()).toBe('menu'));
+    });
+
+    it('sends an empty Stats history to the lobby', async () => {
+        signedIn();
+        render(<App />);
+        await waitFor(async () => expect(await shownPage()).toBe('menu'));
+        navigateTo('stats');
+        expect(await shownPage()).toBe('stats');
+
+        fireEvent.click(screen.getByText('play'));
+
+        expect(await shownPage()).toBe('lobby');
     });
 
     it('still follows Back/Forward between pages when signed in', async () => {
