@@ -27,7 +27,7 @@ export default function MainMenu({ username, onNavigate, onLogout }: Props) {
     return (
         <div className="main-menu">
             <div className="menu-card">
-                <h1>MLB Showdown</h1>
+                <h1 className="brand-wordmark">MLB Showdown</h1>
                 <p className="menu-user">{username}</p>
 
                 <div className="menu-buttons">

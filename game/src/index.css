@@ -48,6 +48,16 @@ input, select {
     font-size: inherit;
 }
 
+/* The "MLB Showdown" wordmark: the same on the login card and the main
+   menu. Each page sets the size. */
+.brand-wordmark {
+    font-family: 'Alfa Slab One', 'Rockwell', Georgia, serif;
+    letter-spacing: 0.04em;
+    color: #bd3039;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.45);
+    line-height: 1;
+}
+
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: var(--bg-primary); }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }

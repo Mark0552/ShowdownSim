@@ -262,7 +262,7 @@ export default function LoginPage({ onLogin }: Props) {
     return (
         <div className="login-page">
             <div className="login-card">
-                <h1>MLB Showdown</h1>
+                <h1 className="brand-wordmark">MLB Showdown</h1>
                 <p className="login-subtitle">{titleMap[view]}</p>
 
                 {view === 'signin' && (

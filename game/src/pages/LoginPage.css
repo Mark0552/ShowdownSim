@@ -16,9 +16,8 @@
 }
 
 .login-card h1 {
-    font-size: 28px;
-    margin-bottom: 4px;
-    color: var(--accent);
+    font-size: 30px;
+    margin-bottom: 8px;
 }
 
 .login-subtitle {
@@ -198,7 +197,7 @@
         max-width: 420px;
         padding: 24px 20px;
     }
-    .login-card h1 { font-size: 24px; }
+    .login-card h1 { font-size: 28px; }
     /* iOS auto-zooms <16px inputs on focus. Bumping to 16px keeps the
        page from jumping when the user taps Username / Password. */
     .login-card input { padding: 14px 14px; font-size: 16px; }
