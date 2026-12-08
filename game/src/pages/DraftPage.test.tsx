@@ -148,9 +148,13 @@ function defaultLineup(): Team {
     return { name: 'Home', slots, rules: 'AL' };
 }
 
-/** Fresh objects every time, like a message parsed off the wire. */
+/**
+ * The set-lineup state as the server shows it to the home player: fresh
+ * objects every time, like a message parsed off the wire, and without the
+ * opponent's lineup once they have submitted it.
+ */
 function settingLineupState(flags: { homeSubmitted?: boolean; awaySubmitted?: boolean } = {}) {
-    return JSON.parse(JSON.stringify({
+    const state = JSON.parse(JSON.stringify({
         type: 'setting_lineup',
         draft: draftState({ pickIndex: 40 }),
         homeLineup: defaultLineup(),
@@ -159,6 +163,8 @@ function settingLineupState(flags: { homeSubmitted?: boolean; awaySubmitted?: bo
         awaySubmitted: false,
         ...flags,
     }));
+    if (state.awaySubmitted) delete state.awayLineup;
+    return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -856,5 +862,38 @@ describe('set-lineup screen connection', () => {
         expect(screen.getByRole('alert')).toHaveTextContent("Slot '1B' assigned twice");
         expect(screen.getByText('Set Your Lineup')).toBeInTheDocument();
         expect(labelOf(row('Batting Order'), 'Sam Second')).toBe('#1');
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
+    });
+
+    test('submit can be pressed once; it comes back if the server refuses the lineup', async () => {
+        const { socket } = await mountSetLineup();
+        const submit = () => screen.getByRole('button', { name: 'SUBMIT LINEUP' });
+        const submissions = () => socket.actions().filter(a => a.type === 'SUBMIT_LINEUP');
+
+        fireEvent.click(submit());
+        expect(submit()).toBeDisabled();
+        fireEvent.click(submit());
+        expect(submissions()).toHaveLength(1);
+
+        socket.receive({ type: 'action_rejected', message: 'Draft is paused — waiting for opponent' });
+        expect(submit()).toBeEnabled();
+        fireEvent.click(submit());
+        expect(submissions()).toHaveLength(2);
+    });
+
+    test('a submission cut off by a lost connection can be sent again after rejoining', async () => {
+        const { socket } = await mountSetLineup();
+        fireEvent.click(screen.getByRole('button', { name: 'SUBMIT LINEUP' }));
+
+        vi.useFakeTimers();
+        socket.drop();
+        act(() => { vi.advanceTimersByTime(1000); });
+        const next = FakeSocket.instances[1];
+        next.open();
+        next.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        // The server never got it: the lineup it re-sends is still unsubmitted.
+        next.receive({ type: 'draft_complete', state: settingLineupState() });
+
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
     });
 });

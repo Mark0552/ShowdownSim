@@ -45,12 +45,15 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const [connected, setConnected] = useState(false);
     const [reconnectFailed, setReconnectFailed] = useState(false);
     const [opponentDisconnected, setOpponentDisconnected] = useState(false);
+    // Only this player's lineup is kept: once the opponent has submitted,
+    // the server leaves theirs out of everything it sends until play starts.
     const [settingLineup, setSettingLineup] = useState<{
-        homeLineup: Team;
-        awayLineup: Team;
+        myLineup: Team;
         homeSubmitted: boolean;
         awaySubmitted: boolean;
     } | null>(null);
+    /** A lineup has been sent and the server has not answered it yet. */
+    const [submitPending, setSubmitPending] = useState(false);
 
     const [filters, setFilters] = useState<FilterState>({ ...DEFAULT_FILTERS });
     const [pendingCard, setPendingCard] = useState<{ card: Card; buckets: DraftBucket[] } | null>(null);
@@ -177,21 +180,24 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 case 'draft_complete':
                     setDraftState(msg.state.draft);
                     setSettingLineup({
-                        homeLineup: msg.state.homeLineup,
-                        awayLineup: msg.state.awayLineup,
+                        myLineup: msg.state[`${role}Lineup`],
                         homeSubmitted: msg.state.homeSubmitted,
                         awaySubmitted: msg.state.awaySubmitted,
                     });
+                    setSubmitPending(false);
                     showNotice('');
                     break;
                 case 'set_lineup_update':
+                    // Somebody's submission went through. Only the flags are
+                    // news: the lineup on screen is this player's own working
+                    // copy and must not be replaced under their hands.
                     setOpponentDisconnected(false);
-                    setSettingLineup({
-                        homeLineup: msg.state.homeLineup,
-                        awayLineup: msg.state.awayLineup,
+                    setSettingLineup(prev => ({
+                        myLineup: prev?.myLineup ?? msg.state[`${role}Lineup`],
                         homeSubmitted: msg.state.homeSubmitted,
                         awaySubmitted: msg.state.awaySubmitted,
-                    });
+                    }));
+                    setSubmitPending(false);
                     break;
                 case 'game_state':
                     onPlayStartRef.current(gameId);
@@ -206,12 +212,14 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     // One action was refused ("Not your pick", "Draft is
                     // paused", a double-clicked submit). Nothing changed, so
                     // say why briefly and carry on.
+                    setSubmitPending(false);
                     showNotice(msg.message, REJECTION_NOTICE_MS);
                     break;
                 case 'error':
                     // Shown over the draft rather than instead of it: whatever
                     // went wrong, the state on screen is still the last one
                     // the server sent, and Leave is always there.
+                    setSubmitPending(false);
                     showNotice(msg.message);
                     break;
             }
@@ -220,6 +228,9 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         ws.onclose = () => {
             if (!mountedRef.current) return;
             setConnected(false);
+            // Whether a lineup sent just before the drop arrived is unknown;
+            // rejoining brings the answer.
+            setSubmitPending(false);
             const attempt = reconnectAttemptRef.current;
             if (attempt < MAX_RECONNECT_ATTEMPTS) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
@@ -387,7 +398,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     );
 
     if (settingLineup) {
-        const myLineup = myRole === 'home' ? settingLineup.homeLineup : settingLineup.awayLineup;
+        const { myLineup } = settingLineup;
         const mySubmitted = myRole === 'home' ? settingLineup.homeSubmitted : settingLineup.awaySubmitted;
         const oppSubmitted = myRole === 'home' ? settingLineup.awaySubmitted : settingLineup.homeSubmitted;
         return (
@@ -395,16 +406,20 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 // Remounted only when the roster itself changes: the screen
                 // keeps the player's unsent edits in local state, and the
                 // server re-sends this same lineup (as a new object) whenever
-                // the opponent submits or this client reconnects.
+                // this client reconnects.
                 key={myLineup.slots.map(s => s.card.id).sort().join('\n')}
                 lineup={myLineup}
                 allCards={allCards}
                 mySubmitted={mySubmitted}
                 oppSubmitted={oppSubmitted}
-                canSubmit={canAct}
+                // One submission at a time: the server takes the first and
+                // refuses a second, so the button waits for its answer.
+                canSubmit={canAct && !submitPending}
                 banners={banners}
                 onSubmit={(edited) => {
-                    if (!sendAction({ type: 'SUBMIT_LINEUP', lineup: edited })) {
+                    if (sendAction({ type: 'SUBMIT_LINEUP', lineup: edited })) {
+                        setSubmitPending(true);
+                    } else {
                         showNotice('Not connected — your lineup was not sent.');
                     }
                 }}
@@ -709,7 +724,8 @@ interface SetLineupProps {
     allCards: Card[];
     mySubmitted: boolean;
     oppSubmitted: boolean;
-    /** False while the server would refuse a submission (we or the opponent are disconnected). */
+    /** False while the server would refuse a submission (we or the opponent
+     *  are disconnected) or one is already on its way. */
     canSubmit: boolean;
     /** Connection / pause / server-message banners, rendered under the header. */
     banners: React.ReactNode;
