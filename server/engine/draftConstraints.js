@@ -122,9 +122,12 @@ export function assignHittersToSlots(hitters, slotOrder = HITTER_SLOTS) {
 // Cost / capacity
 // ---------------------------------------------------------------------------
 
+function benchCost(card) {
+    return Math.ceil(card.points / BACKUP_COST_DIVISOR);
+}
+
 export function effectiveCost(card, bucket) {
-    if (bucket === 'benchHitter') return Math.ceil(card.points / BACKUP_COST_DIVISOR);
-    return card.points;
+    return bucket === 'benchHitter' ? benchCost(card) : card.points;
 }
 
 export function flexUsed(team) {
@@ -224,10 +227,6 @@ function sumCheapestWithout(sortedCosts, n, gone) {
         taken++;
     }
     return sum;
-}
-
-function benchCost(card) {
-    return Math.ceil(card.points / BACKUP_COST_DIVISOR);
 }
 
 /** What each kind of open slot can draw on, costs ascending. */

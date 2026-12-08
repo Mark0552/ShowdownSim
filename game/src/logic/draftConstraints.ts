@@ -33,10 +33,13 @@ export interface EligibilityResult {
 
 const BACKUP_COST_DIVISOR = 5;
 
+function benchCost(card: Card): number {
+    return Math.ceil(card.points / BACKUP_COST_DIVISOR);
+}
+
 /** Cost the card incurs against the points cap given the bucket it fills. */
 export function effectiveCost(card: Card, bucket: DraftBucket): number {
-    if (bucket === 'benchHitter') return Math.ceil(card.points / BACKUP_COST_DIVISOR);
-    return card.points;
+    return bucket === 'benchHitter' ? benchCost(card) : card.points;
 }
 
 /** Number of flex slots already used (bench + relief). */
@@ -262,10 +265,6 @@ function sumCheapestWithout(sortedCosts: number[], n: number, gone: number | nul
         taken++;
     }
     return sum;
-}
-
-function benchCost(card: Card): number {
-    return Math.ceil(card.points / BACKUP_COST_DIVISOR);
 }
 
 /** What each kind of open slot can draw on, costs ascending. */

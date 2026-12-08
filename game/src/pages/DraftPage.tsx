@@ -6,7 +6,7 @@ import type { Team, RosterSlot } from '../types/team';
 import { getGame, getMyRole } from '../lib/games';
 import { getUser } from '../lib/auth';
 import { loadCards } from '../data/cardData';
-import { teamEligibility, hitterFitsSlot, type EligibilityResult } from '../logic/draftConstraints';
+import { teamEligibility, hitterFitsSlot, effectiveCost, type EligibilityResult } from '../logic/draftConstraints';
 import { STARTER_HITTER_CAP, STARTER_PITCHER_CAP, FLEX_CAP } from '../types/draft';
 import { DEFAULT_FILTERS, getFilterOptions, filterCards, type FilterState } from '../data/filters';
 import FilterBar from '../components/catalog/FilterBar';
@@ -618,7 +618,7 @@ function ConfirmPickModal({ card, buckets, onConfirm, onCancel }: {
     const labelFor = (b: DraftBucket) => {
         switch (b) {
             case 'starterHitter':  return `Starting Lineup — ${card.points} pts`;
-            case 'benchHitter':    return `Bench — ${Math.ceil(card.points / 5)} pts`;
+            case 'benchHitter':    return `Bench — ${effectiveCost(card, b)} pts`;
             case 'starterPitcher': return `Starting Rotation — ${card.points} pts`;
             case 'reliefPitcher':  return `Bullpen — ${card.points} pts`;
         }
