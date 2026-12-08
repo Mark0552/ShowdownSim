@@ -172,6 +172,16 @@ describe('SimulationPage', () => {
         expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
     });
 
+    test('marks Val as the sorted column before any header is clicked, and flips it on the first click', async () => {
+        await runToResults();
+        const val = () => document.querySelector('.sim-table thead th')!;
+        expect(val().textContent).toBe('Val ▼');
+        fireEvent.click(val());
+        expect(val().textContent).toBe('Val ▲');
+        const ratings = [...document.querySelectorAll('.sim-table tbody tr td:first-child')].map(td => Number(td.textContent));
+        expect(ratings).toEqual([...ratings].sort((a, b) => a - b));
+    });
+
     test('sends a typed seed to the worker and shows the seed the run used', async () => {
         render(<SimulationPage onBack={() => {}} />);
         const runButton = await screen.findByRole('button', { name: 'Run Simulation' });

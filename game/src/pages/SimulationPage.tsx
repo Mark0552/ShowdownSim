@@ -78,6 +78,10 @@ export default function SimulationPage({ onBack }: Props) {
     // Sort state — null means use the default (value-rating desc) from grouping
     const [hitterSort, setHitterSort] = useState<{ key: keyof HitterFinal; dir: 'asc' | 'desc' } | null>(null);
     const [pitcherSort, setPitcherSort] = useState<{ key: keyof PitcherFinal; dir: 'asc' | 'desc' } | null>(null);
+    // The order the table is in: with no column clicked, the grouping's
+    // Val, highest first, so the headers show that arrow.
+    const hitterSortShown = hitterSort ?? { key: 'valueRating' as keyof HitterFinal, dir: 'desc' as const };
+    const pitcherSortShown = pitcherSort ?? { key: 'valueRating' as keyof PitcherFinal, dir: 'desc' as const };
 
     // Hovered card popup — uses the same CardTooltip as the Team Builder.
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
@@ -230,8 +234,9 @@ export default function SimulationPage({ onBack }: Props) {
 
     const handleHitterSort = (key: keyof HitterFinal) => {
         setHitterSort(prev => {
-            if (prev && prev.key === key) {
-                return { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
+            const current = prev ?? { key: 'valueRating' as keyof HitterFinal, dir: 'desc' as const };
+            if (current.key === key) {
+                return { key, dir: current.dir === 'desc' ? 'asc' : 'desc' };
             }
             // default: strings asc, numbers desc
             const col = HITTER_COLUMNS.find(c => c.key === key);
@@ -242,8 +247,9 @@ export default function SimulationPage({ onBack }: Props) {
 
     const handlePitcherSort = (key: keyof PitcherFinal) => {
         setPitcherSort(prev => {
-            if (prev && prev.key === key) {
-                return { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
+            const current = prev ?? { key: 'valueRating' as keyof PitcherFinal, dir: 'desc' as const };
+            if (current.key === key) {
+                return { key, dir: current.dir === 'desc' ? 'asc' : 'desc' };
             }
             const col = PITCHER_COLUMNS.find(c => c.key === key);
             const dir: 'asc' | 'desc' = col?.decimals === undefined && key !== 'valueRating' ? 'asc' : 'desc';
@@ -396,7 +402,7 @@ export default function SimulationPage({ onBack }: Props) {
                                     <table className="sim-table">
                                         <thead>
                                             <tr>{HITTER_COLUMNS.map(c => {
-                                                const active = hitterSort?.key === c.key;
+                                                const active = hitterSortShown.key === c.key;
                                                 return (
                                                     <th
                                                         key={c.key}
@@ -404,7 +410,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
                                                         onClick={() => handleHitterSort(c.key)}
                                                     >
-                                                        {c.label}{sortArrow(active, hitterSort?.dir || 'desc')}
+                                                        {c.label}{sortArrow(active, hitterSortShown.dir)}
                                                     </th>
                                                 );
                                             })}</tr>
@@ -448,7 +454,7 @@ export default function SimulationPage({ onBack }: Props) {
                                     <table className="sim-table">
                                         <thead>
                                             <tr>{PITCHER_COLUMNS.map(c => {
-                                                const active = pitcherSort?.key === c.key;
+                                                const active = pitcherSortShown.key === c.key;
                                                 return (
                                                     <th
                                                         key={c.key}
@@ -456,7 +462,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
                                                         onClick={() => handlePitcherSort(c.key)}
                                                     >
-                                                        {c.label}{sortArrow(active, pitcherSort?.dir || 'desc')}
+                                                        {c.label}{sortArrow(active, pitcherSortShown.dir)}
                                                     </th>
                                                 );
                                             })}</tr>
