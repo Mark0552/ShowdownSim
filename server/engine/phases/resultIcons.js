@@ -4,7 +4,7 @@
 
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { applyResult } from './baserunning.js';
-import { handleSkipSub } from './substitutions.js';
+import { enterPreAtBat } from './substitutions.js';
 import { addBatterStat } from '../stats.js';
 
 /** Bump iconChangeSequence so the client briefly freezes the lineup highlight
@@ -169,11 +169,14 @@ function useSbIcon(state, cardId) {
 
     team = recordIconUse(team, cardId, 'SB');
     team = addBatterStat(team, cardId, 'sb');
-    const newState = {
+    // Same bookkeeping as a steal resolved through STEAL + USE SB: this is
+    // the pre-at-bat's one steal and the runner's one steal for this trip.
+    return enterPreAtBat({
         ...state, [battingSide]: team, bases,
+        stealUsedThisPreAtBat: true,
+        runnersAlreadyStole: [...(state.runnersAlreadyStole || []), cardId],
         gameLog: [...state.gameLog, `${runner.name} steals ${stolen}! (SB icon)`],
-    };
-    return handleSkipSub(newState);
+    });
 }
 
 /** RP icon: +3 control for the current pitcher for the rest of the inning. */

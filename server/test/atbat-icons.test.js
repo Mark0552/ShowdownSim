@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, skipToPitch, fieldingTeam, battingTeam } from './helpers.js';
-import { plainGame, withRunners, batterAt, giveIcon } from './atbat-fixtures.js';
+import { plainGame, withRunners, batterAt, giveIcon, playOutcome } from './atbat-fixtures.js';
 
 const pitcherOf = (state) => fieldingTeam(state).pitcher;
 
@@ -128,4 +128,30 @@ test('SB respects the steal caps: one steal per pre-at-bat, one per trip to the 
     assert.equal(act(usedThisAtBat, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), usedThisAtBat);
     const alreadyStole = { ...pre, runnersAlreadyStole: [runner.cardId] };
     assert.equal(act(alreadyStole, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), alreadyStole);
+});
+
+test("an SB-icon steal counts as the runner's one steal for this trip to the bases", () => {
+    const pre = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    const runner = batterAt(pre, 5);
+    const stole = act(pre, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' });
+    assert.equal(stole.stealUsedThisPreAtBat, true);
+    assert.deepEqual(stole.runnersAlreadyStole, [runner.cardId]);
+
+    // Next batter: he is on 2nd with 3rd open, but may not steal again.
+    const next = playOutcome(stole, 'SO');
+    assert.equal(next.bases.second, runner.cardId);
+    assert.deepEqual(next.runnersAlreadyStole, [runner.cardId]);
+    assert.equal(next.phase, 'defense_sub', 'no steal is offered, so the offense has nothing to do');
+    const forced = { ...next, phase: 'pre_atbat', subPhaseStep: 'offense_first' };
+    assert.equal(act(forced, { type: 'STEAL', runnerId: runner.cardId }), forced);
+});
+
+test('after an SB-icon steal the offense keeps its remaining pre-at-bat options', () => {
+    const early = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    const runner = batterAt(early, 5);
+    // 1st inning: the bench cannot enter yet, so nothing is left to decide.
+    assert.equal(act(early, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }).phase, 'defense_sub');
+    // 7th inning: a pinch hitter is still available.
+    const late = { ...early, inning: 7 };
+    assert.equal(act(late, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }).phase, 'pre_atbat');
 });
