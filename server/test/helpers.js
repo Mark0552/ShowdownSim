@@ -187,13 +187,12 @@ export function currentBatter(state) {
 
 /**
  * Move from the start of an at-bat to the 'pitch' phase by declining every
- * optional pre-pitch action (subs, intentional walk, bunt).
+ * optional pre-pitch action (subs, bunt).
  */
 export function skipToPitch(state) {
     const skips = {
         pre_atbat: 'SKIP_SUB',
         defense_sub: 'SKIP_SUB',
-        ibb_decision: 'SKIP_IBB',
         bunt_decision: 'SKIP_BUNT',
     };
     let guard = 0;

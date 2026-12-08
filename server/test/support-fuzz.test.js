@@ -46,10 +46,13 @@ test(`${GAMES} seeded random games hold the steal contracts`, () => {
 test(`${SUB_GAMES} seeded random games with substitutions hold every engine and roster invariant`, () => {
     const seen = {};
     const count = (kind) => { seen[kind] = (seen[kind] || 0) + 1; };
+    const phases = new Set();
 
     for (let seed = 1; seed <= SUB_GAMES; seed++) {
         playGameWithSubs(seed, {
             onAction: (prev, action, next) => {
+                phases.add(prev.phase);
+                phases.add(next.phase);
                 count(action.type);
                 if (prev.phase === 'defense_setup') count('forced defense setup');
                 if (action.type === 'PINCH_HIT' && prev.bases.first !== next.bases.first) count('pinch hit for a runner');
@@ -69,6 +72,16 @@ test(`${SUB_GAMES} seeded random games with substitutions hold every engine and 
     ]) {
         assert.ok(seen[kind] > 0, `never played: ${kind}`);
     }
+
+    // The server keeps a list of legal actions per phase (VALID_ACTIONS in
+    // index.js) and the client a set of buttons. These are the phases a game
+    // passes through: a phase missing here is unreachable, and one the engine
+    // entered without being listed here would leave both players stuck.
+    assert.deepEqual([...phases].sort(), [
+        'sp_roll', 'defense_setup', 'pre_atbat', 'defense_sub', 'bunt_decision', 'pitch', 'swing',
+        'result_icons', 'gb_decision', 'steal_sb', 'steal_trailing_decision', 'steal_resolve',
+        'extra_base_offer', 'extra_base', 'game_over',
+    ].sort());
 });
 
 test('the same seed replays the same game with substitutions', () => {
