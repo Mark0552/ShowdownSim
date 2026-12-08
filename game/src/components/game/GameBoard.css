@@ -269,34 +269,55 @@
 
 /* Play-by-play toasts. They used to sit at the very top, over the
    scoreboard and outs, for the 3 seconds after every play — exactly when
-   the score is worth a look. On the desktop board they now start just
-   below the 80-unit top bar, over the outfield grass between the lineup
-   panels. */
+   the score is worth a look. Moved 12% down the page, the stack of 28px
+   toasts then covered the runner on 2nd and the 3rd-base bag instead,
+   just as the offense decides whether to steal.
+
+   On the desktop board they now fill the band between the top bar and
+   the 2B/3B runners (viewBox y 90..~210, the speed labels start at ~212),
+   sized in board units so they stay in it at any window size: the SVG is
+   drawn at min(width/1400, height/950) of the page, centred, and --u is
+   one viewBox unit in CSS px. Two toasts fit the band, so only the two
+   newest show (below). */
 .game-toasts {
+    --u: min(100vw / 1400, 100vh / 950);
     position: absolute;
-    top: 12%;
+    top: calc((100% - 950 * var(--u)) / 2 + 90 * var(--u));
     left: 50%;
     transform: translateX(-50%);
+    /* The diamond's width, between the two lineup panels. */
+    width: calc(660 * var(--u));
     z-index: 1500;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
+    gap: calc(6 * var(--u));
     pointer-events: none;
+}
+/* The page is 100dvh tall (GamePage.css): match it where supported. */
+@supports (height: 100dvh) {
+    .game-toasts { --u: min(100vw / 1400, 100dvh / 950); }
 }
 .game-toast {
     background: rgba(4, 12, 26, 0.95);
     border: 3px solid var(--toast-color);
-    border-radius: 10px;
-    padding: 14px 50px;
+    border-radius: calc(8 * var(--u));
+    padding: calc(7 * var(--u)) calc(26 * var(--u));
     color: var(--toast-color);
-    font-size: 28px;
+    font-size: calc(22 * var(--u));
+    line-height: 1.2;
     font-family: Impact, sans-serif;
-    letter-spacing: 2px;
+    letter-spacing: calc(1.5 * var(--u));
     text-align: center;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);
-    min-width: 380px;
+    min-width: calc(300 * var(--u));
+    max-width: 100%;
+    box-sizing: border-box;
 }
+/* The two newest only, on both boards: a taller stack runs into the
+   runners on the desktop board, and over the strip and the diamond on a
+   phone. Every line stays in the game log. */
+.game-toast:nth-last-child(n+3) { display: none; }
 
 /* Toast notification slide down from top */
 @keyframes toastSlideDown {
@@ -325,11 +346,9 @@
         border-width: 2px;
         border-radius: 8px;
         font-size: 16px;
+        line-height: normal;
         letter-spacing: 1px;
     }
-    /* The two newest only: a longer stack covered the strip and the
-       diamond for the whole three seconds. */
-    .game-toast:nth-last-child(n+3) { display: none; }
 
     /* A full-screen sheet, like ModalFrame's panels on a phone: a panel
        floating over the board left the action bar tappable around it.
