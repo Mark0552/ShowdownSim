@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { render, act, fireEvent } from '@testing-library/react';
 import type { DpResult, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
 import { BASE_COORDS } from './Diamond';
@@ -476,6 +476,36 @@ describe('mobile sidebar after an icon decides the play', () => {
         // Tinted for the half that just ended, in which home was fielding.
         expect(outcomeLine(container)?.textContent).toBe('STRIKEOUT');
         expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
+    });
+});
+
+describe('card popup on a narrow screen', () => {
+    // There the popup brings a full-screen backdrop, which lands under a
+    // mouse pointer that is still on the card.
+    function hoverFirstStripCard() {
+        setViewport(true);
+        const { container } = render(<GameBoard {...boardProps(makeState())} />);
+        const cell = container.querySelector('.gb-m-strip-cell')!;
+        fireEvent.mouseEnter(cell);
+        act(() => { vi.advanceTimersByTime(300); });
+        expect(document.querySelector('.ct-backdrop')).not.toBeNull();
+        return cell;
+    }
+    const popup = () => document.querySelector('.card-tooltip');
+
+    it('stays open when the pointer moves from the card onto the backdrop', () => {
+        const cell = hoverFirstStripCard();
+        fireEvent.mouseLeave(cell, { relatedTarget: document.querySelector('.ct-backdrop') });
+        expect(popup()).not.toBeNull();
+
+        fireEvent.click(document.querySelector('.ct-backdrop')!);
+        expect(popup()).toBeNull();
+    });
+
+    it('closes when the pointer leaves the card for anything else', () => {
+        const cell = hoverFirstStripCard();
+        fireEvent.mouseLeave(cell, { relatedTarget: document.body });
+        expect(popup()).toBeNull();
     });
 });
 

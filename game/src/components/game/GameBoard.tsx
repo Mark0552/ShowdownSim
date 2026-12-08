@@ -572,7 +572,17 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         hoverTimer.current = setTimeout(() => setHoveredPlayer(player), 300);
     };
-    const handlePlayerLeave = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoveredPlayer(null); };
+    const closeTooltip = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoveredPlayer(null); };
+    // On narrow screens the popup comes with a full-screen backdrop, which
+    // appears under a pointer that is still on the card. Leaving the card
+    // into the popup must not close it, or with a mouse it would shut as
+    // soon as it opened and reopen on the next hover, over and over; there
+    // the backdrop and the popup's × dismiss it.
+    const handlePlayerLeave = (e?: { relatedTarget?: EventTarget | null }) => {
+        const to = e?.relatedTarget;
+        if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
+        closeTooltip();
+    };
 
     const hasRunners = !!(state.bases.first || state.bases.second || state.bases.third);
 
@@ -1011,7 +1021,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                 {/* Modals + tooltips + overlays — same content as desktop, all
                     use position: fixed/absolute with explicit z-index so DOM
                     order doesn't affect stacking. */}
-                {hoveredPlayer && <CardTooltip card={playerSlotToCard(hoveredPlayer)} onClose={handlePlayerLeave} />}
+                {hoveredPlayer && <CardTooltip card={playerSlotToCard(hoveredPlayer)} onClose={closeTooltip} />}
                 {showAwayBullpen && <BullpenPanel team={state.awayTeam} side="away" onClose={() => setShowAwayBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
                 {showHomeBullpen && <BullpenPanel team={state.homeTeam} side="home" onClose={() => setShowHomeBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
                 {subPanelTab !== null && isMyTurn && (

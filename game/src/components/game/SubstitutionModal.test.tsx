@@ -114,3 +114,29 @@ describe('card pool for the popups', () => {
         logged.mockRestore();
     });
 });
+
+describe('card popup on a narrow screen', () => {
+    const card = {
+        id: 'sub', name: 'Sub Hitter', team: 'Team', cardNum: 1, edition: 'UL', year: '04',
+        expansion: 'Base', points: 100, onBase: 10, speed: 12, positions: [], hand: 'R', icons: [],
+        chart: { SO: null, GB: null, FB: null, W: null, S: null, SPlus: null, DB: null, TR: null, HR: null },
+        imagePath: '', type: 'hitter',
+    };
+
+    it('stays open when the pointer moves from the row onto the backdrop', async () => {
+        vi.mocked(loadCards).mockResolvedValueOnce({ hitters: [], pitchers: [], all: [card] } as never);
+        render(<SubstitutionModal state={makeState({ inning: 8, awayTeam: makeTeam('a', { bench: [makeHitter('sub')] }) })}
+            myRole="away" initialTab="PH" onAction={vi.fn()} onClose={vi.fn()} />);
+        await act(async () => { await Promise.resolve(); });
+
+        fireEvent.mouseEnter(row('sub'));
+        const backdrop = document.querySelector('.ct-backdrop');
+        expect(backdrop).not.toBeNull();
+        fireEvent.mouseLeave(row('sub'), { relatedTarget: backdrop });
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+
+        // Leaving for anything else still closes it, as on desktop.
+        fireEvent.mouseLeave(row('sub'), { relatedTarget: document.body });
+        expect(document.querySelector('.card-tooltip')).toBeNull();
+    });
+});
