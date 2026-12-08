@@ -1198,15 +1198,11 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         </svg>
                     </div>
                     <aside className="gb-m-side">
-                        {/* Top row: opp roll on the left, opp pitcher column
-                            (BENCH/PEN button + opp pitcher card) on the right. */}
+                        {/* Top row: opp roll on the left, opp pitcher card on
+                            the right. */}
                         <div className="gb-m-side-top">
                             <MobileRollBox roll={oppRoll} onSpinComplete={handleDiceComplete}/>
                             <div className="gb-m-side-pcol">
-                                <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowAwayBullpen(!showAwayBullpen) : setShowHomeBullpen(!showHomeBullpen)}>
-                                    <span>BENCH</span>
-                                    <span>PEN</span>
-                                </button>
                                 <SidebarPitcher
                                     team={myRole === 'home' ? displayAwayTeam : displayHomeTeam}
                                     isFielding={myRole === 'home' ? displayHalfInning === 'bottom' : displayHalfInning === 'top'}
@@ -1217,7 +1213,13 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                 />
                             </div>
                         </div>
-                        {/* Middle row spans both columns — two stacked
+                        {/* Middle row: the result box under the roll boxes,
+                            and the two BENCH / PEN toggles under the pitcher
+                            column, each next to its own team's pitcher. The
+                            toggles used to sit above / below the pitcher
+                            cards, which left the result box ~25px for its
+                            two lines.
+                            Result box — two stacked
                             lines. Top: pitch advantage indicator (gated on
                             displayPitchThisAtBat, the dice-settle-deferred
                             mirror of pitchThisAtBat; reset on at-bat
@@ -1241,15 +1243,29 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                 advKind = (pitcherAdv === !iAmBattingOnDisplay) ? 'good' : 'bad';
                             }
                             return (
-                                <MobileResultBox
-                                    advLabel={advLabel}
-                                    advKind={advKind}
-                                    result={displayPersistedResult}
-                                />
+                                <div className="gb-m-side-mid">
+                                    <MobileResultBox
+                                        advLabel={advLabel}
+                                        advKind={advKind}
+                                        result={displayPersistedResult}
+                                    />
+                                    <div className="gb-m-side-pens">
+                                        <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowAwayBullpen(!showAwayBullpen) : setShowHomeBullpen(!showHomeBullpen)}>
+                                            <span className="whose">OPP</span>
+                                            <span>BENCH</span>
+                                            <span>PEN</span>
+                                        </button>
+                                        <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowHomeBullpen(!showHomeBullpen) : setShowAwayBullpen(!showAwayBullpen)}>
+                                            <span className="whose">MY</span>
+                                            <span>BENCH</span>
+                                            <span>PEN</span>
+                                        </button>
+                                    </div>
+                                </div>
                             );
                         })()}
-                        {/* Bottom row: my roll on the left, my pitcher column
-                            (my pitcher card + BENCH/PEN button) on the right. */}
+                        {/* Bottom row: my roll on the left, my pitcher card on
+                            the right. */}
                         <div className="gb-m-side-bot">
                             <MobileRollBox roll={myRoll} onSpinComplete={handleDiceComplete}/>
                             <div className="gb-m-side-pcol">
@@ -1261,10 +1277,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                     onHover={handlePlayerHover}
                                     onLeave={handlePlayerLeave}
                                 />
-                                <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowHomeBullpen(!showHomeBullpen) : setShowAwayBullpen(!showAwayBullpen)}>
-                                    <span>BENCH</span>
-                                    <span>PEN</span>
-                                </button>
                             </div>
                         </div>
                     </aside>
