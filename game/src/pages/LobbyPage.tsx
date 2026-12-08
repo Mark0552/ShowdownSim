@@ -1,7 +1,7 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import type { GameRow, SeriesRow } from '../types/game';
 import type { SavedLineup } from '../lib/lineups';
-import { createGame, getOpenGames, getMyGames, joinGame, selectLineup, markReadyForDraft, deleteGame, subscribeToGame, subscribeToLobby, subscribeToMyGames, getMyRole } from '../lib/games';
+import { createGame, getOpenGames, getMyGames, getFinishedSeriesGames, joinGame, selectLineup, markReadyForDraft, deleteGame, subscribeToGame, subscribeToLobby, subscribeToMyGames, getMyRole } from '../lib/games';
 import type { GameMode } from '../types/game';
 import { createSeries, getSeriesByIds, deleteSeries } from '../lib/series';
 import SeriesCard from '../components/lobby/SeriesCard';
@@ -37,6 +37,38 @@ function targetForGame(g: GameRow): 'game' | 'draft' {
     return 'game';
 }
 
+/** 'Single game' / 'Best of 5'; just 'Series' while the series row is unknown. */
+function seriesLabel(g: GameRow, seriesById: Record<string, SeriesRow>): string {
+    if (!g.series_id) return 'Single game';
+    const bestOf = seriesById[g.series_id]?.best_of;
+    return bestOf ? `Best of ${bestOf}` : 'Series';
+}
+
+const STATUS_LABEL: Record<string, string> = {
+    waiting: 'Waiting for opponent',
+    lineup_select: 'Lineup select',
+    drafting: 'Drafting',
+    setting_lineup: 'Setting lineups',
+    in_progress: 'In progress',
+    finished: 'Final',
+};
+
+/**
+ * One status line for a My Games row. A live game reads from my side —
+ * "Bot 4 · You 2, knuckles 0" — instead of an away-home score I would
+ * have to map myself onto.
+ */
+function gameStatusLine(game: GameRow, role: 'home' | 'away' | null): string {
+    const st = game.state;
+    if (game.status === 'in_progress' && st?.inning && role) {
+        const me = role === 'home' ? st.score?.home : st.score?.away;
+        const them = role === 'home' ? st.score?.away : st.score?.home;
+        const oppName = (role === 'home' ? game.away_username : game.home_username) || 'Opponent';
+        return `${st.halfInning === 'top' ? 'Top' : 'Bot'} ${st.inning} · You ${me ?? 0}, ${oppName} ${them ?? 0}`;
+    }
+    return STATUS_LABEL[game.status] ?? game.status.replace(/_/g, ' ');
+}
+
 export default function LobbyPage({ onBack, onGameStart }: Props) {
     const [openGames, setOpenGames] = useState<GameRow[]>([]);
     const [myGames, setMyGames] = useState<GameRow[]>([]);
@@ -60,27 +92,51 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }).catch(() => { /* loadData reports the failure */ });
     }, []);
 
+    /** seriesId → its finished games: the FINAL rows of the series cards. */
+    const [seriesFinals, setSeriesFinals] = useState<Record<string, GameRow[]>>({});
+
+    /** What the finals were last read for: which series games exist, in which status. */
+    const finalsKeyRef = useRef<string | null>(null);
+    const loadSeriesFinals = useCallback(async (mine: GameRow[]) => {
+        const ids = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
+        // Finished rows carry the whole game in `state`, and My Games is
+        // refreshed on every change to any visible game. Read them again
+        // only when a series game appeared, finished or went away.
+        const key = mine.filter(g => g.series_id)
+            .map(g => `${g.series_id}:${g.game_number}:${g.status}`).sort().join('|');
+        if (key === finalsKeyRef.current) return;
+        finalsKeyRef.current = key;
+        // Decoration only: on a failure the cards keep what they had, and
+        // the next change tries again.
+        const rows = await getFinishedSeriesGames(ids).catch(() => null);
+        if (!rows) { finalsKeyRef.current = null; return; }
+        const map: Record<string, GameRow[]> = {};
+        for (const g of rows) if (g.series_id) (map[g.series_id] ??= []).push(g);
+        setSeriesFinals(map);
+    }, []);
+
+    const refreshMyGames = useCallback(async () => {
+        try {
+            const mine = await getMyGames();
+            setMyGames(mine);
+            loadSeriesFinals(mine);
+            // One request for every series these games belong to. Rows
+            // we already hold are replaced, so the cards' records follow
+            // games finishing while the lobby is open.
+            const seriesIds = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
+            if (seriesIds.length > 0) {
+                const rows = await getSeriesByIds(seriesIds);
+                setSeriesById(prev => {
+                    const map = { ...prev };
+                    for (const row of rows) map[row.id] = row;
+                    return map;
+                });
+            }
+        } catch { /* ignore transient */ }
+    }, [loadSeriesFinals]);
+
     // Load data
     useEffect(() => {
-        const refreshMyGames = async () => {
-            try {
-                const mine = await getMyGames();
-                setMyGames(mine);
-                // One request for every series these games belong to. Rows
-                // we already hold are replaced, so the cards' records follow
-                // games finishing while the lobby is open.
-                const seriesIds = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
-                if (seriesIds.length > 0) {
-                    const rows = await getSeriesByIds(seriesIds);
-                    setSeriesById(prev => {
-                        const map = { ...prev };
-                        for (const row of rows) map[row.id] = row;
-                        return map;
-                    });
-                }
-            } catch { /* ignore transient */ }
-        };
-
         // The games table changes on every action of every game this user
         // can see, often several rows at once. Collapse a burst of events
         // into one refetch.
@@ -100,6 +156,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 setOpenGames(open);
                 setMyGames(mine);
                 setMyLineups(lineups);
+                loadSeriesFinals(mine);
                 // Pre-fetch series data for any games tied to a series
                 const seriesIds = Array.from(new Set([...open, ...mine].map(g => g.series_id).filter(Boolean) as string[]));
                 if (seriesIds.length > 0) {
@@ -127,7 +184,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             lobbyCh.unsubscribe();
             myCh.unsubscribe();
         };
-    }, []);
+    }, [refreshMyGames, loadSeriesFinals]);
 
     // The parent passes a new onGameStart on every render. Reading it through
     // a ref keeps the subscription below tied to the game alone, so it is
@@ -211,7 +268,8 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 const game = await createGame(pw, mode);
                 setActiveGame(game);
             } else {
-                const { game } = await createSeries(bestOf, pw, mode);
+                const { game, series } = await createSeries(bestOf, pw, mode);
+                setSeriesById(prev => ({ ...prev, [series.id]: series }));
                 setActiveGame(game);
             }
         } catch (err: any) {
@@ -241,17 +299,34 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }
     };
 
-    const handleJoin = async (game: GameRow) => {
+    /** A password-protected game asks in an in-app dialog first; a wrong
+     *  guess keeps the dialog open with the reason inside it. */
+    const [passwordPrompt, setPasswordPrompt] = useState<{ game: GameRow; value: string; wrong: boolean } | null>(null);
+
+    const handleJoin = (game: GameRow) => {
         setError('');
+        if (game.password) {
+            setPasswordPrompt({ game, value: '', wrong: false });
+            return;
+        }
+        joinOpenGame(game);
+    };
+
+    const submitPassword = () => {
+        if (!passwordPrompt) return;
+        // Passwords are trimmed when a game is created; a stray space from
+        // the phone keyboard should not lock anyone out.
+        if (passwordPrompt.value.trim() !== passwordPrompt.game.password) {
+            setPasswordPrompt({ ...passwordPrompt, wrong: true });
+            return;
+        }
+        const game = passwordPrompt.game;
+        setPasswordPrompt(null);
+        joinOpenGame(game);
+    };
+
+    const joinOpenGame = async (game: GameRow) => {
         try {
-            if (game.password) {
-                const entered = window.prompt('This game is password-protected. Enter password:');
-                if (entered === null) return; // cancelled
-                if (entered !== game.password) {
-                    setError('Incorrect password');
-                    return;
-                }
-            }
             const updated = await joinGame(game.id);
             setActiveGame(updated);
         } catch (err: any) {
@@ -284,7 +359,20 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }
     };
 
+    /** Back to the game list. The game itself is left alone: it stays
+     *  under My Games (Continue / Delete) until it is played or cancelled. */
+    const handleLeaveToLobby = () => {
+        setError('');
+        setActiveGame(null);
+        setSelectedLineup(null);
+        refreshMyGames();
+    };
+
+    /** Delete the game (host only). Nothing is lost while nobody has joined;
+     *  once an opponent is in, it goes for them too, so that asks first. */
     const handleCancelGame = async () => {
+        if (activeGame && activeGame.status !== 'waiting'
+            && !confirm('Cancel this game? It will be deleted for both players.')) return;
         setError('');
         if (activeGame) {
             const game = activeGame;
@@ -359,6 +447,14 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         const oppUsername = role === 'home' ? activeGame.away_username : activeGame.home_username;
         const waiting = activeGame.status === 'waiting';
         const isDraft = activeGame.mode === 'draft';
+        // Only the host can delete a game (row-level security).
+        const isHost = activeGame.home_user_id === userId;
+        const cancelButton = isHost && (
+            <button className="lobby-cancel-game" onClick={handleCancelGame}>Cancel game</button>
+        );
+
+        // Nothing is being selected before a draft: you are ready or not.
+        const notReadyLabel = isDraft ? 'Not ready' : 'Selecting...';
 
         const headerLabel = waiting
             ? 'Waiting for Opponent'
@@ -368,7 +464,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             <div className="lobby-page">
                 <div className="lobby-container">
                     <div className="lobby-header">
-                        <button className="lobby-back" onClick={handleCancelGame}>&larr; Cancel</button>
+                        <button className="lobby-back" onClick={handleLeaveToLobby}>&larr; Lobby</button>
                         <h1>{headerLabel}{isDraft && <span style={{ fontSize: 14, color: '#8aade0', marginLeft: 12 }}>DRAFT MODE</span>}</h1>
                         <div />
                     </div>
@@ -379,7 +475,15 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                         <div className="lobby-waiting">
                             <div className="waiting-spinner" />
                             <p>Waiting for another player to join...</p>
-                            <p className="waiting-id">Game ID: {activeGame.id.slice(0, 8)}</p>
+                            {/* What the host set up, and the password to pass on. */}
+                            <p className="waiting-settings">
+                                {[
+                                    seriesLabel(activeGame, seriesById),
+                                    isDraft ? 'Draft' : 'Lineup',
+                                    activeGame.password ? `Password: ${activeGame.password}` : 'Public',
+                                ].join(' · ')}
+                            </p>
+                            {cancelButton}
                         </div>
                     )}
 
@@ -388,24 +492,31 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                             <div className="lobby-matchup">
                                 <div className={`matchup-player ${myReady ? 'ready' : ''}`}>
                                     <span className="matchup-label">You</span>
-                                    {myReady && <span className="matchup-lineup">{role === 'home' ? activeGame.home_lineup_name : activeGame.away_lineup_name}</span>}
-                                    <span className={`matchup-status ${myReady ? 'ready' : ''}`}>{myReady ? 'Ready' : 'Selecting...'}</span>
+                                    {myReady
+                                        ? <span className="matchup-lineup">{role === 'home' ? activeGame.home_lineup_name : activeGame.away_lineup_name}</span>
+                                        : selectedLineup && <span className="matchup-lineup">{selectedLineup.name}</span>}
+                                    <span className={`matchup-status ${myReady ? 'ready' : ''}`}>
+                                        {myReady ? 'Ready' : selectedLineup ? 'Tap READY' : notReadyLabel}
+                                    </span>
                                 </div>
                                 <span className="matchup-vs">VS</span>
                                 <div className={`matchup-player ${oppReady ? 'ready' : ''}`}>
                                     <span className="matchup-label">{oppUsername || 'Opponent'}</span>
                                     {oppReady && <span className="matchup-lineup">{role === 'home' ? activeGame.away_lineup_name : activeGame.home_lineup_name}</span>}
-                                    <span className={`matchup-status ${oppReady ? 'ready' : ''}`}>{oppReady ? 'Ready' : 'Selecting...'}</span>
+                                    <span className={`matchup-status ${oppReady ? 'ready' : ''}`}>{oppReady ? 'Ready' : notReadyLabel}</span>
                                 </div>
                             </div>
 
                             {!myReady && isDraft && (
                                 <div className="lineup-picker" style={{ textAlign: 'center', padding: '32px 24px' }}>
                                     <h2>Snake Draft</h2>
-                                    <p style={{ color: 'var(--text-dim)', maxWidth: 480, margin: '8px auto 24px', lineHeight: 1.5 }}>
+                                    <p style={{ color: 'var(--text-dim)', maxWidth: 480, margin: '8px auto 12px', lineHeight: 1.5 }}>
                                         Each player drafts 20 cards from the full pool: 9 hitters, 4 starters, and 7 flex slots
-                                        (relievers + bench, in any combination). Snake draft order — home picks first overall.
-                                        Lineup, batting order, and SP rotation are set after the draft.
+                                        (relievers + bench, in any combination), in snake order. Lineup, batting order, and
+                                        SP rotation are set after the draft.
+                                    </p>
+                                    <p className="draft-first-pick">
+                                        {role === 'home' ? 'You pick first.' : `${oppUsername || 'Your opponent'} picks first.`}
                                     </p>
                                     <button
                                         className="lobby-create"
@@ -435,24 +546,23 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             return (
                                                 <button
                                                     key={lineup.id}
-                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''}`}
+                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''} ${validation.valid ? '' : 'invalid'}`}
                                                     onClick={() => validation.valid ? setSelectedLineup(isSelected ? null : lineup) : undefined}
                                                     disabled={!validation.valid}
-                                                    style={{
-                                                        opacity: validation.valid ? 1 : 0.4,
-                                                        cursor: validation.valid ? 'pointer' : 'not-allowed',
-                                                        border: isSelected ? '2px solid #4ade80' : undefined,
-                                                    }}
                                                 >
-                                                    <span className="pick-name">
-                                                        <span style={{ color: isSelected ? '#4ade80' : validation.valid ? '#8aade0' : '#e94560', marginRight: 6 }}>
-                                                            {isSelected ? '\u2713' : validation.valid ? '\u25CB' : '\u2717'}
+                                                    <span className="pick-main">
+                                                        <span className="pick-name">
+                                                            <span className="pick-glyph">
+                                                                {isSelected ? '\u2713' : validation.valid ? '\u25CB' : '\u2717'}
+                                                            </span>
+                                                            {lineup.name}
                                                         </span>
-                                                        {lineup.name}
+                                                        <span className="pick-meta">{count} players {'\u2022'} {validation.totalPoints.toLocaleString()} pts</span>
                                                     </span>
-                                                    <span className="pick-meta">{count} players {'\u2022'} {validation.totalPoints.toLocaleString()} pts</span>
+                                                    {/* The reason is what the row is for: full strength,
+                                                        on its own line. Only the name and counts dim. */}
                                                     {!validation.valid && (
-                                                        <span className="pick-meta" style={{ color: '#e94560', fontSize: 10 }}>
+                                                        <span className="pick-reason">
                                                             Can't play {'\u2014'} {validation.errors[0] || 'invalid'}
                                                             {validation.errors.length > 1 && ` (+${validation.errors.length - 1} more)`}
                                                         </span>
@@ -461,15 +571,17 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             );
                                         })}
                                     </div>
+                                    {/* Pinned to the bottom of the screen, so READY is in
+                                        reach right after tapping a lineup however long the
+                                        list is. */}
                                     {selectedLineup && (
-                                        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 16 }}>
+                                        <div className="lineup-ready-bar">
                                             <button
-                                                className="lobby-create"
-                                                style={{ padding: '10px 32px', fontSize: 16 }}
+                                                className="lineup-ready-btn"
                                                 onClick={() => handleSelectLineup(selectedLineup)}
                                             >READY</button>
                                             <button
-                                                className="lobby-back"
+                                                className="lineup-deselect-btn"
                                                 onClick={() => setSelectedLineup(null)}
                                             >Deselect</button>
                                         </div>
@@ -483,6 +595,8 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                     <p>{isDraft ? 'Waiting for opponent to ready up for the draft...' : 'Waiting for opponent to select lineup...'}</p>
                                 </div>
                             )}
+
+                            {cancelButton && <div className="lobby-cancel-row">{cancelButton}</div>}
                         </>
                     )}
                 </div>
@@ -549,23 +663,50 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                 />
                             </div>
 
-                            <div className="create-modal-section create-modal-disabled">
-                                <div className="create-modal-future-row">
-                                    <span className="create-modal-label">Card Year Restrictions</span>
-                                    <span className="create-modal-badge">Coming Soon</span>
-                                </div>
-                                <div className="create-modal-future-row">
-                                    <span className="create-modal-label">Ruleset</span>
-                                    <span className="create-modal-ruleset">Advanced</span>
-                                    <span className="create-modal-badge">Coming Soon</span>
-                                </div>
-                            </div>
+                            <p className="create-modal-note">
+                                Ruleset: Advanced. Card-year restrictions and other rulesets are coming soon.
+                            </p>
 
                             <div className="create-modal-actions">
                                 <button className="create-modal-create-btn" onClick={() => handleCreate(createBestOf, createPassword, createMode)}>CREATE</button>
                                 <button className="create-modal-cancel" onClick={() => setShowCreateModal(false)}>Cancel</button>
                             </div>
                         </div>
+                    </div>
+                )}
+
+                {passwordPrompt && (
+                    <div className="create-modal-overlay" onClick={() => setPasswordPrompt(null)}>
+                        <form
+                            className="create-modal join-password-modal"
+                            onClick={e => e.stopPropagation()}
+                            onSubmit={e => { e.preventDefault(); submitPassword(); }}
+                        >
+                            <h2 className="create-modal-title">PASSWORD</h2>
+                            <p className="join-password-host">
+                                {passwordPrompt.game.home_username || 'This host'}'s game is password-protected.
+                            </p>
+                            <input
+                                type="text"
+                                className="create-modal-input join-password-input"
+                                aria-label="Game password"
+                                placeholder="Enter password"
+                                autoFocus
+                                autoComplete="off"
+                                autoCapitalize="off"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                value={passwordPrompt.value}
+                                onChange={e => setPasswordPrompt({ ...passwordPrompt, value: e.target.value, wrong: false })}
+                            />
+                            {passwordPrompt.wrong && (
+                                <p className="join-password-error" role="alert">Incorrect password. Try again.</p>
+                            )}
+                            <div className="create-modal-actions">
+                                <button type="submit" className="create-modal-create-btn">JOIN</button>
+                                <button type="button" className="create-modal-cancel" onClick={() => setPasswordPrompt(null)}>Cancel</button>
+                            </div>
+                        </form>
                     </div>
                 )}
 
@@ -602,20 +743,26 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                 <>
                                     {seriesIds.map(sid => {
                                         const series = seriesById[sid];
+                                        // `games` are the ones to act on (Resume picks among
+                                        // them); the card also lists the series' earlier finals.
                                         const games = seriesGroups[sid];
+                                        const shown = [
+                                            ...(seriesFinals[sid] ?? []).filter(f => !games.some(g => g.id === f.id)),
+                                            ...games,
+                                        ];
                                         if (!series) return null;
                                         return (
                                             <SeriesCard
                                                 key={sid}
                                                 series={series}
-                                                games={games}
+                                                games={shown}
                                                 userId={userId}
                                                 onResumeSeries={() => {
                                                     const target = pickResumeTarget(games);
                                                     if (target) handleResumeGame(target);
                                                 }}
                                                 onDeleteSeries={async () => {
-                                                    if (!confirm(`Delete this entire series (${games.length} game${games.length === 1 ? '' : 's'})? All associated stats will be removed.`)) return;
+                                                    if (!confirm(`Delete this entire series (${shown.length} game${shown.length === 1 ? '' : 's'})? All associated stats will be removed.`)) return;
                                                     setError('');
                                                     try {
                                                         await deleteSeries(sid);
@@ -648,14 +795,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                                         : `vs ${game.away_username || 'Away'}`
                                                                 }
                                                             </span>
-                                                            <span className={`game-status status-${game.status}`}>{game.status === 'in_progress' && game.state?.inning
-                                                                ? `${game.state.halfInning === 'top' ? '▲' : '▼'}${game.state.inning} | ${game.state.score?.away ?? 0} - ${game.state.score?.home ?? 0}`
-                                                                : game.status.replace('_', ' ')}</span>
-                                                            {game.status === 'in_progress' && game.state?.score && (
-                                                                <span className="game-role-hint" style={{ fontSize: '11px', color: '#6a8aba' }}>
-                                                                    ({role === 'home' ? 'Home' : 'Away'})
-                                                                </span>
-                                                            )}
+                                                            <span className={`game-status status-${game.status}`}>{gameStatusLine(game, role)}</span>
                                                         </div>
                                                         <div className="game-actions">
                                                             <button className="game-resume" onClick={() => handleResumeGame(game)}>
@@ -701,7 +841,14 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                         {game.password && <span className="game-lock" title="Password protected">&#x1F512; </span>}
                                         {game.home_username}
                                     </span>
-                                    <span className="game-time">{formatTime(game.created_at)}</span>
+                                    {/* What joining commits you to, before you join. */}
+                                    <span className="game-meta">
+                                        <span className={`game-chip ${game.mode === 'draft' ? 'draft' : ''}`}>
+                                            {game.mode === 'draft' ? 'Draft' : 'Lineup'}
+                                        </span>
+                                        <span className="game-chip">{seriesLabel(game, seriesById)}</span>
+                                        <span className="game-time">{formatTime(game.created_at)}</span>
+                                    </span>
                                 </div>
                                 <button className="game-join" onClick={() => handleJoin(game)}>Join</button>
                             </div>

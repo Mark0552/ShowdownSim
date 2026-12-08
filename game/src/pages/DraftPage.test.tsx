@@ -403,11 +403,41 @@ describe('set-lineup screen', () => {
         expect(onPlayStart).toHaveBeenCalledWith('game-1');
     });
 
+    test('a picked hitter is ringed only in its own row, and out-of-position swaps are marked', async () => {
+        await mountSetLineup();
+        fireEvent.click(cardOf(row('Position Assignment'), 'Dana Hitter'));
+
+        expect(slotOf(row('Position Assignment'), 'Dana Hitter')).toHaveClass('picked');
+        // The same hitter in Batting Order cannot take a tap from this pick.
+        expect(slotOf(row('Batting Order'), 'Dana Hitter')).not.toHaveClass('picked');
+        expect(slotOf(row('Batting Order'), 'Shay Short')).not.toHaveClass('tap-target');
+
+        // Every other slot in the row is a target. The DH (a first baseman)
+        // and Finn can trade 1B and DH, but neither Dana nor the catcher
+        // could then play where they land.
+        const first = slotOf(row('Position Assignment'), 'Finn First');
+        expect(first).toHaveClass('tap-target');
+        expect(first).not.toHaveClass('bad');
+        expect(slotOf(row('Position Assignment'), 'Cal Catcher')).toHaveClass('tap-target', 'bad');
+    });
+
+    test('a slot whose occupant cannot play it says so in words', async () => {
+        await mountSetLineup();
+        fireEvent.click(cardOf(row('Position Assignment'), 'Cal Catcher'));
+        fireEvent.click(cardOf(row('Position Assignment'), 'Shay Short'));
+
+        expect(within(slotOf(row('Position Assignment'), 'Cal Catcher')).getByText("can't play SS")).toBeInTheDocument();
+        expect(within(slotOf(row('Position Assignment'), 'Shay Short')).getByText("can't play C")).toBeInTheDocument();
+    });
+
     test('an illegal position swap is flagged and blocks submit until it is undone', async () => {
         await mountSetLineup();
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
         expect(screen.getByText('Cal Catcher cannot play SS')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeDisabled();
+        // Shown beside SUBMIT: the first reason, and how many more there are.
+        const footer = document.querySelector('.setlineup-footer') as HTMLElement;
+        expect(footer).toHaveTextContent('Cal Catcher cannot play SS (+1 more)');
+        expect(within(footer).getByRole('button', { name: 'SUBMIT LINEUP' })).toBeDisabled();
 
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
         expect(screen.queryByText(/cannot play/)).not.toBeInTheDocument();
@@ -490,6 +520,34 @@ describe('card tooltips', () => {
         fireEvent.click(names[0]);
         fireEvent.click(document.querySelector('.ct-backdrop') as HTMLElement);
         expect(tooltip()).toBeNull();
+    });
+
+    test('on a phone, tapping a pool card on the opponent\'s clock opens its full card to scout', async () => {
+        stubViewport({ phone: true });
+        await mountPicking(draftState({ pickIndex: 1 }));
+
+        fireEvent.mouseEnter(poolCard('Free Catcher'));
+        fireEvent.click(poolCard('Free Catcher'));
+
+        expect(tooltip()).toHaveTextContent('Free Catcher');
+        expect(screen.queryByText('Where does this player go?')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(tooltip()).toBeNull();
+    });
+
+    test('the confirm dialog gives the stat line, and on a phone the card opens in full', async () => {
+        stubViewport({ phone: true });
+        await mountPicking();
+        fireEvent.click(poolCard('Free Catcher'));
+
+        const dialog = document.querySelector('.draft-modal') as HTMLElement;
+        expect(within(dialog).getByText('OB 9 · Spd 12 · C')).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Show full card' }));
+        expect(tooltip()).toHaveTextContent('Free Catcher');
+        // Closing the card leaves the pick still to be confirmed.
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        expect(tooltip()).toBeNull();
+        expect(screen.getByText('Where does this player go?')).toBeInTheDocument();
     });
 
     test('on desktop a click on a name opens nothing; the tooltip is hover only', async () => {
@@ -583,10 +641,19 @@ describe('picking', () => {
         expect(socket.actions().filter(a => a.type === 'DRAFT_PICK')).toHaveLength(0);
     });
 
+    test('a hitter that can only go to the bench is priced as a bench pick', async () => {
+        const state = draftState();
+        state.home.starterHitters = starters.map(c => c.id);
+        await mountPicking(state);
+
+        expect(within(poolCard('Free Catcher')).getByText('Bench 60 pts')).toBeInTheDocument();
+        expect(within(poolCard('Free Starter')).getByText('250 pts')).toBeInTheDocument();
+    });
+
     test('cards are not clickable while the opponent is on the clock', async () => {
         const { socket } = await mountPicking(draftState({ pickIndex: 1 }));
-        expect(screen.getByText('AWAY IS PICKING')).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeDisabled();
+        expect(screen.getByText("OPPONENT'S PICK")).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'true');
         fireEvent.click(poolCard('Free Catcher'));
         expect(screen.queryByText('Where does this player go?')).not.toBeInTheDocument();
 
@@ -596,7 +663,7 @@ describe('picking', () => {
         socket.receive({ type: 'draft_state', state: next, turn: 'home' });
         expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
         expect(within(document.querySelector('.draft-grid') as HTMLElement).queryByText('Free Catcher')).not.toBeInTheDocument();
-        expect(poolCard('Free Center')).toBeEnabled();
+        expect(poolCard('Free Center')).toHaveAttribute('aria-disabled', 'false');
     });
 });
 
@@ -637,7 +704,7 @@ describe('connection', () => {
 
         expect(screen.getByRole('alert')).toHaveTextContent('Not your pick — waiting for away');
         expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'false');
 
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -650,7 +717,7 @@ describe('connection', () => {
 
         expect(screen.getByRole('alert')).toHaveTextContent('Not your pick — waiting for away');
         expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'false');
         expect(screen.queryByRole('button', { name: 'Back to Lobby' })).not.toBeInTheDocument();
 
         act(() => { vi.advanceTimersByTime(6000); });
@@ -686,38 +753,38 @@ describe('connection', () => {
         await screen.findByText('YOUR PICK');
 
         expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeDisabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'true');
 
         socket.receive({ type: 'player_joined', userId: 'user-away' });
         expect(screen.queryByText(/waiting for opponent to reconnect/)).not.toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'false');
     });
 
     test('the opponent leaving pauses the draft; rejoining alone keeps it paused', async () => {
         const { socket } = await mountPicking();
         socket.receive({ type: 'player_left', userId: 'user-away' });
         expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeDisabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'true');
 
         // My own reconnect while the opponent is still away.
         socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
         socket.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
         expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeDisabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'true');
     });
 
     test('a pick going through shows the opponent is there even if their arrival was missed', async () => {
         const { socket } = await mountDraft();
         socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
         socket.receive({ type: 'draft_state', state: draftState({ pickIndex: 1 }), turn: 'away' });
-        await screen.findByText('AWAY IS PICKING');
+        await screen.findByText("OPPONENT'S PICK");
         expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
 
         // No player_joined reached us, but the opponent's pick was accepted,
         // which the server only does with both players connected.
         socket.receive({ type: 'draft_state', state: draftState({ pickIndex: 3 }), turn: 'home' });
         expect(screen.queryByText(/waiting for opponent to reconnect/)).not.toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'false');
     });
 
     test('losing my own connection is shown, blocks picking, and clears on reconnect', async () => {
@@ -727,7 +794,7 @@ describe('connection', () => {
 
         expect(screen.getByRole('status')).toHaveTextContent(/Connection lost.*reconnecting in 1s/i);
         expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeDisabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'true');
 
         act(() => { vi.advanceTimersByTime(1000); });
         expect(FakeSocket.instances).toHaveLength(2);
@@ -735,12 +802,12 @@ describe('connection', () => {
         next.open();
         expect(next.sent[0]).toMatchObject({ type: 'join_game', gameId: 'game-1', role: 'home' });
         // Open is not enough: the server has to confirm the join first.
-        expect(poolCard('Free Catcher')).toBeDisabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'true');
         next.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
         next.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
 
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'false');
     });
 
     test('a pick confirmed just as the connection drops is not sent, and the page says so', async () => {
@@ -850,7 +917,7 @@ describe('readying up', () => {
         socket.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
         expect(await screen.findByText('YOUR PICK')).toBeInTheDocument();
         expect(screen.queryByText(/waiting for opponent to reconnect/)).not.toBeInTheDocument();
-        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(poolCard('Free Catcher')).toHaveAttribute('aria-disabled', 'false');
     });
 });
 

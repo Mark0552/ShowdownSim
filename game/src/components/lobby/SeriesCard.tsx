@@ -164,15 +164,22 @@ export default function SeriesCard({ series, games, userId, onResumeSeries, onDe
                     const score = r.game ? gameScore(r.game) : null;
                     const winner = r.game ? winnerSide(r.game) : null;
                     const clickable = !!(onGameClick && r.game);
+                    // In the lobby a finished game is also summed up in one
+                    // line, which phones show in place of its two rows.
+                    const winnerName = winner === 'home' ? r.homeUsername : winner === 'away' ? r.awayUsername : null;
+                    const result = !onGameClick && winnerName && score
+                        ? `${winnerName} won ${Math.max(score.home, score.away)}–${Math.min(score.home, score.away)}`
+                        : null;
                     return (
                         <div
                             key={r.gameNumber}
-                            className={`series-game ${!r.game ? 'upcoming' : ''} ${clickable ? 'clickable' : ''}`}
+                            className={`series-game ${!r.game ? 'upcoming' : ''} ${clickable ? 'clickable' : ''} ${result ? 'final' : ''}`}
                             onClick={clickable ? () => onGameClick!(r.game!) : undefined}
                         >
                             <div className="series-game-top">
                                 <span className="series-game-num">G{r.gameNumber}</span>
                                 <span className={`series-game-status ${s.cls}`}>{s.label}</span>
+                                {result && <span className="series-game-result">{result}</span>}
                                 <span className="series-game-host" title={r.creatorHome ? 'Higher seed hosts' : 'Lower seed hosts'}>
                                     @ {r.homeUsername}
                                 </span>

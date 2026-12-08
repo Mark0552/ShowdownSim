@@ -432,13 +432,13 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const pickNumber = draftState.pickIndex + 1;
 
     return (
-        <div className="draft-page">
+        <div className="draft-page picking">
             <div className="draft-header">
                 <button className="draft-back" onClick={onBack}>&larr; Leave Draft</button>
                 <div className="draft-pick-indicator">
                     <span className="draft-pick-num">Pick {Math.min(pickNumber, totalPicks)} / {totalPicks}</span>
                     <span className={`draft-turn ${isMyTurn ? 'my-turn' : 'opp-turn'}`}>
-                        {isMyTurn ? 'YOUR PICK' : `${turn === 'home' ? 'HOME' : 'AWAY'} IS PICKING`}
+                        {isMyTurn ? 'YOUR PICK' : "OPPONENT'S PICK"}
                     </span>
                 </div>
                 <div className="draft-points-row">
@@ -458,6 +458,13 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 
             <div className="draft-body">
                 <div className="draft-pool">
+                    {/* Phones: the header scrolls away with the page, so whose
+                        pick it is and my budget stay pinned above the filters. */}
+                    <div className={`draft-pool-status ${isMyTurn ? 'my-turn' : 'opp-turn'}`} aria-hidden="true">
+                        <strong>{isMyTurn ? 'Your pick' : "Opponent's pick"}</strong>
+                        <span>Pick {Math.min(pickNumber, totalPicks)}/{totalPicks}</span>
+                        <span>{myTeam!.pointsRemaining.toLocaleString()} pts left</span>
+                    </div>
                     <FilterBar
                         filters={filters}
                         options={filterOptions}
@@ -468,14 +475,21 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                         totalCount={allCards.length - draftedSet.size}
                     />
                     <div className="draft-grid">
-                        {visibleCards.map(card => (
-                            <DraftPoolCard
-                                key={card.id}
-                                card={card}
-                                onPick={handleCardClick}
-                                disabled={!isMyTurn || !canAct}
-                            />
-                        ))}
+                        {visibleCards.map(card => {
+                            // Late in a draft many cards fit only as a bench
+                            // pick, at a fifth of the price: show that price.
+                            const buckets = eligibility.get(card.id)?.buckets;
+                            const benchOnly = buckets?.length === 1 && buckets[0] === 'benchHitter';
+                            return (
+                                <DraftPoolCard
+                                    key={card.id}
+                                    card={card}
+                                    onPick={handleCardClick}
+                                    disabled={!isMyTurn || !canAct}
+                                    benchCost={benchOnly ? effectiveCost(card, 'benchHitter') : undefined}
+                                />
+                            );
+                        })}
                         {visibleCards.length === 0 && (
                             <div className="draft-grid-empty">
                                 No eligible cards match your filters. Adjust filters or wait — eligible cards may open up after the next pick.
@@ -485,8 +499,8 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 </div>
 
                 <div className="draft-sidebar">
-                    <RosterMini label="Your Roster" team={myTeam!} cards={allCards} />
-                    <RosterMini label="Opponent" team={oppTeam!} cards={allCards} />
+                    <RosterMini label="Your Roster" side="mine" team={myTeam!} cards={allCards} />
+                    <RosterMini label="Opponent" side="opp" team={oppTeam!} cards={allCards} />
                     <PickHistory state={draftState} cards={allCards} myRole={myRole} />
                 </div>
             </div>
@@ -508,6 +522,18 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 // ===========================================================================
 
 const onPhoneLayout = () => !!window.matchMedia?.(PHONE_LAYOUT).matches;
+
+/**
+ * The few numbers a pick turns on, in one line: on-base, speed and positions
+ * for a hitter; control, IP and role for a pitcher; then any icons.
+ */
+function cardStatLine(card: Card): string {
+    const parts = card.type === 'hitter'
+        ? [`OB ${card.onBase}`, `Spd ${card.speed}`, card.positions.map(p => p.position).join('/') || 'DH']
+        : [`Ctl ${card.control}`, `IP ${card.ip}`, card.role === 'Starter' ? 'SP' : card.role === 'Closer' ? 'CL' : 'RP'];
+    if (card.icons.length > 0) parts.push(card.icons.join(' '));
+    return parts.join(' · ');
+}
 
 /**
  * Delayed hover tooltip for one card element.
@@ -549,39 +575,56 @@ function useHoverCard() {
  * as they scroll into view, and the memo keeps a filter keystroke from
  * re-rendering every card that is still listed.
  */
-const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled }: {
+const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled, benchCost }: {
     card: Card; onPick: (card: Card) => void; disabled: boolean;
+    /** Set when the card can only go to the bench: what it would cost there. */
+    benchCost?: number;
 }) {
     const tip = useHoverCard();
     return (
         <>
+            {/* Not `disabled` while the opponent picks: a tap then opens the
+                card's full stats on a phone, the only way to scout there. */}
             <button
                 className={`draft-card ${disabled ? 'disabled' : ''}`}
                 onClick={() => {
                     tip.hide();
-                    if (!disabled) onPick(card);
+                    if (disabled) tip.tap();
+                    else onPick(card);
                 }}
-                disabled={disabled}
+                aria-disabled={disabled}
                 onMouseEnter={tip.show}
-                onMouseLeave={tip.hide}
+                onMouseLeave={tip.leave}
             >
                 <img src={card.imagePath} alt={card.name} loading="lazy" decoding="async" />
                 <div className="draft-card-meta">
                     <span className="draft-card-name">{card.name}</span>
-                    <span className="draft-card-pts">{card.points} pts</span>
+                    <span className="draft-card-stats">{cardStatLine(card)}</span>
+                    {benchCost != null
+                        ? <span className="draft-card-pts bench" title={`${card.points} pts as a starter`}>Bench {benchCost} pts</span>
+                        : <span className="draft-card-pts">{card.points} pts</span>}
                 </div>
             </button>
-            {tip.open && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
         </>
     );
 });
 
 /**
  * Inline name span that shows its card — used in roster panels and pick
- * history, where the name is all there is to see. Hover on desktop; on a
- * phone a tap opens the card as an overlay with a close button.
+ * history. Hover on desktop; on a phone a tap opens the card as an overlay
+ * with a close button. Roster rows add what the pick covers (positions,
+ * role) and what it cost, right-aligned.
  */
-function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?: boolean }) {
+function HoverName({ card, tag, detail, points, mine }: {
+    card: Card;
+    /** Short role tag (CL / RP / Bench), kept on phones. */
+    tag?: string;
+    /** Positions; phones leave it to the card overlay to keep chips short. */
+    detail?: string;
+    points?: number;
+    mine?: boolean;
+}) {
     const tip = useHoverCard();
     return (
         <>
@@ -591,7 +634,14 @@ function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?:
                 onMouseLeave={tip.leave}
                 onClick={tip.tap}
             >
-                {card.name}{suffix ? <em> {suffix}</em> : null}
+                {card.name}
+                {(tag || detail || points != null) && (
+                    <span className="draft-roster-extra">
+                        {tag && <em className="draft-roster-tag">{tag}</em>}
+                        {detail && <em className="draft-roster-detail">{detail}</em>}
+                        {points != null && <em className="draft-roster-pts">{points}</em>}
+                    </span>
+                )}
             </span>
             {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
         </>
@@ -603,51 +653,64 @@ function PointsBadge({ label, team, highlight }: { label: string; team: NonNulla
     return (
         <div className={`draft-points-badge ${highlight ? 'highlight' : ''}`}>
             <span className="draft-points-label">{label}</span>
-            <span className="draft-points-value">{team.pointsRemaining.toLocaleString()} pts</span>
+            <span className="draft-points-value">{team.pointsRemaining.toLocaleString()} pts left</span>
             <span className="draft-points-meta">{slotsTaken}/20 picks</span>
         </div>
     );
 }
 
-function RosterMini({ label, team, cards }: { label: string; team: NonNullable<DraftState['home']>; cards: Card[] }) {
+/** A hitter's fielding, as printed on the card: "C+9 1B+0", or "DH". */
+function positionsText(card: Card): string {
+    if (card.type !== 'hitter') return '';
+    return card.positions.map(p => `${p.position}+${p.fielding}`).join(' ') || 'DH';
+}
+
+function RosterMini({ label, side, team, cards }: {
+    label: string;
+    /** Whose roster: the phone layout places the two panels apart. */
+    side: 'mine' | 'opp';
+    team: NonNullable<DraftState['home']>;
+    cards: Card[];
+}) {
     const byId = new Map(cards.map(c => [c.id, c]));
-    const renderRow = (rowLabel: string, ids: string[], cap: number, suffix?: (c: Card) => string) => {
-        const filled = ids.map(id => byId.get(id)).filter(Boolean) as Card[];
-        return (
+    const pick = (ids: string[]) => ids.map(id => byId.get(id)).filter(Boolean) as Card[];
+    // One muted line for what is still to fill: the counts are in the labels.
+    const open = (n: number) => n > 0 && <span className="draft-roster-open">{n} open</span>;
+
+    const hitters = pick(team.starterHitters);
+    const sps = pick(team.starterPitchers);
+    const relievers = pick(team.reliefPitchers);
+    const benchers = pick(team.benchHitters);
+    const flexFilled = relievers.length + benchers.length;
+    return (
+        <div className={`draft-roster-mini ${side}`}>
+            <div className="draft-roster-mini-title">{label}</div>
             <div className="draft-roster-row">
-                <div className="draft-roster-row-label">{rowLabel} ({filled.length}/{cap})</div>
+                <div className="draft-roster-row-label">Hitters ({hitters.length}/{STARTER_HITTER_CAP})</div>
                 <div className="draft-roster-cards">
-                    {filled.map(c => (
-                        <HoverName key={c.id} card={c} suffix={suffix?.(c)} />
-                    ))}
-                    {Array.from({ length: cap - filled.length }).map((_, i) => (
-                        <span key={`empty-${i}`} className="draft-roster-empty">·</span>
-                    ))}
+                    {hitters.map(c => <HoverName key={c.id} card={c} detail={positionsText(c)} points={c.points} />)}
+                    {open(STARTER_HITTER_CAP - hitters.length)}
                 </div>
             </div>
-        );
-    };
-    const flexCap = FLEX_CAP;
-    const flexFilled = team.benchHitters.length + team.reliefPitchers.length;
-    return (
-        <div className="draft-roster-mini">
-            <div className="draft-roster-mini-title">{label}</div>
-            {renderRow('Hitters', team.starterHitters, STARTER_HITTER_CAP)}
-            {renderRow('Starting Pitchers', team.starterPitchers, STARTER_PITCHER_CAP)}
             <div className="draft-roster-row">
-                <div className="draft-roster-row-label">Flex ({flexFilled}/{flexCap})</div>
+                <div className="draft-roster-row-label">Starting Pitchers ({sps.length}/{STARTER_PITCHER_CAP})</div>
                 <div className="draft-roster-cards">
-                    {team.reliefPitchers.map(id => {
-                        const c = byId.get(id);
-                        return c ? <HoverName key={id} card={c} suffix="(P)" /> : null;
-                    })}
-                    {team.benchHitters.map(id => {
-                        const c = byId.get(id);
-                        return c ? <HoverName key={id} card={c} suffix="(B)" /> : null;
-                    })}
-                    {Array.from({ length: flexCap - flexFilled }).map((_, i) => (
-                        <span key={`empty-${i}`} className="draft-roster-empty">·</span>
+                    {sps.map(c => <HoverName key={c.id} card={c} points={c.points} />)}
+                    {open(STARTER_PITCHER_CAP - sps.length)}
+                </div>
+            </div>
+            <div className="draft-roster-row">
+                <div className="draft-roster-row-label">Flex ({flexFilled}/{FLEX_CAP})</div>
+                <div className="draft-roster-cards">
+                    {relievers.map(c => (
+                        <HoverName key={c.id} card={c} points={c.points}
+                            tag={c.type === 'pitcher' && c.role === 'Closer' ? 'CL' : 'RP'} />
                     ))}
+                    {benchers.map(c => (
+                        <HoverName key={c.id} card={c} points={effectiveCost(c, 'benchHitter')}
+                            tag="Bench" detail={positionsText(c)} />
+                    ))}
+                    {open(FLEX_CAP - flexFilled)}
                 </div>
             </div>
         </div>
@@ -694,11 +757,24 @@ function ConfirmPickModal({ card, buckets, onConfirm, onCancel }: {
         }
     };
     const askingChoice = buckets.length > 1; // hitter that could go either starter or bench
+    // The full card (stats, chart): hover on desktop, tap on a phone.
+    const tip = useHoverCard();
     return (
         <div className="draft-modal-overlay" onClick={onCancel}>
             <div className="draft-modal" onClick={e => e.stopPropagation()}>
-                <img src={card.imagePath} alt={card.name} className="draft-modal-img" />
+                <button
+                    type="button"
+                    className="draft-modal-card"
+                    aria-label="Show full card"
+                    onMouseEnter={tip.show}
+                    onMouseLeave={tip.leave}
+                    onClick={tip.tap}
+                >
+                    <img src={card.imagePath} alt={card.name} className="draft-modal-img" />
+                </button>
                 <h3>{card.name}</h3>
+                <div className="draft-modal-stats">{cardStatLine(card)}</div>
+                <div className="draft-modal-hint">Tap the card for its full stats</div>
                 <p>{askingChoice ? 'Where does this player go?' : 'Confirm this pick?'}</p>
                 <div className="draft-modal-actions">
                     {buckets.map(b => (
@@ -706,6 +782,7 @@ function ConfirmPickModal({ card, buckets, onConfirm, onCancel }: {
                     ))}
                 </div>
                 <button className="draft-modal-cancel" onClick={onCancel}>Cancel</button>
+                {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
             </div>
         </div>
     );
@@ -862,6 +939,19 @@ function SetLineupScreen({
         setPickedCard(null);
     };
 
+    /** Whether a card may play a slot key (pitchers never sit in these rows). */
+    const fitsSlot = (card: Card, slotKey: string) =>
+        card.type !== 'hitter' || hitterFitsSlot(card as HitterCard, slotKey);
+    /** While a hitter is picked in Position Assignment: the occupant of
+     *  `slotKey` cannot swap with it without one of them ending up out of
+     *  position. */
+    const pickedForPos = pickedCard?.kind === 'pos'
+        ? startingHitters.find(s => s.card.id === pickedCard.cardId)
+        : undefined;
+    const swapWouldMisplace = (slotKey: string, occupant: RosterSlot | undefined): boolean =>
+        !!pickedForPos && !!occupant && occupant.card.id !== pickedForPos.card.id
+        && (!fitsSlot(pickedForPos.card, slotKey) || !fitsSlot(occupant.card, pickedForPos.assignedPosition));
+
     // ----- Validation -----
     const errors: string[] = [];
     {
@@ -910,7 +1000,8 @@ function SetLineupScreen({
                 <button className="draft-back" onClick={onLeave}>&larr; Leave</button>
                 <div className="draft-pick-indicator">
                     <span className="draft-pick-num">Set Your Lineup</span>
-                    <span className="draft-turn my-turn">{oppSubmitted ? 'Opponent ready ✓' : 'Both editing…'}</span>
+                    {/* Green is for "done / your move"; still editing is neutral. */}
+                    <span className={`draft-turn ${oppSubmitted ? 'my-turn' : 'neutral'}`}>{oppSubmitted ? 'Opponent ready ✓' : 'Both editing…'}</span>
                 </div>
                 <div />
             </div>
@@ -918,10 +1009,11 @@ function SetLineupScreen({
             {banners}
 
             <div className="setlineup-body" onClick={() => setPickedCard(null)}>
-                <DragRow
-                    title="Position Assignment"
-                    subtitle="Tap a hitter to pick, then tap another to swap their positions. Drag also works on desktop."
-                >
+                <p className="setlineup-help">
+                    Tap a card to pick it, then tap another card in the same row to swap them.
+                    <span className="setlineup-help-drag"> With a mouse you can also drag.</span>
+                </p>
+                <DragRow title="Position Assignment">
                     {HITTER_SLOTS_LABELS.map(({ key, label }) => {
                         const occupant = hittersBySlot.get(key);
                         return (
@@ -929,12 +1021,13 @@ function SetLineupScreen({
                                 key={key}
                                 label={label}
                                 slot={occupant || null}
+                                sub={occupant ? positionsText(occupant.card) : undefined}
                                 kind="pos"
                                 pickedCard={pickedCard}
                                 onPick={(cardId) => setPickedCard({ kind: 'pos', cardId })}
                                 onTapPlace={(targetCardId) => placePicked('pos', targetCardId)}
-                                eligible={!occupant || occupant.card.type !== 'hitter'
-                                    || hitterFitsSlot(occupant.card as HitterCard, key)}
+                                eligible={!occupant || fitsSlot(occupant.card, key)}
+                                tapBad={swapWouldMisplace(key, occupant)}
                                 onDragStart={(cardId) => { dragRef.current = { kind: 'pos', cardId }; setDragging(true); }}
                                 onDragEnd={() => { dragRef.current = null; setDragging(false); }}
                                 onDrop={() => {
@@ -949,10 +1042,7 @@ function SetLineupScreen({
                     })}
                 </DragRow>
 
-                <DragRow
-                    title="Batting Order"
-                    subtitle="Tap a hitter to pick, then tap another slot to swap. Drag also works on desktop."
-                >
+                <DragRow title="Batting Order">
                     {battingOrdered.map(s => (
                         <DragSlot
                             key={s.card.id}
@@ -975,10 +1065,7 @@ function SetLineupScreen({
                     ))}
                 </DragRow>
 
-                <DragRow
-                    title="Starting Rotation"
-                    subtitle="Tap a starter to pick, then tap another slot to swap. Drag also works on desktop."
-                >
+                <DragRow title="Starting Rotation" className="rot">
                     {rotationOrdered.map(s => (
                         <DragSlot
                             key={s.card.id}
@@ -1020,29 +1107,35 @@ function SetLineupScreen({
                 </section>
             </div>
 
-            {errors.length > 0 && (
-                <div className="setlineup-errors">
-                    {errors.map((err, i) => <div key={i}>{err}</div>)}
+            {/* Pinned to the bottom of the screen with a solid background, so
+                it never sits over the rows, and the reason SUBMIT is greyed
+                out is always beside it. The flagged slots carry the rest. */}
+            <div className="setlineup-footer">
+                {errors.length > 0 && (
+                    <div className="setlineup-errors" role="alert">
+                        {errors[0]}
+                        {errors.length > 1 && <span className="setlineup-errors-more"> (+{errors.length - 1} more)</span>}
+                    </div>
+                )}
+                <div className="setlineup-submit-row">
+                    <button
+                        className="setlineup-submit-btn"
+                        disabled={!valid || !canSubmit}
+                        onClick={() => valid && canSubmit && onSubmit({ ...lineup, slots })}
+                    >SUBMIT LINEUP</button>
                 </div>
-            )}
-
-            <div className="setlineup-submit-row">
-                <button
-                    className="setlineup-submit-btn"
-                    disabled={!valid || !canSubmit}
-                    onClick={() => valid && canSubmit && onSubmit({ ...lineup, slots })}
-                >SUBMIT LINEUP</button>
             </div>
         </div>
     );
 }
 
-function DragRow({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+function DragRow({ title, className, children }: {
+    title: string; className?: string; children: React.ReactNode;
+}) {
     return (
         <section className="setlineup-section">
             <h3>{title}</h3>
-            {subtitle && <p className="setlineup-subtitle">{subtitle}</p>}
-            <div className="setlineup-drag-row">{children}</div>
+            <div className={`setlineup-drag-row ${className ?? ''}`}>{children}</div>
         </section>
     );
 }
@@ -1050,7 +1143,13 @@ function DragRow({ title, subtitle, children }: { title: string; subtitle?: stri
 interface DragSlotProps {
     label: string;
     slot: RosterSlot | null;
+    /** A small line under the name: where the hitter can play. */
+    sub?: string;
+    /** False when the occupant cannot play this slot: flagged in red, with a note. */
     eligible: boolean;
+    /** While another card in the row is picked: swapping with this one would
+     *  leave one of the two out of position. */
+    tapBad?: boolean;
     /** Which row this slot belongs to. Tap-to-select uses this to gate
      *  cross-row taps as no-ops. */
     kind: RowKind;
@@ -1066,13 +1165,15 @@ interface DragSlotProps {
 }
 
 function DragSlot({
-    label, slot, eligible, kind, pickedCard, onPick, onTapPlace,
+    label, slot, sub, eligible, tapBad, kind, pickedCard, onPick, onTapPlace,
     onDragStart, onDragEnd, onDrop, draggingNow,
 }: DragSlotProps) {
     const tip = useHoverCard();
     const [over, setOver] = useState(false);
 
-    const isPicked = !!slot && pickedCard?.cardId === slot.card.id;
+    // The same hitter appears in two rows; only the row it was picked in
+    // shows the ring (a tap in the other row does nothing).
+    const isPicked = !!slot && pickedCard?.kind === kind && pickedCard.cardId === slot.card.id;
     const sameRowPicked = !!pickedCard && pickedCard.kind === kind;
     const isTapDropTarget = sameRowPicked && !isPicked && !!slot;
 
@@ -1097,7 +1198,7 @@ function DragSlot({
 
     return (
         <div
-            className={`setlineup-slot ${over ? 'over' : ''} ${!eligible ? 'invalid' : ''} ${isPicked ? 'picked' : ''} ${isTapDropTarget ? 'tap-target' : ''}`}
+            className={`setlineup-slot ${over ? 'over' : ''} ${!eligible ? 'invalid' : ''} ${isPicked ? 'picked' : ''} ${isTapDropTarget ? 'tap-target' : ''} ${isTapDropTarget && tapBad ? 'bad' : ''}`}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}
             onDragLeave={() => setOver(false)}
             onDrop={(e) => {
@@ -1123,6 +1224,8 @@ function DragSlot({
                 >
                     <img src={slot.card.imagePath} alt="" />
                     <div className="setlineup-slot-name">{slot.card.name}</div>
+                    {sub && <div className="setlineup-slot-pos" title={sub}>{sub}</div>}
+                    {!eligible && <div className="setlineup-slot-warn">can't play {label}</div>}
                 </div>
             ) : (
                 <div className="setlineup-slot-empty">empty</div>

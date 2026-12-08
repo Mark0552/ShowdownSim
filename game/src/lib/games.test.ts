@@ -59,7 +59,7 @@ vi.mock('./auth', () => ({
 }));
 
 import {
-    getMyGames, deleteGame, selectLineup, joinGame, markReadyForDraft, pickAwaitingNextGameIds, subscribeToGame,
+    getMyGames, getFinishedSeriesGames, deleteGame, selectLineup, joinGame, markReadyForDraft, pickAwaitingNextGameIds, subscribeToGame,
 } from './games';
 
 const queries = () => db.state.queries as RecordedQuery[];
@@ -110,6 +110,26 @@ describe('getMyGames', () => {
         // Scoped to games I am part of, so other people's open games stay out.
         const active = queries().find(q => filtersOn(q, 'status').some(([m]) => m === 'in'))!;
         expect(arg(active, 'or')?.[0]).toBe('home_user_id.eq.me,away_user_id.eq.me');
+    });
+});
+
+describe('getFinishedSeriesGames', () => {
+    it('reads every finished game of the given series, in game order', async () => {
+        const rows = [{ id: 'g1', series_id: 's1', game_number: 1 }, { id: 'g2', series_id: 's1', game_number: 2 }];
+        db.state.respond = () => ({ data: rows, error: null });
+
+        expect(await getFinishedSeriesGames(['s1', 's2'])).toEqual(rows);
+
+        const [q] = queries();
+        expect(q.table).toBe('games');
+        expect(arg(q, 'in')).toEqual(['series_id', ['s1', 's2']]);
+        expect(filtersOn(q, 'status')).toEqual([['eq', ['status', 'finished']]]);
+        expect(arg(q, 'order')).toEqual(['game_number', { ascending: true }]);
+    });
+
+    it('asks nothing when there is no series to show', async () => {
+        expect(await getFinishedSeriesGames([])).toEqual([]);
+        expect(queries()).toHaveLength(0);
     });
 });
 

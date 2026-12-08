@@ -104,6 +104,25 @@ export async function getMyGames(): Promise<GameRow[]> {
 }
 
 /**
+ * Every finished game of the given series, in game order: the FINAL rows of
+ * the lobby's series cards. getMyGames keeps only the latest finished game
+ * of an undecided series (the one awaiting the next game), so without these
+ * a card reading 1-1 would list no trace of games 1 and 2. A series has at
+ * most best_of - 1 finished games while it is still in My Games.
+ */
+export async function getFinishedSeriesGames(seriesIds: string[]): Promise<GameRow[]> {
+    if (seriesIds.length === 0) return [];
+    const { data, error } = await supabase
+        .from('games')
+        .select('*')
+        .in('series_id', seriesIds)
+        .eq('status', 'finished')
+        .order('game_number', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}
+
+/**
  * Of a player's finished series games, the ids of those still waiting for
  * the series' next game: the series is undecided and the game is the latest
  * one in it (no active or later finished game exists).

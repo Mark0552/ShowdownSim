@@ -77,7 +77,7 @@
 }
 
 .series-game.upcoming {
-    opacity: 0.55;
+    opacity: 0.8; /* the UPCOMING badge carries the state */
 }
 
 .series-game.clickable {
@@ -119,9 +119,12 @@
     text-transform: uppercase;
 }
 
+/* One-line result of a finished game; phones show it instead of the rows. */
+.series-game-result { display: none; }
+
 .series-game-host {
     font-size: 11px;
-    color: var(--text-muted);
+    color: var(--text-dim);
     letter-spacing: 0.02em;
     margin-left: auto;
 }
@@ -189,7 +192,7 @@
 }
 
 .series-pitcher {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -239,7 +242,7 @@
 
 .series-delete {
     background: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     border: 1px solid var(--border);
     padding: 8px 14px;
     border-radius: 5px;
@@ -278,16 +281,32 @@
     }
 
     .series-game-top { gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+
+    /* A finished game in the lobby: one line, "G1 FINAL skipper_joe won
+       6–5 @ host", instead of two player rows. */
+    .series-game.final .series-game-rows { display: none; }
+    .series-game.final .series-game-top { flex-wrap: nowrap; margin-bottom: 0; }
+    .series-game-result {
+        display: block;
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: 12px;
+        color: var(--text);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .series-game.final .series-game-host { flex: none; }
     .series-game-num { font-size: 11px; }
     .series-game-status { font-size: 9px; padding: 2px 6px; }
     .series-game-host { font-size: 10px; }
 
-    /* Per-game row reflows: drop the desktop 4-col grid (160 / 1fr / 40 /
-       40) and use a 3-col grid (player / score / mark) so the row fits on
-       a 393px viewport. Pitcher line moves to its own line below the
-       player name via flex-direction: column on the player cell. */
+    /* Per-game row: the same four cells as desktop (player / probable
+       starter / score / winner mark), with the fixed 160px player column
+       traded for two equal shares so both names get real width on a
+       393px viewport and the score and mark stay on one line. */
     .series-game-row {
-        grid-template-columns: 1fr 50px 28px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px 30px;
         gap: 6px;
         font-size: 12px;
     }
@@ -308,4 +327,6 @@
         font-size: 13px;
         min-height: 44px;
     }
+    /* The primary action takes the width; Delete stays content-sized. */
+    .series-delete { flex: 0 0 auto; padding: 12px 18px; }
 }

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
-import type { GameRow } from '../types/game';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
+import type { GameRow, SeriesRow } from '../types/game';
 
 const channel = vi.hoisted(() => ({ unsubscribe: () => {} }));
 
@@ -8,6 +8,7 @@ vi.mock('../lib/games', () => ({
     createGame: vi.fn(),
     getOpenGames: vi.fn().mockResolvedValue([]),
     getMyGames: vi.fn().mockResolvedValue([]),
+    getFinishedSeriesGames: vi.fn().mockResolvedValue([]),
     joinGame: vi.fn(),
     selectLineup: vi.fn(),
     markReadyForDraft: vi.fn(),
@@ -38,8 +39,9 @@ vi.mock('../lib/supabase', () => {
 });
 
 import LobbyPage from './LobbyPage';
-import { getMyGames, getOpenGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
+import { getMyGames, getOpenGames, getFinishedSeriesGames, deleteGame, joinGame, selectLineup, subscribeToGame, subscribeToMyGames } from '../lib/games';
 import { getLineups } from '../lib/lineups';
+import { createSeries, getSeriesByIds } from '../lib/series';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -67,6 +69,8 @@ beforeEach(() => {
     vi.mocked(subscribeToGame).mockClear();
     vi.mocked(getOpenGames).mockReset().mockResolvedValue([]);
     vi.mocked(getLineups).mockReset().mockResolvedValue([]);
+    vi.mocked(getSeriesByIds).mockReset().mockResolvedValue([]);
+    vi.mocked(getFinishedSeriesGames).mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -84,6 +88,126 @@ describe('LobbyPage: my own open game', () => {
 
         expect(screen.getByText('Waiting for Opponent')).toBeTruthy();
         expect(screen.getByText('Waiting for another player to join...')).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: creating a game', () => {
+    it('shows the host what they set up, including the password to pass on', async () => {
+        vi.mocked(createSeries).mockResolvedValue({
+            game: game({ id: 'g9-0000-0000', mode: 'draft', series_id: 's9', password: 'dugout42' }),
+            series: { id: 's9', best_of: 5 } as SeriesRow,
+        });
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Create Game'));
+        fireEvent.click(screen.getByText('Best of 5'));
+        fireEvent.click(screen.getByText('Draft Teams'));
+        fireEvent.change(screen.getByPlaceholderText('Leave empty for public game'), { target: { value: 'dugout42' } });
+        fireEvent.click(screen.getByText('CREATE'));
+
+        expect(await screen.findByText('Best of 5 · Draft · Password: dugout42')).toBeTruthy();
+        expect(createSeries).toHaveBeenCalledWith(5, 'dugout42', 'draft');
+    });
+});
+
+describe('LobbyPage: choosing a lineup', () => {
+    it('names the tapped lineup on my card and asks for READY until it is pressed', async () => {
+        const joined = game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        vi.mocked(getLineups).mockResolvedValue([{
+            id: 'l1', name: 'My Nine', created_at: '', updated_at: '',
+            data: { name: 'My Nine', slots: [], rules: 'AL' },
+        }]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+        expect(screen.getAllByText('Selecting...')).toHaveLength(2);
+
+        fireEvent.click(screen.getByText('My Nine'));
+
+        const myCard = screen.getByText('You').closest('.matchup-player') as HTMLElement;
+        expect(myCard.textContent).toContain('My Nine');
+        expect(myCard.textContent).toContain('Tap READY');
+        expect(screen.getByRole('button', { name: 'READY' })).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: my standalone games', () => {
+    it('reads a live game from my side of the score', async () => {
+        vi.mocked(getMyGames).mockResolvedValue([game({
+            status: 'in_progress',
+            home_user_id: 'host', home_username: 'knuckles',
+            away_user_id: 'me', away_username: 'me',
+            state: { inning: 4, halfInning: 'bottom', score: { away: 2, home: 0 } },
+        })]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+
+        expect(await screen.findByText('Bot 4 · You 2, knuckles 0')).toBeTruthy();
+        expect(screen.queryByText('(Away)')).toBeNull();
+    });
+});
+
+describe('LobbyPage: series cards', () => {
+    it('lists the earlier finals, and Resume still goes to the game in play', async () => {
+        const inSeries = (n: number, o: Partial<GameRow>) => game({
+            id: `s1-g${n}`, series_id: 's1', game_number: n,
+            away_user_id: 'them', away_username: 'Them', ...o,
+        });
+        vi.mocked(getMyGames).mockResolvedValue([inSeries(3, { status: 'in_progress', state: { inning: 2, halfInning: 'top' } })]);
+        vi.mocked(getSeriesByIds).mockResolvedValue([{
+            id: 's1', home_user_id: 'me', away_user_id: 'them', home_username: 'me', away_username: 'Them',
+            best_of: 5, home_wins: 1, away_wins: 1, status: 'in_progress', starter_offset: 0,
+        } as SeriesRow]);
+        vi.mocked(getFinishedSeriesGames).mockResolvedValue([
+            inSeries(1, { status: 'finished', winner_user_id: 'me', state: { score: { home: 5, away: 2 } } }),
+            inSeries(2, { status: 'finished', winner_user_id: 'them', state: { score: { home: 1, away: 3 } } }),
+        ]);
+        const onGameStart = vi.fn();
+        render(<LobbyPage onBack={vi.fn()} onGameStart={onGameStart} />);
+
+        expect(await screen.findByText('me won 5–2')).toBeTruthy();
+        expect(screen.getByText('Them won 3–1')).toBeTruthy();
+
+        fireEvent.click(screen.getByText('Resume Series'));
+        expect(onGameStart).toHaveBeenCalledWith('s1-g3', 'game');
+    });
+
+    it('reads the finals again only when a series game changes status', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const live = game({ id: 's1-g2', series_id: 's1', game_number: 2, status: 'in_progress', away_user_id: 'them' });
+        vi.mocked(getMyGames).mockResolvedValue([live]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        await act(async () => { await Promise.resolve(); });
+        await vi.waitFor(() => expect(getFinishedSeriesGames).toHaveBeenCalledTimes(1));
+        const calls = vi.mocked(subscribeToMyGames).mock.calls;
+        const onChange = calls[calls.length - 1][0];
+
+        // An action in the live game: nothing about the series' games changed.
+        onChange();
+        await act(async () => { vi.advanceTimersByTime(500); });
+        await vi.waitFor(() => expect(getMyGames).toHaveBeenCalledTimes(2));
+        expect(getFinishedSeriesGames).toHaveBeenCalledTimes(1);
+
+        // The game finishes.
+        vi.mocked(getMyGames).mockResolvedValue([{ ...live, status: 'finished' }]);
+        onChange();
+        await act(async () => { vi.advanceTimersByTime(500); });
+        await vi.waitFor(() => expect(getFinishedSeriesGames).toHaveBeenCalledTimes(2));
+    });
+});
+
+describe('LobbyPage: before a draft', () => {
+    it('says who picks first and calls neither player "Selecting"', async () => {
+        const joined = game({
+            status: 'lineup_select', mode: 'draft',
+            home_user_id: 'host', home_username: 'Host',
+            away_user_id: 'me', away_username: 'me',
+        });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        expect(screen.getByText('Host picks first.')).toBeTruthy();
+        expect(screen.getAllByText('Not ready')).toHaveLength(2);
+        expect(screen.queryByText('Selecting...')).toBeNull();
     });
 });
 
@@ -112,23 +236,55 @@ describe('LobbyPage: cancelling out of a game', () => {
         expect(screen.getByText('Open game')).toBeTruthy();
     });
 
-    it('tells a joiner that the game is still there when their cancel deletes nothing', async () => {
+    it('offers a joiner no Cancel game (only the host can delete it); Lobby takes them back', async () => {
         const joined = game({
             status: 'lineup_select',
             home_user_id: 'host', home_username: 'Host',
             away_user_id: 'me', away_username: 'me',
         });
         vi.mocked(getMyGames).mockResolvedValue([joined]);
-        vi.mocked(deleteGame).mockRejectedValue(
-            new Error('This game could not be deleted: you do not have permission to delete it.'),
-        );
         render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
         fireEvent.click(await screen.findByText('Continue'));
 
-        fireEvent.click(screen.getByText(/Cancel/));
+        expect(screen.queryByText('Cancel game')).toBeNull();
+        fireEvent.click(screen.getByText(/Lobby/));
 
-        expect(await screen.findByText(/Only the host can cancel this game/)).toBeTruthy();
-        expect(screen.getByText('@ Host')).toBeTruthy();
+        expect(await screen.findByText('@ Host')).toBeTruthy();
+        expect(deleteGame).not.toHaveBeenCalled();
+    });
+
+    it('goes back to the list without deleting anything from the header button', async () => {
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText(/Lobby/));
+
+        await screen.findByText('Game Lobby');
+        expect(deleteGame).not.toHaveBeenCalled();
+        expect(await screen.findByText('Open game')).toBeTruthy();
+    });
+
+    it('asks before deleting a game an opponent has already joined', async () => {
+        const joined = game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        try {
+            render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+            fireEvent.click(await screen.findByText('Continue'));
+
+            fireEvent.click(screen.getByText('Cancel game'));
+            expect(confirmSpy).toHaveBeenCalledTimes(1);
+            expect(deleteGame).not.toHaveBeenCalled();
+            expect(screen.getByText('Select Lineup')).toBeTruthy();
+
+            confirmSpy.mockReturnValue(true);
+            fireEvent.click(screen.getByText('Cancel game'));
+            await screen.findByText('Game Lobby');
+            expect(deleteGame).toHaveBeenCalledWith('g1-0000-0000');
+        } finally {
+            confirmSpy.mockRestore();
+        }
     });
 });
 
@@ -243,6 +399,48 @@ describe('LobbyPage: open games list', () => {
         setVisibility('visible');
         act(() => { document.dispatchEvent(new Event('visibilitychange')); });
         expect(await screen.findByText('No open games. Create one!')).toBeTruthy();
+    });
+
+    it('says whether each open game is a draft or bring-a-lineup, and how long a series', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([
+            openGame,
+            game({ id: 'g3-0000-0000', home_user_id: 'fan', home_username: 'Fan', mode: 'draft', series_id: 's3' }),
+        ]);
+        vi.mocked(getSeriesByIds).mockResolvedValue([{ id: 's3', best_of: 7 } as SeriesRow]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+
+        const hostRow = (await screen.findByText('Host')).closest('.game-row') as HTMLElement;
+        expect(hostRow.textContent).toContain('Lineup');
+        expect(hostRow.textContent).toContain('Single game');
+        const fanRow = screen.getByText('Fan').closest('.game-row') as HTMLElement;
+        expect(fanRow.textContent).toContain('Draft');
+        expect(await within(fanRow).findByText('Best of 7')).toBeTruthy();
+    });
+
+    it('asks for a password in the app and keeps asking after a wrong guess', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([{ ...openGame, password: 'bullpen' }]);
+        vi.mocked(joinGame).mockReset().mockResolvedValue(
+            game({ id: 'g2-0000-0000', status: 'lineup_select', home_user_id: 'host', home_username: 'Host', away_user_id: 'me' }),
+        );
+        const promptSpy = vi.spyOn(window, 'prompt');
+        try {
+            render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+            fireEvent.click(await screen.findByText('Join'));
+            const input = screen.getByLabelText('Game password');
+
+            fireEvent.change(input, { target: { value: 'curveball' } });
+            fireEvent.click(screen.getByRole('button', { name: 'JOIN' }));
+            expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+            expect(joinGame).not.toHaveBeenCalled();
+
+            fireEvent.change(input, { target: { value: 'bullpen ' } });
+            fireEvent.click(screen.getByRole('button', { name: 'JOIN' }));
+            expect(joinGame).toHaveBeenCalledWith('g2-0000-0000');
+            expect(await screen.findByText('Select Lineup')).toBeTruthy();
+            expect(promptSpy).not.toHaveBeenCalled();
+        } finally {
+            promptSpy.mockRestore();
+        }
     });
 
     it('leaves the list alone while a game is being set up', async () => {
