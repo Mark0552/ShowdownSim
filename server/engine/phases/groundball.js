@@ -7,6 +7,7 @@ import { findAllGPlayers, recordIconUse, canUseIcon, playerHasIcon } from '../ic
 import { INFIELD_POSITIONS, gIconEligible } from '../fielding.js';
 import { addBatterStat, addPitcherStat } from '../stats.js';
 import { scoreRuns, finishPlay } from './baserunning.js';
+import { refuse } from '../refusal.js';
 
 export function buildGbOptions(state, bases) {
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
@@ -74,7 +75,7 @@ export function handleGbDecision(state, action) {
             || !playerHasIcon(gPlayer, 'G')
             || !canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
             || !gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            return state;
+            refuse('That Gold Glove cannot be used on this play');
         }
         ifFielding += 10;
         goldGloveUsed = true;

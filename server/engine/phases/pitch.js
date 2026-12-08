@@ -6,6 +6,7 @@ import { rollD20, resolveChart } from '../dice.js';
 import { getPostResultIcons } from './resultIcons.js';
 import { applyResult } from './baserunning.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
+import { refuse } from '../refusal.js';
 
 export function handlePitch(state, action) {
     // Allow rolling pitch directly from defense_sub (skips bunt if not eligible)
@@ -25,16 +26,19 @@ export function handlePitch(state, action) {
         const fSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
         const fTeam = state[fSide];
         const p = fTeam.pitcher;
-        if (playerHasIcon(p, '20') && canUseIcon(fTeam, p.cardId, '20') && !state.icon20UsedThisInning) {
-            const updatedTeam = recordIconUse(fTeam, p.cardId, '20');
-            icon20Bonus = 3;
-            state = {
-                ...state,
-                [fSide]: updatedTeam,
-                icon20UsedThisInning: true,
-                gameLog: [...state.gameLog, `20 icon: +3 control for this pitch`],
-            };
+        // The sender chose this pitch counting on the bonus. Without it the
+        // pitch is refused rather than thrown as a different bet.
+        if (!playerHasIcon(p, '20') || !canUseIcon(fTeam, p.cardId, '20') || state.icon20UsedThisInning) {
+            refuse('The 20 icon is not available for this pitch');
         }
+        const updatedTeam = recordIconUse(fTeam, p.cardId, '20');
+        icon20Bonus = 3;
+        state = {
+            ...state,
+            [fSide]: updatedTeam,
+            icon20UsedThisInning: true,
+            gameLog: [...state.gameLog, `20 icon: +3 control for this pitch`],
+        };
     }
 
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';

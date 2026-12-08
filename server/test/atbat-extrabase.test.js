@@ -5,8 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, battingTeam } from './helpers.js';
-import { plainGame, withRunners, playOutcome, batterAt } from './atbat-fixtures.js';
+import { act, refusalOf, battingTeam, fieldingTeam } from './helpers.js';
+import { plainGame, withRunners, playOutcome, batterAt, giveIcon } from './atbat-fixtures.js';
 
 /** Single with runners on 1st and 2nd: lead runner now on 3rd, trailing on 2nd. */
 function singleWithTwoOn() {
@@ -21,6 +21,7 @@ function singleWithTwoOn() {
 }
 
 const onBase = (state) => Object.values(state.bases).filter(Boolean);
+const fielderAt = (state, slot) => fieldingTeam(state).lineup.find(p => p.assignedPosition === slot);
 
 test('the trailing runner cannot be sent into a base the lead runner still holds', () => {
     const { offer, trail } = singleWithTwoOn();
@@ -60,6 +61,47 @@ test('on a fly-ball tag-up the runner on 2nd cannot go unless the runner on 3rd 
     assert.equal(state.score.away, 1);
     assert.deepEqual(onBase(state), [trail.cardId]);
     assert.equal(state.bases.third, trail.cardId);
+});
+
+test("an outfielder's Gold Glove adds 10 to the throw and is spent", () => {
+    const { offer, lead } = singleWithTwoOn();
+    const cf = fielderAt(offer, 'CF');
+    const sent = act(giveIcon(offer, cf.cardId, 'G'), { type: 'SEND_RUNNERS', runnerIds: [lead.cardId] });
+    const after = act(sent, { type: 'EXTRA_BASE_THROW', runnerId: lead.cardId, goldGloveCardId: cf.cardId }, [1]);
+    assert.equal(after.pendingExtraBaseResult.defenseTotal, 1 + fieldingTeam(sent).totalOutfieldFielding + 10);
+    assert.equal(after.pendingExtraBaseResult.goldGloveUsed, true);
+    assert.equal(after.homeTeam.iconUsage[cf.cardId].G, 1);
+});
+
+test('a throw that names a Gold Glove it cannot use is refused, not made without it', () => {
+    const { offer, lead } = singleWithTwoOn();
+    const cf = fielderAt(offer, 'CF');
+    const ss = fielderAt(offer, 'SS');
+    const lf = fielderAt(offer, 'LF-RF-1');
+    let scene = giveIcon(giveIcon(giveIcon(offer, cf.cardId, 'G'), ss.cardId, 'G'), lf.cardId, 'G');
+    // The centre fielder has spent his; the left fielder is out of position.
+    scene = {
+        ...scene,
+        homeTeam: {
+            ...scene.homeTeam,
+            iconUsage: { [cf.cardId]: { G: 1 } },
+            lineup: scene.homeTeam.lineup.map(p => (p.cardId === lf.cardId ? { ...p, positions: [{ position: '1B', fielding: 0 }] } : p)),
+        },
+    };
+    const sent = act(scene, { type: 'SEND_RUNNERS', runnerIds: [lead.cardId] });
+
+    for (const [who, goldGloveCardId] of [
+        ['an infielder', ss.cardId], ['a spent icon', cf.cardId], ['an outfielder out of position', lf.cardId],
+        ['a player without the icon', fielderAt(sent, 'LF-RF-2').cardId],
+        ['nobody on the team', 'no-such-card'], ['the wrong kind of value', {}],
+    ]) {
+        const thrown = { type: 'EXTRA_BASE_THROW', runnerId: lead.cardId, goldGloveCardId };
+        // No dice are queued: a refusal must come before the roll.
+        assert.equal(act(sent, thrown), sent, who);
+        assert.match(refusalOf(sent, thrown), /Gold Glove/, who);
+    }
+    // The throw itself is still there to be made.
+    assert.equal(act(sent, { type: 'EXTRA_BASE_THROW', runnerId: lead.cardId }, [1]).score.away, 1);
 });
 
 test('every outcome of a throw logs the die and the fielding it was added to', () => {

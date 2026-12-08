@@ -7,6 +7,7 @@ import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { OUTFIELD_POSITIONS, gIconEligible } from '../fielding.js';
 import { addBatterStat } from '../stats.js';
 import { advanceBatter, scoreRuns, finishPlay } from './baserunning.js';
+import { refuse } from '../refusal.js';
 
 export function checkExtraBaseEligible(state, outcome) {
     const bases = state.bases;
@@ -112,26 +113,29 @@ export function handleExtraBaseThrow(state, action) {
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     let fieldingTeam = { ...state[fieldingSide] };
 
-    const roll = rollD20();
     let ofFielding = fieldingTeam.totalOutfieldFielding;
     let goldGloveUsed = false;
 
     // G icon — defense chooses which player's G to use (must be an outfielder
-    // for extra-base throws, AND on-card at their assigned position).
+    // for extra-base throws, AND on-card at their assigned position). A
+    // glove that cannot be used refuses the throw, before the die is rolled:
+    // the sender asked for this throw with +10, not for the bare one.
     if (action.goldGloveCardId) {
         const gPlayer = fieldingTeam.lineup.find(p => p.cardId === action.goldGloveCardId);
         const gPos = gPlayer ? (gPlayer.assignedPosition || '').replace(/-\d+$/, '') : '';
-        if (gPlayer
-            && playerHasIcon(gPlayer, 'G')
-            && canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
-            && OUTFIELD_POSITIONS.includes(gPos)
-            && gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            ofFielding += 10;
-            goldGloveUsed = true;
-            fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
+        if (!gPlayer
+            || !playerHasIcon(gPlayer, 'G')
+            || !canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
+            || !OUTFIELD_POSITIONS.includes(gPos)
+            || !gIconEligible(gPlayer, gPlayer.assignedPosition)) {
+            refuse('That Gold Glove cannot be used on this throw');
         }
+        ofFielding += 10;
+        goldGloveUsed = true;
+        fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
     }
 
+    const roll = rollD20();
     const defenseTotal = roll + ofFielding;
     // Defense must BEAT the target. Ties go to runner.
     const safe = !(defenseTotal > target.targetWithBonuses);

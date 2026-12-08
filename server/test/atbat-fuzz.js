@@ -22,6 +22,7 @@
 import assert from 'node:assert/strict';
 import { processAction, whoseTurn, initializeGame, buildLineup, allCards, HOME, AWAY } from './helpers.js';
 import { __setRollQueue, __rollQueueLength } from '../engine/dice.js';
+import { gIconEligible } from '../engine/fielding.js';
 
 const PHASES = new Set([
     'sp_roll', 'defense_setup', 'pre_atbat', 'defense_sub', 'bunt_decision', 'pitch', 'swing',
@@ -222,8 +223,12 @@ export function legalActions(state, options = {}) {
         }
 
         case 'extra_base': {
+            // A Gold Glove is only offered to an outfielder playing a
+            // position on his card.
             const gloves = defense.lineup.filter(p =>
-                OUTFIELD.includes((p.assignedPosition || '').replace(/-\d+$/, '')) && hasUnusedIcon(defense, p, 'G'));
+                OUTFIELD.includes((p.assignedPosition || '').replace(/-\d+$/, ''))
+                && hasUnusedIcon(defense, p, 'G')
+                && gIconEligible(p, p.assignedPosition));
             for (const e of state.extraBaseEligible || []) {
                 add({ type: 'EXTRA_BASE_THROW', runnerId: e.runnerId }, 3);
                 for (const g of gloves) add({ type: 'EXTRA_BASE_THROW', runnerId: e.runnerId, goldGloveCardId: g.cardId }, 1);
