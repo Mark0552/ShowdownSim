@@ -240,7 +240,7 @@
 .sim-subtab.active {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(212, 160, 24, 0.1);
+    background: rgba(233, 69, 96, 0.1);
 }
 
 .sim-table-wrap {
@@ -274,7 +274,7 @@
 }
 
 .sim-table th[title]:hover {
-    background: rgba(212, 160, 24, 0.15);
+    background: rgba(233, 69, 96, 0.15);
 }
 
 .sim-th-sortable {
@@ -284,7 +284,7 @@
 
 .sim-th-active {
     color: #fff;
-    background: rgba(212, 160, 24, 0.25);
+    background: rgba(233, 69, 96, 0.25);
 }
 
 .sim-name-cell {
@@ -315,7 +315,7 @@
 }
 
 .sim-table tr:hover td {
-    background: rgba(212, 160, 24, 0.08);
+    background: rgba(233, 69, 96, 0.08);
 }
 
 /* Name column wider + left-aligned, can truncate */

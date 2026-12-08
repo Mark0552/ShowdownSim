@@ -229,7 +229,7 @@
     user-select: none;
 }
 
-.pricing-table th.sortable:hover { background: rgba(212, 160, 24, 0.15); }
+.pricing-table th.sortable:hover { background: rgba(233, 69, 96, 0.15); }
 
 .pricing-table th.num, .pricing-table td.num { text-align: right; }
 
@@ -241,7 +241,7 @@
 }
 
 .pricing-table tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
-.pricing-table tr:hover td { background: rgba(212, 160, 24, 0.08); }
+.pricing-table tr:hover td { background: rgba(233, 69, 96, 0.08); }
 
 .pricing-table td.name-cell {
     color: var(--text);

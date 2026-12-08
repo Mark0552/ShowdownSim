@@ -258,13 +258,13 @@
 .stats-career-tab.active {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(212, 160, 24, 0.1);
+    background: rgba(233, 69, 96, 0.1);
 }
 
 
 /* View button on game-history rows */
 .stats-view-btn {
-    background: rgba(212, 160, 24, 0.1);
+    background: rgba(233, 69, 96, 0.1);
     border: 1px solid var(--accent-dim);
     color: var(--accent);
     font-size: 12px;
@@ -276,7 +276,7 @@
 }
 
 .stats-view-btn:hover {
-    background: rgba(212, 160, 24, 0.25);
+    background: rgba(233, 69, 96, 0.25);
     border-color: var(--accent);
 }
 
