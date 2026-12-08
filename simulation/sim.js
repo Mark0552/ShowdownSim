@@ -1111,7 +1111,7 @@ function buildHtmlPage(on, off, config) {
 </head>
 <body>
     <h1>MLB Showdown Simulation Results</h1>
-    <div class="sim-info">${config.AT_BATS_PER_MATCHUP} at-bats per matchup${config.SEED ? ' | Seed: "' + config.SEED + '"' : ''}</div>
+    <div class="sim-info">${config.AT_BATS_PER_MATCHUP} at-bats per matchup${config.SEED ? ' | Seed: "' + escapeHtml(config.SEED) + '"' : ''}</div>
 
     <div class="mode-toggle">
         <button class="mode-btn active" onclick="switchMode('on')">With Icons</button>
@@ -1388,6 +1388,23 @@ function runSingleSim(hitters, pitchers, config, seed, iconsEnabled, label, star
     return { hittersResults, pitchersResults };
 }
 
+/**
+ * Run the icons-on and icons-off simulations on one seed, so both draw the
+ * same dice and differ only by what the icons do. Returns the seed used so a
+ * run that was not given one can still be repeated.
+ */
+function simulateBothModes(hitters, pitchers, config, startTime = Date.now()) {
+    const seed = config.SEED || String(Date.now());
+
+    console.log('\n--- Simulating WITH icons ---');
+    const iconsOn = runSingleSim(hitters, pitchers, config, seed, true, 'Icons ON', startTime);
+
+    console.log('--- Simulating WITHOUT icons ---');
+    const iconsOff = runSingleSim(hitters, pitchers, config, seed, false, 'Icons OFF', Date.now());
+
+    return { seed, iconsOn, iconsOff };
+}
+
 function runSimulation(config) {
     const startTime = Date.now();
 
@@ -1404,24 +1421,16 @@ function runSimulation(config) {
     precomputeRanges(hitters, ['SO', 'GB', 'FB', 'W', 'S', 'SPlus', 'DB', 'TR', 'HR']);
     precomputeRanges(pitchers, ['PU', 'SO', 'GB', 'FB', 'W', 'S', 'DB', 'HR']);
 
-    // Run with icons ON
-    console.log('\n--- Simulating WITH icons ---');
-    const seedOn = config.SEED || String(Date.now());
-    const iconsOn = runSingleSim(hitters, pitchers, config, seedOn, true, 'Icons ON', startTime);
-
-    // Run with icons OFF (same seed for fair comparison)
-    console.log('--- Simulating WITHOUT icons ---');
-    const seedOff = config.SEED || String(Date.now());
-    const iconsOff = runSingleSim(hitters, pitchers, config, seedOff, false, 'Icons OFF', Date.now());
+    const { seed, iconsOn, iconsOff } = simulateBothModes(hitters, pitchers, config, startTime);
 
     const simTime = Date.now() - startTime;
-    console.log(`Simulation complete in ${(simTime / 1000).toFixed(2)}s`);
+    console.log(`Simulation complete in ${(simTime / 1000).toFixed(2)}s (seed "${seed}")`);
     console.log('Exporting results...');
 
     if (config.FORMAT === 'xlsx') {
         exportToXlsx(iconsOn.hittersResults, iconsOn.pitchersResults, config.OUTPUT);
     } else {
-        exportToHtml(iconsOn.hittersResults, iconsOn.pitchersResults, config.OUTPUT, config, iconsOff.hittersResults, iconsOff.pitchersResults);
+        exportToHtml(iconsOn.hittersResults, iconsOn.pitchersResults, config.OUTPUT, { ...config, SEED: seed }, iconsOff.hittersResults, iconsOff.pitchersResults);
     }
 
     console.log(`Results exported to ${config.OUTPUT}`);
@@ -1437,5 +1446,5 @@ module.exports = {
     runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
     updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
-    groupPitchersByRole
+    groupPitchersByRole, simulateBothModes
 };

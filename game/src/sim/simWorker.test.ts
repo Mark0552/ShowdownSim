@@ -15,7 +15,7 @@ const DATA_DIR = resolve(__dirname, '../../../simulation');
 const HITTERS: RawHitter[] = JSON.parse(readFileSync(resolve(DATA_DIR, 'hitters.json'), 'utf8'));
 const PITCHERS: RawPitcher[] = JSON.parse(readFileSync(resolve(DATA_DIR, 'pitchers.json'), 'utf8'));
 
-interface DoneMessage { type: 'done'; data: SimExportData; elapsedMs: number }
+interface DoneMessage { type: 'done'; data: SimExportData; seed: string; elapsedMs: number }
 
 beforeAll(async () => {
     await import('./simWorker');
@@ -53,6 +53,20 @@ describe('simWorker', () => {
         expect(done.data.pitchersOn).toHaveLength(6);
         expect(done.data.pitchersOff).toHaveLength(6);
         expect(done.data.hittersOn.every(h => h.atBats === 5 * 6)).toBe(true);
+    });
+
+    test('reports the seed it was given', () => {
+        const { done } = run({ AT_BATS_PER_MATCHUP: 2, SEED: 'given' }, HITTERS.slice(0, 5), PITCHERS.slice(0, 5));
+        expect(done.seed).toBe('given');
+    });
+
+    test('reports the seed it picked, and that seed reproduces the run', () => {
+        const hitters = HITTERS.slice(0, 12);
+        const pitchers = PITCHERS.slice(0, 8);
+        const first = run({ AT_BATS_PER_MATCHUP: 20, SEED: null }, hitters, pitchers).done;
+        expect(first.seed).toMatch(/\S/);
+        const again = run({ AT_BATS_PER_MATCHUP: 20, SEED: first.seed }, hitters, pitchers).done;
+        expect(again.data).toEqual(first.data);
     });
 
     test('a 20-icon pitcher keeps its once-an-inning limit from one hitter to the next', () => {

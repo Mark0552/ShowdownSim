@@ -96,6 +96,12 @@ describe('buildHtmlReport', () => {
         expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
     });
 
+    test('prints the seed when the config carries one', () => {
+        expect(html).not.toContain('Seed:');
+        const seeded = buildHtmlReport(DATA, { ...DEFAULT_CONFIG, AT_BATS_PER_MATCHUP: 40, SEED: 'export-test' }, RAW);
+        expect(seeded).toContain('Seed: "export-test"');
+    });
+
     test('carries the card dictionary for the hover popup', () => {
         const first = RAW.hitters[0];
         const key = `${first.Name} ${first['Yr.']} ${first.Ed} ${first['#']} ${first.Team}`;

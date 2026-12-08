@@ -5,7 +5,7 @@
  *   → from main: { type: 'run'; config: SimConfig; hitters: RawHitter[]; pitchers: RawPitcher[] }
  *   → from main: { type: 'cancel' }
  *   ← from worker: { type: 'progress'; phase: 'icons-on' | 'icons-off'; done: number; total: number; elapsedMs: number }
- *   ← from worker: { type: 'done'; data: SimExportData; elapsedMs: number }
+ *   ← from worker: { type: 'done'; data: SimExportData; seed: string; elapsedMs: number }
  *   ← from worker: { type: 'error'; message: string }
  */
 
@@ -107,9 +107,10 @@ function runSimulation(msg: RunMsg) {
     precomputeRanges(hitters, ['SO', 'GB', 'FB', 'W', 'S', 'SPlus', 'DB', 'TR', 'HR']);
     precomputeRanges(pitchers, ['PU', 'SO', 'GB', 'FB', 'W', 'S', 'DB', 'HR']);
 
+    // One seed for both modes, so they draw the same dice and differ only by
+    // what the icons do. It goes back to the page so the run can be repeated.
     const seed = msg.config.SEED || String(Date.now());
 
-    // Same seed across the three modes so outcomes are directly comparable.
     const onResults = runPhase(hitters, pitchers, msg.config, seed, 'on', 'icons-on', startTime);
     if (!onResults) return;
 
@@ -122,7 +123,7 @@ function runSimulation(msg: RunMsg) {
         hittersOff: offResults.hitters,
         pitchersOff: offResults.pitchers,
     };
-    (self as any).postMessage({ type: 'done', data, elapsedMs: Date.now() - startTime });
+    (self as any).postMessage({ type: 'done', data, seed, elapsedMs: Date.now() - startTime });
 }
 
 export {};

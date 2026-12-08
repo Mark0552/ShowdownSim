@@ -21,7 +21,7 @@ interface Props { onBack: () => void; }
 type Phase = 'idle' | 'loading' | 'running' | 'done' | 'error';
 
 interface ProgressMsg { type: 'progress'; phase: 'icons-on' | 'icons-off'; done: number; total: number; elapsedMs: number }
-interface DoneMsg { type: 'done'; data: SimExportData; elapsedMs: number }
+interface DoneMsg { type: 'done'; data: SimExportData; seed: string; elapsedMs: number }
 interface ErrorMsg { type: 'error'; message: string }
 type WorkerOut = ProgressMsg | DoneMsg | ErrorMsg;
 
@@ -56,6 +56,8 @@ export default function SimulationPage({ onBack }: Props) {
     const parsedAtBats = parseInt(atBatsInput, 10);
     const atBatsValid = !Number.isNaN(parsedAtBats) && parsedAtBats >= 1 && parsedAtBats <= 2000;
     const atBats = atBatsValid ? parsedAtBats : 0;
+    // Blank = let the worker pick a seed; it reports back the one it used.
+    const [seedInput, setSeedInput] = useState('');
     const [phase, setPhase] = useState<Phase>('idle');
     const [errorMsg, setErrorMsg] = useState('');
     const [iconsOnProgress, setIconsOnProgress] = useState({ done: 0, total: 0 });
@@ -118,7 +120,7 @@ export default function SimulationPage({ onBack }: Props) {
         const config: SimConfig = {
             ...DEFAULT_CONFIG,
             AT_BATS_PER_MATCHUP: atBats,
-            SEED: null,
+            SEED: seedInput.trim() || null,
         };
         setUsedConfig(config);
 
@@ -133,6 +135,7 @@ export default function SimulationPage({ onBack }: Props) {
                 else if (msg.phase === 'icons-off') setIconsOffProgress({ done: msg.done, total: msg.total });
                 setElapsedMs(msg.elapsedMs);
             } else if (msg.type === 'done') {
+                setUsedConfig({ ...config, SEED: msg.seed });
                 setResults(msg.data);
                 setElapsedMs(msg.elapsedMs);
                 setPhase('done');
@@ -155,7 +158,7 @@ export default function SimulationPage({ onBack }: Props) {
             hitters: rawData.hitters,
             pitchers: rawData.pitchers,
         });
-    }, [rawData, atBats, terminateWorker]);
+    }, [rawData, atBats, seedInput, terminateWorker]);
 
     const cancel = useCallback(() => {
         terminateWorker();
@@ -295,6 +298,14 @@ export default function SimulationPage({ onBack }: Props) {
                                 </span>
                             )}
                         </label>
+                        <label>
+                            Seed (optional)
+                            <input
+                                type="text" value={seedInput} placeholder="random"
+                                disabled={phase === 'running' || phase === 'loading'}
+                                onChange={e => setSeedInput(e.target.value)}
+                            />
+                        </label>
                         <div className="sim-run-controls">
                             {phase === 'running' ? (
                                 <button className="sim-btn sim-btn-danger" onClick={cancel}>Cancel</button>
@@ -331,7 +342,10 @@ export default function SimulationPage({ onBack }: Props) {
                 {results && phase === 'done' && (
                     <div className="sim-results">
                         <div className="sim-results-head">
-                            <span>Simulation complete in {(elapsedMs / 1000).toFixed(1)}s</span>
+                            <span>
+                                Simulation complete in {(elapsedMs / 1000).toFixed(1)}s
+                                {usedConfig?.SEED && <> &middot; seed &ldquo;{usedConfig.SEED}&rdquo;</>}
+                            </span>
                             <button className="sim-btn sim-btn-primary" onClick={exportHtml}>Export HTML</button>
                         </div>
 

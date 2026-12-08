@@ -11,7 +11,7 @@ const {
     parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
     updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
-    groupPitchersByRole
+    groupPitchersByRole, simulateBothModes
 } = require('./sim');
 
 let passed = 0;
@@ -533,6 +533,46 @@ test('the RP bonus applies in the first inning of a game and not after it', () =
     const second = initializePitcher(foulke);
     second.outs = 3;
     assert.strictEqual(simulateAtBat(eckstein, second, createHitterStats(eckstein), scriptedDie(3, 3), true), 'groundball');
+});
+
+// ============================================================================
+// Full runs
+// ============================================================================
+
+/** Run fn with the simulator's progress output switched off. */
+function quietly(fn) {
+    const log = console.log;
+    const write = process.stdout.write;
+    console.log = () => {};
+    process.stdout.write = () => true;
+    try {
+        return fn();
+    } finally {
+        console.log = log;
+        process.stdout.write = write;
+    }
+}
+
+console.log('\nFull runs:');
+
+test('icons-on and icons-off runs share one seed even when none is given', () => {
+    // No card here has an icon, so the two runs can only differ through their dice.
+    const hitters = [realHitter('David Eckstein', "'04", 2), realHitter('Barry Larkin', "'04", 1)];
+    const pitchers = [realPitcher('C. C. Sabathia', "'04", 109), realPitcher('Barry Zito', "'04", 2)];
+    const run = quietly(() => simulateBothModes(hitters, pitchers, { ...config, SEED: null, AT_BATS_PER_MATCHUP: 500 }));
+    assert.ok(run.seed);
+    assert.deepStrictEqual(run.iconsOn.hittersResults, run.iconsOff.hittersResults);
+    assert.deepStrictEqual(run.iconsOn.pitchersResults, run.iconsOff.pitchersResults);
+});
+
+test('the reported seed reproduces the run', () => {
+    const hitters = [realHitter('Albert Pujols', "'05", 311), realHitter('Orlando Cepeda', "'04", 122)];
+    const pitchers = [realPitcher('Roy Halladay', "'04", 341), realPitcher('Pedro Martinez', "'04", 50)];
+    const options = { ...config, AT_BATS_PER_MATCHUP: 300 };
+    const first = quietly(() => simulateBothModes(hitters, pitchers, { ...options, SEED: null }));
+    const again = quietly(() => simulateBothModes(hitters, pitchers, { ...options, SEED: first.seed }));
+    assert.deepStrictEqual(again.iconsOn.hittersResults, first.iconsOn.hittersResults);
+    assert.deepStrictEqual(again.iconsOff.hittersResults, first.iconsOff.hittersResults);
 });
 
 // ============================================================================
