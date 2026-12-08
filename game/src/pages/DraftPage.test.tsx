@@ -465,6 +465,43 @@ describe('card tooltips', () => {
         }
     });
 
+    test('on a phone, tapping a roster or pick-history name opens its card until it is closed', async () => {
+        stubViewport({ phone: true });
+        const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
+        state.home.starterHitters = [starters[0].id];
+        await mountPicking(state);
+
+        const names = screen.getAllByText('Cal Catcher');
+        expect(names.length).toBeGreaterThanOrEqual(2); // roster panel + pick history
+        for (const name of names) {
+            // What a touch browser sends for a tap.
+            fireEvent.mouseEnter(name);
+            fireEvent.click(name);
+            expect(tooltip()).toHaveTextContent('Cal Catcher');
+            // The overlay now covers the name; that is not a reason to close it.
+            fireEvent.mouseLeave(name);
+            expect(tooltip()).toHaveTextContent('Cal Catcher');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+            expect(tooltip()).toBeNull();
+        }
+
+        // Tapping outside the card closes it too.
+        fireEvent.click(names[0]);
+        fireEvent.click(document.querySelector('.ct-backdrop') as HTMLElement);
+        expect(tooltip()).toBeNull();
+    });
+
+    test('on desktop a click on a name opens nothing; the tooltip is hover only', async () => {
+        stubViewport({ phone: false });
+        const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
+        state.home.starterHitters = [starters[0].id];
+        await mountPicking(state);
+
+        fireEvent.click(screen.getAllByText('Cal Catcher')[0]);
+        expect(tooltip()).toBeNull();
+    });
+
     test('roster names and pick history still show a tooltip on desktop', async () => {
         stubViewport({ phone: false });
         const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });

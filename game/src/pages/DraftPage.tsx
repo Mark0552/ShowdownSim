@@ -507,20 +507,27 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 // Sub-components
 // ===========================================================================
 
+const onPhoneLayout = () => !!window.matchMedia?.(PHONE_LAYOUT).matches;
+
 /**
  * Delayed hover tooltip for one card element.
  *
- * Off on phone-width screens. Touch browsers fire mouseenter on a tap and no
- * mouseleave after it, and at that width CardTooltip is a centred overlay
- * that takes taps, so it would open over whatever the tap itself just opened
- * with nothing to dismiss it. `hide` is also meant for the element's click
- * handler, so that a click never leaves a tooltip pending behind it.
+ * Hovering does nothing on phone-width screens. Touch browsers fire
+ * mouseenter on a tap and no mouseleave after it, and at that width
+ * CardTooltip is a centred overlay that takes taps, so it would open over
+ * whatever the tap itself just opened with nothing to dismiss it. `hide` is
+ * also meant for the element's click handler, so that a click never leaves a
+ * tooltip pending behind it.
+ *
+ * An element whose tap has no other meaning can use `tap` and `leave` to
+ * show its card on a phone instead: the tap opens the overlay, and it stays
+ * until CardTooltip's close button or backdrop calls `hide`.
  */
 function useHoverCard() {
     const [open, setOpen] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const show = useCallback(() => {
-        if (window.matchMedia?.(PHONE_LAYOUT).matches) return;
+        if (onPhoneLayout()) return;
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => setOpen(true), HOVER_DELAY_MS);
     }, []);
@@ -528,8 +535,12 @@ function useHoverCard() {
         if (timer.current) { clearTimeout(timer.current); timer.current = null; }
         setOpen(false);
     }, []);
+    const tap = useCallback(() => { if (onPhoneLayout()) setOpen(true); }, []);
+    // The overlay covers the element it was opened from, which a mouse on a
+    // narrow window reports as leaving it; that must not close the overlay.
+    const leave = useCallback(() => { if (!onPhoneLayout()) hide(); }, [hide]);
     useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-    return { open, show, hide };
+    return { open, show, hide, tap, leave };
 }
 
 /**
@@ -565,7 +576,11 @@ const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled }: {
     );
 });
 
-/** Inline name span with hover tooltip — used in roster panels and pick history. */
+/**
+ * Inline name span that shows its card — used in roster panels and pick
+ * history, where the name is all there is to see. Hover on desktop; on a
+ * phone a tap opens the card as an overlay with a close button.
+ */
 function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?: boolean }) {
     const tip = useHoverCard();
     return (
@@ -573,11 +588,12 @@ function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?:
             <span
                 className={`draft-roster-name ${mine ? 'mine' : ''}`}
                 onMouseEnter={tip.show}
-                onMouseLeave={tip.hide}
+                onMouseLeave={tip.leave}
+                onClick={tip.tap}
             >
                 {card.name}{suffix ? <em> {suffix}</em> : null}
             </span>
-            {tip.open && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
         </>
     );
 }
