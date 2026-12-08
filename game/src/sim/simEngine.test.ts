@@ -40,6 +40,15 @@ function seededDie(seed: string): () => number {
     return () => Math.floor(rng() * 20) + 1;
 }
 
+/** A d20 that returns exactly these values, and fails the test if asked for more. */
+function scriptedDie(...rolls: number[]): () => number {
+    const queue = [...rolls];
+    return () => {
+        if (queue.length === 0) throw new Error('scripted die exhausted');
+        return queue.shift()!;
+    };
+}
+
 /** Simulate one hitter against one pitcher the way the worker's runPhase does. */
 function runMatchup(
     hitter: PreparedHitter, pitcher: PreparedPitcher,
@@ -87,5 +96,31 @@ describe('simulateAtBat', () => {
         const { stats, pitcher: p } = runMatchup(pujols, halladay, { atBats: 2000, seed: 'no-icons', mode: 'off' });
         expect(stats.Vused + stats.Sused + stats.HRused).toBe(0);
         expect(p.kused + p.twentyUsed + p.RPused).toBe(0);
+    });
+});
+
+describe('K icon against the HR icon', () => {
+    // Pujols: OB 13, HR + S icons, DB on 17-18, HR on 19+. Pedro: Control 5, K only.
+    const pujols = realHitter('Albert Pujols', "'05", 311);
+    const pedro = realPitcher('Pedro Martinez', "'04", 50);
+
+    test('K cannot cancel a home run the HR icon made out of a double', () => {
+        const stats = createHitterStats(pujols);
+        const pitcher = initializePitcher(pedro);
+        // Pitch 1 + 5 stays at or under OB 13, so the swing 17 reads the hitter's chart: a double.
+        const outcome = simulateAtBat(pujols, pitcher, stats, scriptedDie(1, 17), 'on');
+        expect(outcome).toBe('homeRun');
+        expect(stats.HRused).toBe(1);
+        expect(pitcher.kused).toBe(0);
+    });
+
+    test('K turns a rolled home run into a strikeout and the HR icon stays unspent', () => {
+        const stats = createHitterStats(pujols);
+        const pitcher = initializePitcher(pedro);
+        const outcome = simulateAtBat(pujols, pitcher, stats, scriptedDie(1, 19), 'on');
+        expect(outcome).toBe('strikeout');
+        expect(pitcher.kused).toBe(1);
+        expect(pitcher.iconImpact.K.hrsBlocked).toBe(1);
+        expect(stats.HRused).toBe(0);
     });
 });

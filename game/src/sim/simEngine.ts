@@ -381,16 +381,19 @@ export function simulateAtBat(
         const raw = usePitcherChart
             ? determineOutcome(pitcher, hitterRoll, false)
             : determineOutcome(hitter, hitterRoll, true);
-        outcome = applyHitterIcons(raw, stats, usingHitterChart, mode);
+        // As in the game, the defense answers the chart result first: K is
+        // spent on a rolled home run, never on one the HR icon produces, and
+        // the strikeout it makes is final (no hitter icon follows it).
+        if (iconsEnabled && raw === OUTCOME.HOMERUN && pitcher.hasK && pitcher.iconCounts.K < 1) {
+            outcome = OUTCOME.STRIKEOUT;
+            pitcher.kused++;
+            pitcher.iconCounts.K++;
+            pitcher.iconImpact.K.hrsBlocked++;
+            pitcher.iconImpact.K.tbSaved += 4;
+        } else {
+            outcome = applyHitterIcons(raw, stats, usingHitterChart, mode);
+        }
     } while (outcome === null);
-
-    if (iconsEnabled && outcome === OUTCOME.HOMERUN && pitcher.hasK && pitcher.iconCounts.K < 1) {
-        outcome = OUTCOME.STRIKEOUT;
-        pitcher.kused++;
-        pitcher.iconCounts.K++;
-        pitcher.iconImpact.K.hrsBlocked++;
-        pitcher.iconImpact.K.tbSaved += 4;
-    }
 
     if (pitcher.outs > 0 && pitcher.outs % 27 === 0) {
         pitcher.iconCounts.K = 0;

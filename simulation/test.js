@@ -320,6 +320,15 @@ function seededDie(seed) {
     return () => Math.floor(rng() * 20) + 1;
 }
 
+/** A d20 that returns exactly these values, and fails the test if asked for more. */
+function scriptedDie(...rolls) {
+    const queue = [...rolls];
+    return () => {
+        if (queue.length === 0) throw new Error('scripted die exhausted');
+        return queue.shift();
+    };
+}
+
 /** Simulate one hitter against one pitcher the way runSingleSim does. */
 function runMatchup(hitter, pitcher, { atBats, seed, iconsEnabled = true }) {
     const rollDie = seededDie(seed);
@@ -368,6 +377,31 @@ test('icons off never spends an icon', () => {
     const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'no-icons', iconsEnabled: false });
     assert.strictEqual(stats.Vused + stats.Sused + stats.HRused, 0);
     assert.strictEqual(p.kused + p.twentyUsed + p.RPused, 0);
+});
+
+console.log('\nK icon against the HR icon:');
+
+// Pujols: OB 13, HR + S icons, DB on 17-18, HR on 19+. Pedro: Control 5, K only.
+test('K cannot cancel a home run the HR icon made out of a double', () => {
+    const hitter = realHitter('Albert Pujols', "'05", 311);
+    const stats = createHitterStats(hitter);
+    const pitcher = initializePitcher(realPitcher('Pedro Martinez', "'04", 50));
+    // Pitch 1 + 5 stays at or under OB 13, so the swing 17 reads the hitter's chart: a double.
+    const outcome = simulateAtBat(hitter, pitcher, stats, scriptedDie(1, 17), true);
+    assert.strictEqual(outcome, 'homeRun');
+    assert.strictEqual(stats.HRused, 1);
+    assert.strictEqual(pitcher.kused, 0);
+});
+
+test('K turns a rolled home run into a strikeout and the HR icon stays unspent', () => {
+    const hitter = realHitter('Albert Pujols', "'05", 311);
+    const stats = createHitterStats(hitter);
+    const pitcher = initializePitcher(realPitcher('Pedro Martinez', "'04", 50));
+    const outcome = simulateAtBat(hitter, pitcher, stats, scriptedDie(1, 19), true);
+    assert.strictEqual(outcome, 'strikeout');
+    assert.strictEqual(pitcher.kused, 1);
+    assert.strictEqual(pitcher.iconImpact.K.hrsBlocked, 1);
+    assert.strictEqual(stats.HRused, 0);
 });
 
 // ============================================================================
