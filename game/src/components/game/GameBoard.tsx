@@ -305,7 +305,19 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     );
 }
 
-export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onNextSeriesGame, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
+/** Guard in front of the board proper. GameBoardInner reads both lineups
+ *  unconditionally and calls ~40 hooks, so the "state isn't a full play
+ *  state yet" case has to be decided here, in a component with no hooks of
+ *  its own — an early return inside the board would change its hook count
+ *  between renders the moment a partial state is followed by a full one. */
+export default function GameBoard(props: Props) {
+    if (!props.state.awayTeam?.lineup || !props.state.homeTeam?.lineup) {
+        return <div className="game-board-wrap" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8aade0' }}>Loading game state...</div>;
+    }
+    return <GameBoardInner {...props} />;
+}
+
+function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onNextSeriesGame, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
     const [hoveredPlayer, setHoveredPlayer] = useState<PlayerSlot | null>(null);
     const [showAwayBullpen, setShowAwayBullpen] = useState(false);
     const [showHomeBullpen, setShowHomeBullpen] = useState(false);
@@ -366,10 +378,6 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
         animatingRef.current = false;
         setDiceAnimating(false);
     }, []);
-
-    if (!state.awayTeam?.lineup || !state.homeTeam?.lineup) {
-        return <div className="game-board-wrap" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8aade0' }}>Loading game state...</div>;
-    }
 
     const batter = getCurrentBatter(state);
     const pitcher = getCurrentPitcher(state);
