@@ -167,6 +167,18 @@ test('a pitching change gives the offense its menu back when it has an option', 
     assert.equal(after.controlModifier, 0);
 });
 
+test('declining in pre_atbat passes the turn to the defense whatever sub-step the state names', () => {
+    // subPhaseStep is a label, not a switch. A game saved by an earlier
+    // server version can come back with one this version never writes
+    // ('offense_re', after a pitching change), or with none.
+    for (const subPhaseStep of ['offense_first', 'offense_re', null, undefined]) {
+        const scene = { ...atPreAtBat(late(plainGame())), subPhaseStep };
+        const after = act(scene, { type: 'SKIP_SUB' });
+        assert.equal(after.phase, 'defense_sub', `subPhaseStep ${subPhaseStep}`);
+        assert.equal(whoseTurn(after), 'home');
+    }
+});
+
 test('a pitching change clears the departing pitcher\'s RP bonus', () => {
     let scene = atDefenseSub(late(plainGame()));
     const starter = fieldingTeam(scene).pitcher;

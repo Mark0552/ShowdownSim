@@ -197,10 +197,11 @@ export function handlePinchRun(state, action) {
 }
 
 export function handleSkipSub(state) {
+    // The phase alone decides what declining means. subPhaseStep is only a
+    // label on the state: a saved game may carry one this version never
+    // writes, and must not be left without a way out of pre_atbat.
     if (state.phase === 'pre_atbat') {
-        if (state.subPhaseStep === 'offense_first' || state.subPhaseStep === 'offense_re') {
-            return enterDefenseSub(state);
-        }
+        return enterDefenseSub(state);
     }
     if (state.phase === 'defense_sub') {
         return enterBuntOrPitch(state);
