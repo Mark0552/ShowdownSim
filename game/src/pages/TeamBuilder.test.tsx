@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
+import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from '../types/cards';
 import type { RosterSlot } from '../types/team';
@@ -354,12 +354,34 @@ describe('catalog search', () => {
 });
 
 describe('catalog scroll', () => {
-    test('picking a slot brings the catalog column back to the top', () => {
+    // jsdom has no layout: place the card list 300px down the phone's
+    // scrolling catalog column, under a 50px slot banner.
+    const rect = (top: number, height = 0) =>
+        ({ top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    beforeEach(() => {
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            const column = this.closest('.tb-catalog') as HTMLElement | null;
+            if (this.classList.contains('card-catalog')) return rect(300 - (column?.scrollTop ?? 0));
+            if (this.classList.contains('tb-slot-banner')) return rect(0, 50);
+            return rect(0);
+        });
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    test('picking a slot scrolls the column back up to the first result', () => {
         const { one, lineupSlot } = renderBuilder();
         const column = one('.tb-catalog');
-        column.scrollTop = 250;
+        column.scrollTop = 900;
         fireEvent.click(lineupSlot('SS'));
-        expect(column.scrollTop).toBe(0);
+        expect(column.scrollTop).toBe(250);
+    });
+
+    test('a column scrolled only into the filters keeps its place', () => {
+        const { one } = renderBuilder();
+        const column = one('.tb-catalog');
+        column.scrollTop = 120;
+        fireEvent.change(one('.filter-search'), { target: { value: 'ace' } });
+        expect(column.scrollTop).toBe(120);
     });
 });
 

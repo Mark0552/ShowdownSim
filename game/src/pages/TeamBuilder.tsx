@@ -122,11 +122,19 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         return [...result.filter(isNatural), ...result.filter(c => !isNatural(c))];
     }, [cards, effectiveFilters, deferredSearch, pickingFirstBase]);
 
-    // On a phone the whole catalog column (filters + cards) is the scroller;
-    // a new list brings it back to the top, as the catalog does for itself.
+    // On a phone the whole catalog column (filters + cards) is the scroller.
+    // A new list scrolls it back up to the first result (just under the
+    // sticky slot banner) when it was further down; a column scrolled less
+    // than that stays put, so a filter being typed into keeps its place.
     const catalogColumnRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        if (catalogColumnRef.current) catalogColumnRef.current.scrollTop = 0;
+        const column = catalogColumnRef.current;
+        const list = column?.querySelector('.card-catalog');
+        if (!column || !list) return;
+        const banner = column.querySelector('.tb-slot-banner');
+        const listTop = list.getBoundingClientRect().top - column.getBoundingClientRect().top + column.scrollTop;
+        const firstResult = Math.max(0, listTop - (banner?.getBoundingClientRect().height ?? 0));
+        if (column.scrollTop > firstResult) column.scrollTop = firstResult;
     }, [filteredCards]);
 
     const updateFilter = (key: keyof FilterState, value: string | number) => {
