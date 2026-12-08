@@ -442,6 +442,9 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         onClear={clearFilters}
                         resultCount={filteredCards.length}
                         totalCount={cards.length}
+                        // A field, rotation or bullpen slot fixes the position;
+                        // the bench only forces hitters, so it stays editable.
+                        positionLocked={!!activeSlot && activeSlot.type !== 'bench'}
                     />
                     <CardCatalog
                         cards={filteredCards}

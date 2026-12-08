@@ -40,6 +40,7 @@
 }
 
 .filter-bar select:focus { border-color: var(--accent); }
+.filter-bar select:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .sort-dir-btn {
     padding: 6px 10px;

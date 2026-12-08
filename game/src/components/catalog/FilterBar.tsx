@@ -11,11 +11,14 @@ interface Props {
     onClear: () => void;
     resultCount: number;
     totalCount: number;
+    /** The position/type select is decided elsewhere (the builder's slot
+     *  being filled): shown, but disabled, as changing it would do nothing. */
+    positionLocked?: boolean;
 }
 
 const RANGE_LABEL = Object.fromEntries(RANGE_FIELDS.map(f => [f.field, f.label])) as Record<RangeField, string>;
 
-export default function FilterBar({ filters, options, onChange, onRulesChange, onClear, resultCount, totalCount }: Props) {
+export default function FilterBar({ filters, options, onChange, onRulesChange, onClear, resultCount, totalCount, positionLocked = false }: Props) {
     // Combined position/type value
     const posValue = filters.position || (filters.type === 'hitter' ? 'AllHitters' : filters.type === 'pitcher' ? 'AllPitchers' : '');
 
@@ -25,14 +28,11 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
     // common filters. Desktop ignores this state — both rows render via CSS.
     const [moreOpen, setMoreOpen] = useState(false);
 
-    // Count of "active" non-default narrowing filters, displayed on the
-    // mobile toggle chip. Sort/sortDir are excluded — they reorder rather
-    // than narrow. Position is excluded only when it equals 'AllHitters'
-    // (the umbrella selection that doesn't actually narrow). Team / year /
-    // set / edition all count when non-empty.
+    // Count shown on the mobile "More filters" chip: the narrowing filters
+    // the collapse hides (year / set / edition / rules). Position and team
+    // sit in the always-visible row, so counting them made the chip claim
+    // hidden filters when there were none. Sort only reorders.
     const activeCount = [
-        filters.position && filters.position !== 'AllHitters' ? 1 : 0,
-        filters.team ? 1 : 0,
         filters.year ? 1 : 0,
         filters.expansion ? 1 : 0,
         filters.edition ? 1 : 0,
@@ -93,7 +93,13 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     value={filters.search}
                     onChange={e => onChange('search', e.target.value)}
                 />
-                <select value={posValue} onChange={e => handlePosChange(e.target.value)}>
+                <select
+                    value={posValue}
+                    onChange={e => handlePosChange(e.target.value)}
+                    disabled={positionLocked}
+                    aria-label="Position or card type"
+                    title={positionLocked ? 'Set by the slot being filled' : undefined}
+                >
                     <option value="">All Cards</option>
                     <optgroup label="Hitters">
                         <option value="AllHitters">All Hitters</option>

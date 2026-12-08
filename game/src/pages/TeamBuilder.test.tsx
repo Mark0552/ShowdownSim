@@ -473,6 +473,21 @@ describe('no matching cards', () => {
     });
 });
 
+describe('position filter while filling a slot', () => {
+    test('is locked for a field, rotation or bullpen slot and free for the bench', () => {
+        const { one, lineupSlot, all } = renderBuilder();
+        const position = () => one('.filter-bar select') as HTMLSelectElement;
+        expect(position().disabled).toBe(false);
+        fireEvent.click(lineupSlot('SS'));
+        expect(position().disabled).toBe(true);
+        expect(position().value).toBe('SS');
+        fireEvent.click(all('.rp-card.empty')[0]);
+        expect(position().disabled).toBe(true);
+        fireEvent.click(one('.bench-card.empty'));
+        expect(position().disabled).toBe(false);
+    });
+});
+
 describe('filling first base', () => {
     const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
     const SLUGGER = hitter('DH Slugger', 'DH', 400);
