@@ -6,7 +6,7 @@
 
 import { rollD20, resolveChart } from '../dice.js';
 import { addBatterStat, addPitcherStat } from '../stats.js';
-import { advanceBatter } from './baserunning.js';
+import { advanceBatter, scoreRuns } from './baserunning.js';
 
 export function handleSacBunt(state) {
     if (state.phase !== 'bunt_decision') return state;
@@ -68,6 +68,7 @@ export function handleSacBunt(state) {
     };
 
     // The guards above mean a bunt never scores a run (no runner on 3rd) and
-    // never makes the third out (fewer than two outs), so the at-bat just ends.
-    return advanceBatter(newState);
+    // never makes the third out (fewer than two outs), so the at-bat just
+    // ends. scoreRuns still does its per-plate-appearance bookkeeping.
+    return advanceBatter(scoreRuns(newState, []));
 }

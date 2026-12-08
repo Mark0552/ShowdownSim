@@ -197,11 +197,19 @@ export function applyResult(state, outcome, batterId) {
 /**
  * Score runs for the team at bat: the line score, R for every runner in
  * `runnerIds` (the batter himself on a home run), RBI for the batter, the
- * runs charged to the pitcher and the win/loss tracker.
+ * runs charged to the responsible pitchers and the win/loss tracker.
+ *
+ * A run is charged to the pitcher who was pitching when that runner reached
+ * base, not to whoever is pitching when he scores.
+ * state.runnerResponsiblePitcher ({ [runnerCardId]: pitcherCardId } for the
+ * runners currently on base) records that, and this function keeps it
+ * current: scorers and runners put out drop out, and a runner with no entry
+ * reached base on this play, against the pitcher on the mound. Pass the
+ * state with the bases as the play left them.
  *
  * Call it for every completed plate appearance, even with no runners
- * scoring: it also opens the inning's line-score cell, which is how the
- * scoreboard shows a team has batted in that inning.
+ * scoring: besides the pitcher map it opens the inning's line-score cell,
+ * which is how the scoreboard shows a team has batted in that inning.
  *
  * options.batterId: who gets the RBI; options.rbi: false when the runs
  * score without an RBI being credited.
@@ -217,19 +225,31 @@ export function scoreRuns(state, runnerIds, { batterId = null, rbi = true } = {}
     while (rpi.length < state.inning) rpi.push(0);
     rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + runs;
     battingTeam.runsPerInning = rpi;
-    if (runs === 0) return { ...state, [battingSide]: battingTeam };
 
-    for (const runnerId of runnerIds) battingTeam = addBatterStat(battingTeam, runnerId, 'r');
-    if (rbi && batterId) battingTeam = addBatterStat(battingTeam, batterId, 'rbi', runs);
-    const fieldingTeam = addPitcherStat(state[fieldingSide], state[fieldingSide].pitcher.cardId, 'r', runs);
+    let fieldingTeam = state[fieldingSide];
+    const currentPitcherId = fieldingTeam.pitcher.cardId;
+    const responsible = state.runnerResponsiblePitcher || {};
+    for (const runnerId of runnerIds) {
+        battingTeam = addBatterStat(battingTeam, runnerId, 'r');
+        // No entry: the batter himself (home run), or a runner nobody
+        // recorded. Either way the run belongs to the pitcher on the mound.
+        fieldingTeam = addPitcherStat(fieldingTeam, responsible[runnerId] ?? currentPitcherId, 'r');
+    }
+    if (runs > 0 && rbi && batterId) battingTeam = addBatterStat(battingTeam, batterId, 'rbi', runs);
+
+    const runnerResponsiblePitcher = {};
+    for (const runnerId of [state.bases.first, state.bases.second, state.bases.third]) {
+        if (runnerId) runnerResponsiblePitcher[runnerId] = responsible[runnerId] ?? currentPitcherId;
+    }
 
     const scored = {
         ...state,
         score: { ...state.score, [side]: state.score[side] + runs },
         [battingSide]: battingTeam,
         [fieldingSide]: fieldingTeam,
+        runnerResponsiblePitcher,
     };
-    return updateWLTracker(scored, state.score.home, state.score.away);
+    return runs > 0 ? updateWLTracker(scored, state.score.home, state.score.away) : scored;
 }
 
 /** The home team has taken the lead in the bottom of the 9th or later. */
@@ -332,6 +352,7 @@ export function endHalfInning(state, { batterCompleted = true } = {}) {
             iconPrompt: null, halfInningClean: true, icon20UsedThisInning: false, gbOptions: null,
             pendingSteal: null, matchupLogged: false,
             stealUsedThisPreAtBat: false, runnersAlreadyStole: [],
+            runnerResponsiblePitcher: {},
             // RP bonus is per-pitcher and only applies while that pitcher is on
             // the mound. A new half-inning means a new pitcher (the other team's),
             // so always reset. Leaving the home pitcher's +3 lingering caused
@@ -369,6 +390,7 @@ export function endHalfInning(state, { batterCompleted = true } = {}) {
         controlModifier: 0, rpActivePitcherId: null, gbOptions: null,
         pendingSteal: null, matchupLogged: false,
         stealUsedThisPreAtBat: false, runnersAlreadyStole: [],
+        runnerResponsiblePitcher: {},
         gameLog: [...s.gameLog, `--- Top of ${state.inning + 1} ---`],
     };
     // Half-inning boundary — check if defense needs to set alignment first.

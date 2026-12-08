@@ -33,7 +33,9 @@ const OUTFIELD = ['LF', 'CF', 'RF', 'LF-RF'];
 const DICE_PER_ACTION = 4; // more than any single action rolls
 
 /** Options that also hold steal.js to the contracts described above. */
-export const STEAL_STRICT = { doubleSteals: true, strictStealInnings: true, strictPendingResults: true };
+export const STEAL_STRICT = {
+    doubleSteals: true, strictStealInnings: true, strictPendingResults: true, strictRunnerPitchers: true,
+};
 
 /** Small deterministic PRNG (mulberry32): same seed, same game. */
 export function mulberry32(seed) {
@@ -266,6 +268,8 @@ function newTracker() {
         // Outs made while each team was in the field, to compare with its
         // pitchers' innings at the end.
         outsInField: { homeTeam: 0, awayTeam: 0 },
+        // Who was pitching when each runner now on base got there.
+        responsible: {},
     };
 }
 
@@ -278,6 +282,9 @@ function newTracker() {
  * has to pass batterCompleted: false to endHalfInning).
  * options.strictPendingResults: require at most one pending fielding result
  * at a time (steal.js has to null the other two when it stores its own).
+ * options.strictRunnerPitchers: require runnerResponsiblePitcher to list
+ * exactly the runners on base after every action, not only once a plate
+ * appearance completes (steal.js has to drop a runner who is caught).
  */
 export function checkInvariants(prev, action, next, diceUsed, tracker, options = {}) {
     const { bat, field, batKey } = sideOf(prev);
@@ -329,6 +336,34 @@ export function checkInvariants(prev, action, next, diceUsed, tracker, options =
     }
     assert.ok(paDelta === 0 || paDelta === 1, `one action recorded ${paDelta} plate appearances`);
     tracker.outsInField[field] += outsDelta;
+
+    // --- runs are charged to the pitcher who put the runner on base ---
+    // The tracker keeps its own record of who was pitching when each runner
+    // first appeared on base. Every run scored by this action must land on
+    // that pitcher's line, and the engine's own record must agree.
+    const pitcherAtAction = prev[field].pitcher.cardId;
+    const expectedCharges = {};
+    for (const [id, line] of Object.entries(next[bat].batterStats)) {
+        const scored = (line.r || 0) - (prev[bat].batterStats[id]?.r || 0);
+        if (scored > 0) {
+            const chargedTo = tracker.responsible[id] ?? pitcherAtAction;
+            expectedCharges[chargedTo] = (expectedCharges[chargedTo] || 0) + scored;
+        }
+    }
+    for (const id of new Set([...Object.keys(next[field].pitcherStats), ...Object.keys(expectedCharges)])) {
+        const charged = (next[field].pitcherStats[id]?.r || 0) - (prev[field].pitcherStats[id]?.r || 0);
+        assert.equal(charged, expectedCharges[id] || 0, `runs charged to pitcher ${id}`);
+    }
+    const stillOn = halfChanged ? [] : runnersOn(next);
+    tracker.responsible = Object.fromEntries(stillOn.map(id => [id, tracker.responsible[id] ?? pitcherAtAction]));
+    const recorded = next.runnerResponsiblePitcher || {};
+    for (const id of stillOn) {
+        assert.equal(recorded[id], tracker.responsible[id], `responsible pitcher recorded for runner ${id}`);
+    }
+    if (paDelta === 1 || halfChanged || options.strictRunnerPitchers) {
+        assert.deepEqual(Object.keys(recorded).sort(), [...stillOn].sort(),
+            'runnerResponsiblePitcher lists exactly the runners on base');
+    }
 
     // --- batting order ---
     const endedBySteal = halfChanged && String(action.type).startsWith('STEAL');
