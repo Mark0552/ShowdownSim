@@ -42,6 +42,12 @@
 .filter-bar select:focus { border-color: var(--accent); }
 .filter-bar select:disabled { opacity: 0.6; cursor: not-allowed; }
 
+.filter-sort-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
 .sort-dir-btn {
     padding: 6px 10px;
     background: var(--bg-card);
@@ -243,6 +249,16 @@
         font-size: 13px;
         min-height: 36px;
     }
+    /* Sort select + direction get a full row of their own (after the
+       Editions / Reset row), so neither wraps away nor truncates. */
+    .filter-sort-group {
+        display: flex;
+        order: 1;
+        flex: 1 1 100%;
+        min-width: 0;
+        gap: 4px;
+    }
+    .filter-row-more .filter-sort-group select { flex: 1 1 auto; }
     .sort-dir-btn,
     .filter-reset-btn {
         padding: 8px 10px;

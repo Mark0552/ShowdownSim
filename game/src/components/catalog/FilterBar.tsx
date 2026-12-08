@@ -152,19 +152,26 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     <option value="">All Editions</option>
                     {options.editions.map(e => <option key={e} value={e}>{e}</option>)}
                 </select>
-                <select value={filters.sortBy} onChange={e => onChange('sortBy', e.target.value)}>
-                    <option value="points">Sort: Points</option>
-                    <option value="name">Sort: Name</option>
-                    <option value="team">Sort: Team</option>
-                    <option value="onBase">Sort: OB/Ctrl</option>
-                    <option value="speed">Sort: Speed</option>
-                </select>
-                <button
-                    className="sort-dir-btn"
-                    onClick={() => onChange('sortDir', filters.sortDir === 'asc' ? 'desc' : 'asc')}
-                >
-                    {filters.sortDir === 'asc' ? '↑' : '↓'}
-                </button>
+                {/* Kept together so the direction never wraps away from the
+                    select it modifies. */}
+                <div className="filter-sort-group">
+                    <select value={filters.sortBy} onChange={e => onChange('sortBy', e.target.value)} aria-label="Sort by">
+                        <option value="points">Sort: Points</option>
+                        <option value="name">Sort: Name</option>
+                        <option value="team">Sort: Team</option>
+                        <option value="onBase">Sort: OB/Ctrl</option>
+                        <option value="speed">Sort: Speed</option>
+                    </select>
+                    <button
+                        type="button"
+                        className="sort-dir-btn"
+                        onClick={() => onChange('sortDir', filters.sortDir === 'asc' ? 'desc' : 'asc')}
+                        aria-label={filters.sortDir === 'asc' ? 'Ascending: reverse the sort' : 'Descending: reverse the sort'}
+                        title={filters.sortDir === 'asc' ? 'Ascending (click to reverse)' : 'Descending (click to reverse)'}
+                    >
+                        {filters.sortDir === 'asc' ? '↑' : '↓'}
+                    </button>
+                </div>
                 <button type="button" className="filter-reset-btn" onClick={onClear}>Reset filters</button>
                 <span className={`result-count filter-row-result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
