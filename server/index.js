@@ -804,10 +804,16 @@ function stateMessage(room, role) {
 
 /**
  * The set-lineup state as one player may see it. A submitted lineup is
- * private until play starts: its rotation order decides which starter the
- * shared starting-pitcher roll gives each team, so the player who submits
- * second must not be able to read it and line up against it. Before
- * submission a lineup is only the default built from the public draft picks.
+ * kept off the socket until play starts: its rotation order decides which
+ * starter the shared starting-pitcher roll gives each team, so the player
+ * who submits second must not be able to read it and line up against it.
+ * Before submission a lineup is only the default built from the public
+ * draft picks.
+ *
+ * Known gap: persistRoom saves the whole set-lineup state, submitted
+ * lineups included, to games.state, which both participants may select
+ * from the database. Closing that needs somewhere clients cannot read,
+ * which is a schema change.
  */
 function settingLineupView(state, role) {
     const opponent = role === 'home' ? 'away' : 'home';
