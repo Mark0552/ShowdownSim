@@ -1000,7 +1000,8 @@ function SetLineupScreen({
                 <button className="draft-back" onClick={onLeave}>&larr; Leave</button>
                 <div className="draft-pick-indicator">
                     <span className="draft-pick-num">Set Your Lineup</span>
-                    <span className="draft-turn my-turn">{oppSubmitted ? 'Opponent ready ✓' : 'Both editing…'}</span>
+                    {/* Green is for "done / your move"; still editing is neutral. */}
+                    <span className={`draft-turn ${oppSubmitted ? 'my-turn' : 'neutral'}`}>{oppSubmitted ? 'Opponent ready ✓' : 'Both editing…'}</span>
                 </div>
                 <div />
             </div>
@@ -1008,10 +1009,11 @@ function SetLineupScreen({
             {banners}
 
             <div className="setlineup-body" onClick={() => setPickedCard(null)}>
-                <DragRow
-                    title="Position Assignment"
-                    subtitle="Tap a hitter to pick, then tap another to swap their positions. Drag also works on desktop."
-                >
+                <p className="setlineup-help">
+                    Tap a card to pick it, then tap another card in the same row to swap them.
+                    <span className="setlineup-help-drag"> With a mouse you can also drag.</span>
+                </p>
+                <DragRow title="Position Assignment">
                     {HITTER_SLOTS_LABELS.map(({ key, label }) => {
                         const occupant = hittersBySlot.get(key);
                         return (
@@ -1019,6 +1021,7 @@ function SetLineupScreen({
                                 key={key}
                                 label={label}
                                 slot={occupant || null}
+                                sub={occupant ? positionsText(occupant.card) : undefined}
                                 kind="pos"
                                 pickedCard={pickedCard}
                                 onPick={(cardId) => setPickedCard({ kind: 'pos', cardId })}
@@ -1039,10 +1042,7 @@ function SetLineupScreen({
                     })}
                 </DragRow>
 
-                <DragRow
-                    title="Batting Order"
-                    subtitle="Tap a hitter to pick, then tap another slot to swap. Drag also works on desktop."
-                >
+                <DragRow title="Batting Order">
                     {battingOrdered.map(s => (
                         <DragSlot
                             key={s.card.id}
@@ -1065,11 +1065,7 @@ function SetLineupScreen({
                     ))}
                 </DragRow>
 
-                <DragRow
-                    title="Starting Rotation"
-                    className="rot"
-                    subtitle="Tap a starter to pick, then tap another slot to swap. Drag also works on desktop."
-                >
+                <DragRow title="Starting Rotation" className="rot">
                     {rotationOrdered.map(s => (
                         <DragSlot
                             key={s.card.id}
@@ -1133,13 +1129,12 @@ function SetLineupScreen({
     );
 }
 
-function DragRow({ title, subtitle, className, children }: {
-    title: string; subtitle?: string; className?: string; children: React.ReactNode;
+function DragRow({ title, className, children }: {
+    title: string; className?: string; children: React.ReactNode;
 }) {
     return (
         <section className="setlineup-section">
             <h3>{title}</h3>
-            {subtitle && <p className="setlineup-subtitle">{subtitle}</p>}
             <div className={`setlineup-drag-row ${className ?? ''}`}>{children}</div>
         </section>
     );
@@ -1148,6 +1143,8 @@ function DragRow({ title, subtitle, className, children }: {
 interface DragSlotProps {
     label: string;
     slot: RosterSlot | null;
+    /** A small line under the name: where the hitter can play. */
+    sub?: string;
     /** False when the occupant cannot play this slot: flagged in red, with a note. */
     eligible: boolean;
     /** While another card in the row is picked: swapping with this one would
@@ -1168,7 +1165,7 @@ interface DragSlotProps {
 }
 
 function DragSlot({
-    label, slot, eligible, tapBad, kind, pickedCard, onPick, onTapPlace,
+    label, slot, sub, eligible, tapBad, kind, pickedCard, onPick, onTapPlace,
     onDragStart, onDragEnd, onDrop, draggingNow,
 }: DragSlotProps) {
     const tip = useHoverCard();
@@ -1227,6 +1224,7 @@ function DragSlot({
                 >
                     <img src={slot.card.imagePath} alt="" />
                     <div className="setlineup-slot-name">{slot.card.name}</div>
+                    {sub && <div className="setlineup-slot-pos" title={sub}>{sub}</div>}
                     {!eligible && <div className="setlineup-slot-warn">can't play {label}</div>}
                 </div>
             ) : (

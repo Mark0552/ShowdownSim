@@ -59,6 +59,7 @@
 }
 .draft-turn.my-turn { background: rgba(74, 222, 128, 0.18); color: #4ade80; }
 .draft-turn.opp-turn { background: rgba(233, 69, 96, 0.18); color: #e94560; }
+.draft-turn.neutral { background: rgba(138, 173, 224, 0.15); color: #8aade0; }
 
 .draft-points-row {
     display: flex;
@@ -412,10 +413,15 @@
     padding: 8px 4px 16px;
     overflow-y: auto;
 }
-.setlineup-subtitle {
+/* The one instruction for all three rows. */
+.setlineup-help {
     color: var(--text-dim);
-    font-size: 12px;
-    margin: -4px 0 12px;
+    font-size: 13px;
+    margin: 0 2px -8px;
+}
+/* Touch screens cannot drag here; do not mention it there. */
+@media (hover: none) {
+    .setlineup-help-drag { display: none; }
 }
 .setlineup-drag-row {
     display: flex;
@@ -516,6 +522,14 @@
     font-size: 10px;
     color: var(--text);
     text-align: center;
+    max-width: 90px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.setlineup-slot-pos {
+    font-size: 9px;
+    color: var(--text-dim);
     max-width: 90px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -777,6 +791,8 @@
      * field grid; the rotation is 4 across) instead of scrolling sideways,
      * so a picked card and every place it can go are on screen together. */
     .setlineup-body { padding: 6px 2px 12px; gap: 14px; }
+    .setlineup-help { font-size: 12px; margin-bottom: -4px; }
+    .setlineup-slot-pos { max-width: 100%; }
     .setlineup-section { padding: 12px 10px; }
     .setlineup-section h3 { font-size: 12px; margin-bottom: 10px; }
 
