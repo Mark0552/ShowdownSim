@@ -127,6 +127,23 @@ describe('LobbyPage: choosing a lineup', () => {
     });
 });
 
+describe('LobbyPage: before a draft', () => {
+    it('says who picks first and calls neither player "Selecting"', async () => {
+        const joined = game({
+            status: 'lineup_select', mode: 'draft',
+            home_user_id: 'host', home_username: 'Host',
+            away_user_id: 'me', away_username: 'me',
+        });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        expect(screen.getByText('Host picks first.')).toBeTruthy();
+        expect(screen.getAllByText('Not ready')).toHaveLength(2);
+        expect(screen.queryByText('Selecting...')).toBeNull();
+    });
+});
+
 describe('LobbyPage: cancelling out of a game', () => {
     it('removes the game from My Games when the creator cancels it', async () => {
         vi.mocked(getMyGames).mockResolvedValue([game()]);

@@ -386,6 +386,9 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             <button className="lobby-cancel-game" onClick={handleCancelGame}>Cancel game</button>
         );
 
+        // Nothing is being selected before a draft: you are ready or not.
+        const notReadyLabel = isDraft ? 'Not ready' : 'Selecting...';
+
         const headerLabel = waiting
             ? 'Waiting for Opponent'
             : isDraft ? 'Ready to Draft' : 'Select Lineup';
@@ -426,24 +429,27 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                         ? <span className="matchup-lineup">{role === 'home' ? activeGame.home_lineup_name : activeGame.away_lineup_name}</span>
                                         : selectedLineup && <span className="matchup-lineup">{selectedLineup.name}</span>}
                                     <span className={`matchup-status ${myReady ? 'ready' : ''}`}>
-                                        {myReady ? 'Ready' : selectedLineup ? 'Tap READY' : 'Selecting...'}
+                                        {myReady ? 'Ready' : selectedLineup ? 'Tap READY' : notReadyLabel}
                                     </span>
                                 </div>
                                 <span className="matchup-vs">VS</span>
                                 <div className={`matchup-player ${oppReady ? 'ready' : ''}`}>
                                     <span className="matchup-label">{oppUsername || 'Opponent'}</span>
                                     {oppReady && <span className="matchup-lineup">{role === 'home' ? activeGame.away_lineup_name : activeGame.home_lineup_name}</span>}
-                                    <span className={`matchup-status ${oppReady ? 'ready' : ''}`}>{oppReady ? 'Ready' : 'Selecting...'}</span>
+                                    <span className={`matchup-status ${oppReady ? 'ready' : ''}`}>{oppReady ? 'Ready' : notReadyLabel}</span>
                                 </div>
                             </div>
 
                             {!myReady && isDraft && (
                                 <div className="lineup-picker" style={{ textAlign: 'center', padding: '32px 24px' }}>
                                     <h2>Snake Draft</h2>
-                                    <p style={{ color: 'var(--text-dim)', maxWidth: 480, margin: '8px auto 24px', lineHeight: 1.5 }}>
+                                    <p style={{ color: 'var(--text-dim)', maxWidth: 480, margin: '8px auto 12px', lineHeight: 1.5 }}>
                                         Each player drafts 20 cards from the full pool: 9 hitters, 4 starters, and 7 flex slots
-                                        (relievers + bench, in any combination). Snake draft order — home picks first overall.
-                                        Lineup, batting order, and SP rotation are set after the draft.
+                                        (relievers + bench, in any combination), in snake order. Lineup, batting order, and
+                                        SP rotation are set after the draft.
+                                    </p>
+                                    <p className="draft-first-pick">
+                                        {role === 'home' ? 'You pick first.' : `${oppUsername || 'Your opponent'} picks first.`}
                                     </p>
                                     <button
                                         className="lobby-create"

@@ -183,6 +183,7 @@
 /* Lineup picker */
 .lineup-picker { text-align: center; }
 .lineup-picker h2 { font-size: 18px; margin-bottom: 16px; }
+.draft-first-pick { font-size: 15px; font-weight: 600; color: var(--text); margin-bottom: 24px; }
 .no-lineups { color: var(--text-muted); }
 
 .lineup-picker-grid {
