@@ -55,12 +55,11 @@ jobs:
         working-directory: game
         run: npm run test:run
 
-      # Reported but not enforced: GameBoard.tsx calls hooks after an early
-      # return, so a blocking lint step would stop every deploy. Drop
-      # continue-on-error once `npm run lint` exits clean.
+      # ESLint fails the step on errors only (the hooks rules and a few
+      # always-a-defect checks, see game/eslint.config.js); warnings are
+      # reported in the log without blocking the deploy.
       - name: Lint game
         working-directory: game
-        continue-on-error: true
         run: npm run lint
 
       - name: Install server dependencies

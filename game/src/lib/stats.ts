@@ -2,6 +2,32 @@ import { supabase } from './supabase';
 import { getUser } from './auth';
 import type { GameRow } from '../types/game';
 
+/**
+ * The pitcher on the winning team who earns the save, or null when nobody
+ * does. He finished the game, is not the winning pitcher, recorded at least
+ * one out, and either came in with a lead of one to three runs or pitched
+ * three innings (`ip` counts outs).
+ *
+ * The lead that matters is the one he inherited, which the final score does
+ * not show: a closer who enters up five and gives up three has not saved
+ * anything, and one who enters up one before his team adds four has. Game
+ * states from before the server recorded `pitcherEntryLead` are judged by
+ * the final margin, as they were when they were played.
+ */
+export function findSavePitcherId(gameState: any, winPitcherId: string | null): string | null {
+    const homeWon = gameState.score.home > gameState.score.away;
+    const winningTeam = homeWon ? gameState.homeTeam : gameState.awayTeam;
+    const finalPitcherId: string = winningTeam.pitcher.cardId;
+    if (finalPitcherId === winPitcherId) return null;
+    const outsRecorded: number = winningTeam.pitcherStats?.[finalPitcherId]?.ip || 0;
+    if (outsRecorded <= 0) return null;
+    const entryLead: unknown = winningTeam.pitcherEntryLead;
+    const protectedLead = typeof entryLead === 'number'
+        ? entryLead >= 1 && entryLead <= 3
+        : Math.abs(gameState.score.home - gameState.score.away) <= 3;
+    return protectedLead || outsRecorded >= 9 ? finalPitcherId : null;
+}
+
 export async function saveGameStats(gameId: string, seriesId: string | null, gameState: any) {
     const user = await getUser();
     if (!user) return;
@@ -15,18 +41,7 @@ export async function saveGameStats(gameId: string, seriesId: string | null, gam
     const wl = gameState.wlTracker || {};
     const winPitcherId = homeWon ? (wl.homeWP || gameState.homeTeam.pitcher.cardId) : (wl.awayWP || gameState.awayTeam.pitcher.cardId);
     const lossPitcherId = homeWon ? (wl.awayLP || gameState.awayTeam.pitcher.cardId) : (wl.homeLP || gameState.homeTeam.pitcher.cardId);
-    // Save: final pitcher on winning team, different from WP, with at least 1 out
-    let savePitcherId: string | null = null;
-    const winningTeam = homeWon ? gameState.homeTeam : gameState.awayTeam;
-    const finalPitcherId = winningTeam.pitcher.cardId;
-    if (finalPitcherId !== winPitcherId) {
-        const finalPitcherStats = winningTeam.pitcherStats?.[finalPitcherId];
-        const outsRecorded = finalPitcherStats?.ip || 0;
-        const leadMargin = Math.abs(gameState.score.home - gameState.score.away);
-        if (outsRecorded > 0 && (leadMargin <= 3 || outsRecorded >= 9)) {
-            savePitcherId = finalPitcherId;
-        }
-    }
+    const savePitcherId = findSavePitcherId(gameState, winPitcherId);
     // Determine if MY team's pitcher gets W/L/SV
     const myTeamIsHome = myTeam === gameState.homeTeam;
     const myTeamWon = (myTeamIsHome && homeWon) || (!myTeamIsHome && !homeWon);
@@ -162,21 +177,49 @@ export async function getGameHistory(): Promise<GameRow[]> {
     return (data || []).map(toHistoryGame);
 }
 
+/** Rows asked for per request when reading a whole result set (see fetchAllRows). */
+const STATS_PAGE_SIZE = 1000;
+
+/**
+ * Every row of a query, read a page at a time. The API caps a response
+ * (1000 rows unless the project says otherwise) and gives no sign when it
+ * cuts one short, and a player collects about a dozen stat rows per game,
+ * so a single request would quietly total up only part of a long career.
+ *
+ * `fetchPage` must apply the same filters and a total order on every call,
+ * so the pages do not overlap, and ask for the exact count: reading stops
+ * when that many rows are in, whatever size the pages turn out to be.
+ */
+async function fetchAllRows(
+    fetchPage: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: any; count: number | null }>,
+): Promise<any[]> {
+    const rows: any[] = [];
+    for (;;) {
+        const { data, error, count } = await fetchPage(rows.length, rows.length + STATS_PAGE_SIZE - 1);
+        if (error) throw error;
+        const page = data || [];
+        rows.push(...page);
+        const complete = count != null ? rows.length >= count : page.length < STATS_PAGE_SIZE;
+        if (complete || page.length === 0) return rows;
+    }
+}
+
 // Get career batting stats aggregated by card
 export async function getCareerBattingStats() {
     const user = await getUser();
     if (!user) return [];
 
-    const { data, error } = await supabase
+    const data = await fetchAllRows((from, to) => supabase
         .from('game_player_stats')
-        .select('card_id, card_name, pa, ab, h, r, rbi, bb, ibb, so, hr, db, tr, tb, sb, cs, gidp, sh, sf, win')
+        .select('card_id, card_name, pa, ab, h, r, rbi, bb, ibb, so, hr, db, tr, tb, sb, cs, gidp, sh, sf, win', { count: 'exact' })
         .eq('user_id', user.id)
-        .eq('card_type', 'hitter');
-    if (error) throw error;
+        .eq('card_type', 'hitter')
+        .order('id')
+        .range(from, to));
 
     // Aggregate by card_id
     const map = new Map<string, any>();
-    for (const row of data || []) {
+    for (const row of data) {
         if (!map.has(row.card_id)) {
             map.set(row.card_id, { card_id: row.card_id, card_name: row.card_name, games: 0, pa: 0, ab: 0, h: 0, r: 0, rbi: 0, bb: 0, ibb: 0, so: 0, hr: 0, db: 0, tr: 0, tb: 0, sb: 0, cs: 0, gidp: 0, sh: 0, sf: 0, wins: 0 });
         }
@@ -225,15 +268,16 @@ export async function getCareerPitchingStats() {
     const user = await getUser();
     if (!user) return [];
 
-    const { data, error } = await supabase
+    const data = await fetchAllRows((from, to) => supabase
         .from('game_player_stats')
-        .select('card_id, card_name, ip, p_h, p_r, p_bb, p_ibb, p_so, p_hr, bf, win, loss, save')
+        .select('card_id, card_name, ip, p_h, p_r, p_bb, p_ibb, p_so, p_hr, bf, win, loss, save', { count: 'exact' })
         .eq('user_id', user.id)
-        .eq('card_type', 'pitcher');
-    if (error) throw error;
+        .eq('card_type', 'pitcher')
+        .order('id')
+        .range(from, to));
 
     const map = new Map<string, any>();
-    for (const row of data || []) {
+    for (const row of data) {
         // Skip phantom rows: pitcher never faced a batter (BF=0). Old games saved
         // before the bf-filter could insert these, polluting W/L for unused starters.
         if (!row.bf || row.bf === 0) continue;

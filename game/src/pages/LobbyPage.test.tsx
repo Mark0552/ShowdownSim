@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import type { GameRow } from '../types/game';
 
 const channel = vi.hoisted(() => ({ unsubscribe: () => {} }));
@@ -24,6 +24,10 @@ vi.mock('../lib/series', () => ({
     deleteSeries: vi.fn(),
 }));
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
+// Every saved lineup counts as playable: these tests are about the lobby.
+vi.mock('../logic/teamRules', () => ({
+    validateTeam: () => ({ valid: true, errors: [], totalPoints: 4800, playerCount: 20 }),
+}));
 vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 vi.mock('../lib/supabase', () => {
     const query: any = {};
@@ -34,7 +38,8 @@ vi.mock('../lib/supabase', () => {
 });
 
 import LobbyPage from './LobbyPage';
-import { getMyGames, deleteGame } from '../lib/games';
+import { getMyGames, getOpenGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
+import { getLineups } from '../lib/lineups';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -59,10 +64,14 @@ function game(overrides: Partial<GameRow> = {}): GameRow {
 beforeEach(() => {
     vi.mocked(getMyGames).mockReset().mockResolvedValue([]);
     vi.mocked(deleteGame).mockReset().mockResolvedValue(undefined);
+    vi.mocked(subscribeToGame).mockClear();
+    vi.mocked(getOpenGames).mockReset().mockResolvedValue([]);
+    vi.mocked(getLineups).mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
     cleanup();
+    vi.useRealTimers();
 });
 
 describe('LobbyPage: my own open game', () => {
@@ -120,5 +129,131 @@ describe('LobbyPage: cancelling out of a game', () => {
 
         expect(await screen.findByText(/Only the host can cancel this game/)).toBeTruthy();
         expect(screen.getByText('@ Host')).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: watching the game being set up', () => {
+    it('keeps one subscription across parent re-renders and starts the game through the latest callback', async () => {
+        const joined = game({
+            status: 'lineup_select',
+            away_user_id: 'them', away_username: 'Them',
+        });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        const first = vi.fn();
+        const { rerender } = render(<LobbyPage onBack={vi.fn()} onGameStart={first} />);
+        fireEvent.click(await screen.findByText('Continue'));
+        expect(subscribeToGame).toHaveBeenCalledTimes(1);
+
+        // App passes a new function on every render of the shell.
+        const latest = vi.fn();
+        rerender(<LobbyPage onBack={vi.fn()} onGameStart={latest} />);
+        expect(subscribeToGame).toHaveBeenCalledTimes(1);
+
+        const onUpdate = vi.mocked(subscribeToGame).mock.calls[0][1];
+        act(() => { onUpdate({ ...joined, home_ready: true, away_ready: true }); });
+
+        expect(latest).toHaveBeenCalledWith('g1-0000-0000', 'game');
+        expect(first).not.toHaveBeenCalled();
+    });
+});
+
+describe('LobbyPage: error banner', () => {
+    const openGame = game({ id: 'g2-0000-0000', home_user_id: 'host', home_username: 'Host' });
+
+    it('can be dismissed', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([openGame]);
+        vi.mocked(joinGame).mockRejectedValue(new Error('That game is no longer available.'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Join'));
+        expect(await screen.findByText('That game is no longer available.')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+
+        expect(screen.queryByText('That game is no longer available.')).toBeNull();
+    });
+
+    it('does not outlive the next thing the user does', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([openGame]);
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        vi.mocked(joinGame).mockRejectedValue(new Error('That game is no longer available.'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Join'));
+        expect(await screen.findByText('That game is no longer available.')).toBeTruthy();
+
+        // Open my own waiting game, then come back to the list.
+        fireEvent.click(screen.getByText('Continue'));
+        expect(screen.getByText('Waiting for Opponent')).toBeTruthy();
+        expect(screen.queryByText('That game is no longer available.')).toBeNull();
+        fireEvent.click(screen.getByText(/Cancel/));
+        await screen.findByText('Game Lobby');
+
+        expect(screen.queryByText('That game is no longer available.')).toBeNull();
+    });
+
+    it('shows a lineup that could not be saved on the lineup screen itself', async () => {
+        const joined = game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        vi.mocked(getLineups).mockResolvedValue([{
+            id: 'l1', name: 'My Nine', created_at: '', updated_at: '',
+            data: { name: 'My Nine', slots: [], rules: 'AL' },
+        }]);
+        vi.mocked(selectLineup).mockRejectedValue(new Error('Failed to save lineup: offline'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText('My Nine'));
+        fireEvent.click(screen.getByText('READY'));
+
+        expect((await screen.findByRole('alert')).textContent).toContain('Failed to save lineup: offline');
+        expect(screen.getByText('Select Lineup')).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: open games list', () => {
+    const openGame = game({ id: 'g2-0000-0000', home_user_id: 'host', home_username: 'Host' });
+    const setVisibility = (state: 'visible' | 'hidden') =>
+        Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+
+    afterEach(() => setVisibility('visible'));
+
+    it('drops a game someone else joined or cancelled without waiting for a realtime event', async () => {
+        // Only the poll's interval is faked; findBy* keeps its real timers.
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        vi.mocked(getOpenGames).mockResolvedValueOnce([openGame]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        expect(await screen.findByText('Host')).toBeTruthy();
+
+        act(() => { vi.advanceTimersByTime(5000); });
+
+        expect(await screen.findByText('No open games. Create one!')).toBeTruthy();
+        expect(screen.queryByText('Host')).toBeNull();
+    });
+
+    it('does not poll while the tab is hidden, and catches up when it is shown again', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        vi.mocked(getOpenGames).mockResolvedValueOnce([openGame]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        expect(await screen.findByText('Host')).toBeTruthy();
+        const callsWhenShown = vi.mocked(getOpenGames).mock.calls.length;
+
+        setVisibility('hidden');
+        act(() => { vi.advanceTimersByTime(30_000); });
+        expect(getOpenGames).toHaveBeenCalledTimes(callsWhenShown);
+
+        setVisibility('visible');
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        expect(await screen.findByText('No open games. Create one!')).toBeTruthy();
+    });
+
+    it('leaves the list alone while a game is being set up', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+        const callsBefore = vi.mocked(getOpenGames).mock.calls.length;
+
+        act(() => { vi.advanceTimersByTime(30_000); });
+
+        expect(getOpenGames).toHaveBeenCalledTimes(callsBefore);
     });
 });

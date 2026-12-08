@@ -7,6 +7,7 @@ import {
 import type { Card } from '../types/cards';
 import CardTooltip from '../components/cards/CardTooltip';
 import { hitterFinalToCard, pitcherFinalToCard } from '../components/cards/cardAdapters';
+import { fetchJson } from '../lib/fetchJson';
 import './PricingPage.css';
 
 const BASE = import.meta.env.BASE_URL || '/';
@@ -15,14 +16,6 @@ interface Props { onBack: () => void; }
 
 type SortKey = 'overUnderPct' | 'residual' | 'actualPoints' | 'predictedPoints' | 'name' | 'onBaseOrControl' | 'speedOrIp';
 type Kind = 'hitters' | 'starters' | 'bullpen';
-
-/** GET a JSON file. A failed response becomes an error that names the status,
- *  rather than a JSON parse failure on the body of an error page. */
-async function fetchJson<T>(url: string): Promise<T> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
-    return res.json() as Promise<T>;
-}
 
 export default function PricingPage({ onBack }: Props) {
     const [rawData, setRawData] = useState<{ hitters: RawHitter[]; pitchers: RawPitcher[] } | null>(null);

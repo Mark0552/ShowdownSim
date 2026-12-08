@@ -16,6 +16,9 @@ interface Props {
     onGameStart: (gameId: string, target?: 'game' | 'draft') => void;
 }
 
+/** How often the Open Games list is re-read while it is on screen. */
+const OPEN_GAMES_POLL_MS = 5000;
+
 /**
  * Route a game to the right page based on its CURRENT lifecycle phase.
  *
@@ -126,9 +129,16 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         };
     }, []);
 
+    // The parent passes a new onGameStart on every render. Reading it through
+    // a ref keeps the subscription below tied to the game alone, so it is
+    // not torn down and rebuilt each time the app shell re-renders.
+    const onGameStartRef = useRef(onGameStart);
+    useEffect(() => { onGameStartRef.current = onGameStart; });
+
     // Subscribe to active game for lineup select + poll as fallback
+    const activeGameId = activeGame?.id ?? null;
     useEffect(() => {
-        if (!activeGame) return;
+        if (!activeGameId) return;
 
         const handleGameGone = () => {
             if (selfDeletingRef.current) return; // we initiated the cancel
@@ -138,22 +148,22 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         };
 
         // Realtime subscription — updates on UPDATE, kicks out on DELETE
-        const channel = subscribeToGame(activeGame.id, (updated) => {
+        const channel = subscribeToGame(activeGameId, (updated) => {
             setActiveGame(updated);
             if (updated.home_ready && updated.away_ready && updated.status === 'lineup_select') {
-                onGameStart(updated.id, targetForGame(updated));
+                onGameStartRef.current(updated.id, targetForGame(updated));
             }
         }, handleGameGone);
 
         // Polling fallback every 3 seconds (Realtime can be unreliable)
         const poll = setInterval(async () => {
             try {
-                const { data, error } = await supabase.from('games').select('*').eq('id', activeGame.id).maybeSingle();
+                const { data, error } = await supabase.from('games').select('*').eq('id', activeGameId).maybeSingle();
                 if (error) return; // transient
                 if (!data) { handleGameGone(); return; }
                 setActiveGame(data);
                 if (data.home_ready && data.away_ready && data.status === 'lineup_select') {
-                    onGameStart(data.id, targetForGame(data));
+                    onGameStartRef.current(data.id, targetForGame(data));
                 }
             } catch (e) { /* ignore */ }
         }, 3000);
@@ -162,7 +172,26 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             channel.unsubscribe();
             clearInterval(poll);
         };
-    }, [activeGame?.id]);
+    }, [activeGameId]);
+
+    // The realtime subscription cannot be relied on to take a game off the
+    // Open Games list: a joined game stops matching its status filter (and
+    // stops being readable by anyone but its two players), and a delete
+    // event carries no status to match. So the list is also re-read on a
+    // timer while it is showing, and when the tab comes back into view.
+    useEffect(() => {
+        if (activeGameId) return;
+        const refetch = () => {
+            if (document.visibilityState !== 'visible') return;
+            getOpenGames().then(setOpenGames).catch(() => { /* keep the list; the next round retries */ });
+        };
+        const poll = setInterval(refetch, OPEN_GAMES_POLL_MS);
+        document.addEventListener('visibilitychange', refetch);
+        return () => {
+            clearInterval(poll);
+            document.removeEventListener('visibilitychange', refetch);
+        };
+    }, [activeGameId]);
 
     const [selectedLineup, setSelectedLineup] = useState<SavedLineup | null>(null);
     const [showCreateModal, setShowCreateModal] = useState(false);
@@ -171,6 +200,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     const [createMode, setCreateMode] = useState<GameMode>('lineup');
 
     const handleCreate = async (bestOf: number, password?: string, mode: GameMode = 'lineup') => {
+        setError('');
         try {
             setShowCreateModal(false);
             setCreateBestOf(1);
@@ -193,6 +223,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         if (!activeGame || !userId) return;
         const role = getMyRole(activeGame, userId);
         if (!role) return;
+        setError('');
         try {
             await markReadyForDraft(activeGame.id, role);
             const { data } = await supabase.from('games').select('*').eq('id', activeGame.id).single();
@@ -211,6 +242,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     };
 
     const handleJoin = async (game: GameRow) => {
+        setError('');
         try {
             if (game.password) {
                 const entered = window.prompt('This game is password-protected. Enter password:');
@@ -236,6 +268,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         if (!activeGame || !userId) return;
         const role = getMyRole(activeGame, userId);
         if (!role) return;
+        setError('');
         try {
             await selectLineup(activeGame.id, role, lineup.id, lineup.name, lineup.data);
             // Refresh
@@ -252,6 +285,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     };
 
     const handleCancelGame = async () => {
+        setError('');
         if (activeGame) {
             const game = activeGame;
             selfDeletingRef.current = true;
@@ -276,6 +310,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     };
 
     const handleResumeGame = (game: GameRow) => {
+        setError('');
         // Series games 2+ are pre-populated with both lineups + both ready=true
         // by ensureNextSeriesGame. Skip the lineup-select UI in that case and
         // go straight into the game.
@@ -307,6 +342,15 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     };
 
+    // Shown on both views. It stays until dismissed or until the next thing
+    // the user does, which clears it before trying.
+    const errorBanner = error && (
+        <div className="lobby-error" role="alert">
+            <span>{error}</span>
+            <button className="lobby-error-dismiss" onClick={() => setError('')} aria-label="Dismiss">✕</button>
+        </div>
+    );
+
     // Lineup selection view
     if (activeGame) {
         const role = getMyRole(activeGame, userId);
@@ -328,6 +372,8 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                         <h1>{headerLabel}{isDraft && <span style={{ fontSize: 14, color: '#8aade0', marginLeft: 12 }}>DRAFT MODE</span>}</h1>
                         <div />
                     </div>
+
+                    {errorBanner}
 
                     {waiting && (
                         <div className="lobby-waiting">
@@ -523,7 +569,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                     </div>
                 )}
 
-                {error && <div className="lobby-error">{error}</div>}
+                {errorBanner}
 
                 {/* My active games — grouped by series, standalone below */}
                 {myGames.length > 0 && (
@@ -570,6 +616,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                 }}
                                                 onDeleteSeries={async () => {
                                                     if (!confirm(`Delete this entire series (${games.length} game${games.length === 1 ? '' : 's'})? All associated stats will be removed.`)) return;
+                                                    setError('');
                                                     try {
                                                         await deleteSeries(sid);
                                                         setMyGames(prev => prev.filter(g => g.series_id !== sid));
@@ -617,6 +664,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                             {isCreator && (
                                                                 <button className="game-delete" onClick={async () => {
                                                                     if (confirm('Delete this game?')) {
+                                                                        setError('');
                                                                         try {
                                                                             await deleteGame(game.id);
                                                                             setMyGames(prev => prev.filter(g => g.id !== game.id));

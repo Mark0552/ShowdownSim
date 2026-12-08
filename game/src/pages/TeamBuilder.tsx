@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from 'react';
 import type { Card } from '../types/cards';
 import type { Team } from '../types/team';
+import { REQUIRED_SLOT_KEYS } from '../types/team';
 import type { TeamStore } from '../store/teamStore';
 import type { DragStore } from '../store/dragStore';
 import { getEligibleSlots } from '../store/dragStore';
@@ -35,6 +36,13 @@ interface Props {
     dragStore: DragStore;
     editingLineup?: SavedLineup | null;
     onBack?: () => void;
+    /**
+     * While the builder is open it keeps a function here that says whether
+     * it may be left: true when nothing is unsaved, otherwise whatever the
+     * user answers. For ways out that the parent sees first (browser
+     * Back/Forward); the builder's own back arrow asks the same question.
+     */
+    leaveGuardRef?: { current: (() => boolean) | null };
 }
 
 /** The slot key a card tapped for the active slot would be stored under. */
@@ -68,7 +76,7 @@ function isRemoveTarget(e: React.DragEvent): boolean {
         && !(e.target as Element).closest(ROSTER_REGIONS);
 }
 
-export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup, onBack }: Props) {
+export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup, onBack, leaveGuardRef }: Props) {
     const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
     const [activeSlot, setActiveSlot] = useState<SlotSelection | null>(null);
 
@@ -182,6 +190,20 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         showToast(`Added ${card.name} to ${slotName}`, snapshot);
     }, [activeSlot, teamStore, showToast]);
 
+    // A card dropped on a filled lineup or rotation slot takes the slot and
+    // its occupant leaves the roster. That is as easy to do by accident as a
+    // tapped replacement, so the panels' drops get the same Undo.
+    const dropStore: TeamStore = {
+        ...teamStore,
+        addToSlot: (card, slotKey) => {
+            const displaced = REQUIRED_SLOT_KEYS.includes(slotKey) ? teamStore.slotMap.get(slotKey) : undefined;
+            teamStore.addToSlot(card, slotKey);
+            if (displaced && displaced.card.id !== card.id) {
+                showToast(`${card.name} replaced ${displaced.card.name}`, JSON.parse(JSON.stringify(teamStore.team)));
+            }
+        },
+    };
+
     const handleSlotClick = useCallback((slot: SlotSelection | null) => {
         setActiveSlot(prev => {
             if (prev && slot && prev.type === slot.type) {
@@ -211,11 +233,31 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     // The roster lives only in memory, so leaving the builder drops whatever
     // has not been saved. Remember what it opened with and ask first.
     const [openedWith] = useState(() => rosterSignature(teamStore.team, lineupName));
+    const unsaved = rosterSignature(teamStore.team, lineupName) !== openedWith;
+    const confirmLeave = () =>
+        !unsaved || confirm('Leave without saving? Your changes to this lineup will be lost.');
     const handleBack = () => {
-        const unsaved = rosterSignature(teamStore.team, lineupName) !== openedWith;
-        if (unsaved && !confirm('Leave without saving? Your changes to this lineup will be lost.')) return;
-        onBack?.();
+        if (confirmLeave()) onBack?.();
     };
+
+    // Runs after every render so the parent always holds the current answer.
+    useEffect(() => {
+        if (!leaveGuardRef) return;
+        leaveGuardRef.current = confirmLeave;
+        return () => { leaveGuardRef.current = null; };
+    });
+
+    // A reload or a closed tab drops the roster as well. The page cannot ask
+    // in its own words there; the browser shows its standard prompt.
+    useEffect(() => {
+        if (!unsaved) return;
+        const warn = (e: BeforeUnloadEvent) => {
+            e.preventDefault();
+            e.returnValue = '';
+        };
+        window.addEventListener('beforeunload', warn);
+        return () => window.removeEventListener('beforeunload', warn);
+    }, [unsaved]);
 
     const handleSave = async () => {
         const name = lineupName.trim() || prompt('Lineup name:');
@@ -337,7 +379,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
 
                 <div className="tb-sidebar">
                     <RosterPanel
-                        teamStore={teamStore}
+                        teamStore={dropStore}
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}
@@ -352,7 +394,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
 
                 <div className="tb-lineup-bar">
                     <LineupBar
-                        teamStore={teamStore}
+                        teamStore={dropStore}
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}

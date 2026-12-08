@@ -65,6 +65,15 @@ test('each empty required slot is named the way the builder labels it', () => {
     ]);
 });
 
+test('two empty slots with the same label are one issue, not the same line twice', () => {
+    const team = validTeam();
+    const slots = team.slots.filter(s => !['h-LF-RF-1', 'h-LF-RF-2'].includes(s.card.id));
+    expect(validateTeam({ ...team, slots }).errors).toEqual([
+        'Need exactly 20 players (have 18)',
+        'Empty slot: LF-RF (2)',
+    ]);
+});
+
 describe('batting order', () => {
     test('a starter with no batting order makes the team invalid', () => {
         const result = validateTeam(withSlot(validTeam(), 'h-SS', { battingOrder: null }));

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { hitterFinalToCard, pitcherFinalToCard } from './cardAdapters';
 import type { HitterFinal, PitcherFinal } from '../../sim/simStats';
+import { parsePositions } from '../../data/parsePosition';
 
 interface RawCard { Name: string; 'Yr.': string; Ed: string; '#': number; Team: string; Position: string }
 
@@ -38,6 +39,22 @@ describe('sim row -> card adapters', () => {
         expect(card.name).toBe('Carlos Delgado');
         expect(card.cardNum).toBe(4);
         expect(card.team).toBe('Blue Jays');
+    });
+
+    it('expands group positions the way the catalog does', () => {
+        const positionsOf = (position: string) =>
+            hitterFinalToCard({ name: "Any Hitter '04 UL 1 Mets", Position: position, chart: {} } as unknown as HitterFinal).positions;
+        expect(positionsOf('LF-RF+2')).toEqual([{ position: 'LF', fielding: 2 }, { position: 'RF', fielding: 2 }]);
+        expect(positionsOf('OF+1')).toEqual([
+            { position: 'LF', fielding: 1 }, { position: 'CF', fielding: 1 }, { position: 'RF', fielding: 1 },
+        ]);
+        expect(positionsOf('3B+3, IF+1')).toEqual([
+            { position: '3B', fielding: 3 }, { position: '2B', fielding: 1 }, { position: 'SS', fielding: 1 },
+        ]);
+        expect(positionsOf('DH')).toEqual([{ position: 'DH', fielding: 0 }]);
+        for (const raw of hitters) {
+            expect(positionsOf(raw.Position), raw.Name).toEqual(parsePositions(raw.Position));
+        }
     });
 
     it('maps every raw pitcher Position to its role, including "Closer+0"', () => {

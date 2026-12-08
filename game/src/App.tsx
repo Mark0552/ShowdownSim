@@ -59,12 +59,22 @@ export default function App() {
     const [activeGameId, setActiveGameId] = useState<string | null>(null);
     // Whether a user is signed in, for the hashchange listener.
     const signedInRef = useRef(false);
+    // The page on screen, for the same listener: it runs outside React's
+    // render cycle and must not act on a stale `page`.
+    const pageRef = useRef<Page>('login');
+    // Filled in by the lineup builder while it is open (see TeamBuilder).
+    const builderLeaveGuardRef = useRef<(() => boolean) | null>(null);
     const teamStore = useTeamStore();
     const dragStore = useDragStore();
 
+    const showPage = useCallback((p: Page) => {
+        pageRef.current = p;
+        setPageState(p);
+    }, []);
+
     // Navigate and update hash
     const setPage = useCallback((p: Page, gameId?: string | null) => {
-        setPageState(p);
+        showPage(p);
         if (p === 'game' && gameId) {
             window.location.hash = `game/${gameId}`;
         } else if (p === 'draft' && gameId) {
@@ -74,7 +84,7 @@ export default function App() {
         } else {
             window.location.hash = p;
         }
-    }, []);
+    }, [showPage]);
 
     const loadCardData = useCallback(() => {
         setCardsError(false);
@@ -96,8 +106,8 @@ export default function App() {
         const route = readHash();
         if (!route) { setPage('menu'); return; }
         if (route.gameId) setActiveGameId(route.gameId);
-        setPageState(route.page);
-    }, [setPage]);
+        showPage(route.page);
+    }, [setPage, showPage]);
 
     useEffect(() => {
         getUser().then((user) => {
@@ -133,12 +143,24 @@ export default function App() {
             if (!signedInRef.current) return;
             const route = readHash();
             if (!route) return;
+            if (pageRef.current === 'builder') {
+                // Back/Forward out of the lineup builder: the builder asks
+                // about unsaved changes, as its own back arrow does.
+                const mayLeave = builderLeaveGuardRef.current?.() ?? true;
+                if (!mayLeave) {
+                    // Put the builder's hash back. It names no restorable
+                    // page, so the hashchange this causes is ignored above.
+                    window.location.hash = 'builder';
+                    return;
+                }
+                setEditingLineup(null);
+            }
             if (route.gameId) setActiveGameId(route.gameId);
-            setPageState(route.page);
+            showPage(route.page);
         };
         window.addEventListener('hashchange', onHashChange);
         return () => window.removeEventListener('hashchange', onHashChange);
-    }, []);
+    }, [showPage]);
 
     const handleLogin = async () => {
         const user = await getUser().catch(() => null);
@@ -220,6 +242,7 @@ export default function App() {
                     dragStore={dragStore}
                     editingLineup={editingLineup}
                     onBack={() => { setEditingLineup(null); setPage('lineups'); }}
+                    leaveGuardRef={builderLeaveGuardRef}
                 />
             );
         case 'lobby':

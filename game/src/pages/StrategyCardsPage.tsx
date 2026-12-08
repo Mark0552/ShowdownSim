@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
+import { fetchJson } from '../lib/fetchJson';
 import './StrategyCardsPage.css';
 
 const BASE = import.meta.env.BASE_URL || '/';
@@ -34,14 +35,6 @@ function sortCards(a: StrategyCard, b: StrategyCard): number {
     const tB = TYPE_ORDER.indexOf(b.Type);
     if (tA !== tB) return tA - tB;
     return (a['#'] || 0) - (b['#'] || 0);
-}
-
-/** GET a JSON file. A failed response becomes an error that names the status,
- *  rather than a JSON parse failure on the body of an error page. */
-async function fetchJson<T>(url: string): Promise<T> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
-    return res.json() as Promise<T>;
 }
 
 export default function StrategyCardsPage({ onBack }: Props) {

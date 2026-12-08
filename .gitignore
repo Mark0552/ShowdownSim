@@ -11,6 +11,7 @@ hitters_scraped.json
 pitchers_scraped.json
 hitters_verified.json
 pitchers_verified.json
+simulation/strategy_cards_scraped.json
 
 # Game build artifacts
 game/node_modules/
@@ -19,6 +20,15 @@ game/public/cards
 game/public/hitters.json
 game/public/pitchers.json
 game/public/strategy_cards.json
+game/coverage/
+
+# Local overrides for VITE_WS_URL / VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+game/.env.local
+game/.env.*.local
+
+# Tooling output: Playwright MCP captures, agent worktrees
+.playwright-mcp/
+.claude/worktrees/
 
 # Screenshots for bug reporting
 screenshots/

@@ -18,6 +18,8 @@ const db = vi.hoisted(() => {
     const state = {
         queries: [] as any[],
         respond: (_q: any): { data?: any; error?: any; count?: number } => ({ data: [], error: null }),
+        /** Realtime listeners registered through supabase.channel(...).on(...). */
+        listeners: [] as Array<{ event: string; filter?: string; handler: (payload: any) => void }>,
     };
     function start(table: string, op: string, payload: any) {
         const recorded = { table, op, payload, chain: [] as Array<[string, any[]]> };
@@ -30,6 +32,16 @@ const db = vi.hoisted(() => {
         return q;
     }
     const supabase = {
+        channel: () => {
+            const channel: any = {
+                on: (_type: string, opts: { event: string; filter?: string }, handler: (payload: any) => void) => {
+                    state.listeners.push({ event: opts.event, filter: opts.filter, handler });
+                    return channel;
+                },
+                subscribe: () => channel,
+            };
+            return channel;
+        },
         from: (table: string) => ({
             select: (...args: any[]) => start(table, 'select', args[0]),
             insert: (values: any) => start(table, 'insert', values),
@@ -46,7 +58,9 @@ vi.mock('./auth', () => ({
     getUsername: () => 'me',
 }));
 
-import { getMyGames, deleteGame, selectLineup, pickAwaitingNextGameIds } from './games';
+import {
+    getMyGames, deleteGame, selectLineup, joinGame, markReadyForDraft, pickAwaitingNextGameIds, subscribeToGame,
+} from './games';
 
 const queries = () => db.state.queries as RecordedQuery[];
 /** The arguments of the first `method` call chained onto a query. */
@@ -57,6 +71,7 @@ const filtersOn = (q: RecordedQuery, column: string) =>
 beforeEach(() => {
     db.state.queries = [];
     db.state.respond = () => ({ data: [], error: null });
+    db.state.listeners = [];
 });
 
 describe('GAME_SERVER_URL', () => {
@@ -237,6 +252,111 @@ describe('selectLineup', () => {
         db.state.respond = () => ({ data: null, error: null });
 
         await expect(selectLineup('g1', 'away', 'L1', 'My Team', {})).rejects.toThrow(/no longer available/);
+    });
+});
+
+describe('joinGame', () => {
+    /** Respond as a games table whose row reads back as `rowAfter` once the join's update has run. */
+    function tableReadingBack(rowAfter: Record<string, any> | null) {
+        db.state.respond = (q: RecordedQuery) => {
+            if (q.table === 'games' && q.op === 'select') {
+                return rowAfter
+                    ? { data: rowAfter, error: null }
+                    : { data: null, error: { code: 'PGRST116', message: 'no rows' } };
+            }
+            return { data: null, error: null };
+        };
+    }
+    const waitingRow = { id: 'g1', status: 'waiting', home_user_id: 'host', away_user_id: null, series_id: null };
+
+    it('returns the game once the row shows me in the away seat', async () => {
+        const joined = { ...waitingRow, status: 'lineup_select', away_user_id: 'me' };
+        tableReadingBack(joined);
+
+        await expect(joinGame('g1')).resolves.toEqual(joined);
+
+        const update = queries().find(q => q.op === 'update')!;
+        expect(update.payload).toMatchObject({ away_user_id: 'me', status: 'lineup_select' });
+        expect(filtersOn(update, 'status').map(([, a]) => a[1])).toEqual(['waiting']);
+    });
+
+    it('fails when the write was filtered out and the game is still waiting without me', async () => {
+        tableReadingBack(waitingRow);
+
+        await expect(joinGame('g1')).rejects.toThrow(/Could not join that game/);
+    });
+
+    it('fails when someone else holds the seat', async () => {
+        tableReadingBack({ ...waitingRow, status: 'lineup_select', away_user_id: 'someone-else' });
+
+        await expect(joinGame('g1')).rejects.toThrow(/no longer available/);
+    });
+
+    it('fails when the game can no longer be read at all', async () => {
+        tableReadingBack(null);
+
+        await expect(joinGame('g1')).rejects.toThrow(/no longer available/);
+    });
+
+    it('records the joiner on the series row of a series game', async () => {
+        tableReadingBack({ ...waitingRow, status: 'lineup_select', away_user_id: 'me', series_id: 's1' });
+
+        await joinGame('g1');
+
+        const seriesUpdate = queries().find(q => q.table === 'series' && q.op === 'update')!;
+        expect(seriesUpdate.payload).toMatchObject({ away_user_id: 'me' });
+        expect(arg(seriesUpdate, 'eq')).toEqual(['id', 's1']);
+    });
+});
+
+describe('markReadyForDraft', () => {
+    it('sets only my own ready flag and asks for the changed rows back', async () => {
+        db.state.respond = () => ({ data: [{ id: 'g1' }], error: null });
+
+        await markReadyForDraft('g1', 'away');
+
+        const update = queries().find(q => q.op === 'update')!;
+        expect(update.payload).toEqual({ away_ready: true });
+        expect(arg(update, 'select')).toEqual(['id']);
+    });
+
+    it('fails when the write changed no row', async () => {
+        db.state.respond = () => ({ data: [], error: null });
+
+        await expect(markReadyForDraft('g1', 'home')).rejects.toThrow(/Could not ready up/);
+    });
+});
+
+describe('subscribeToGame', () => {
+    const deliver = (event: string, payload: any) =>
+        db.state.listeners.filter(l => l.event === event).forEach(l => l.handler(payload));
+
+    it('reports the game gone when its own row is deleted', () => {
+        const onDelete = vi.fn();
+        subscribeToGame('g1', vi.fn(), onDelete);
+
+        deliver('DELETE', { old: { id: 'g1' } });
+
+        expect(onDelete).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores the deletion of some other game, which the server may deliver unfiltered', () => {
+        const onDelete = vi.fn();
+        subscribeToGame('g1', vi.fn(), onDelete);
+
+        deliver('DELETE', { old: { id: 'someone-elses-game' } });
+        deliver('DELETE', { old: {} });
+
+        expect(onDelete).not.toHaveBeenCalled();
+    });
+
+    it('passes updates of the game on', () => {
+        const onUpdate = vi.fn();
+        subscribeToGame('g1', onUpdate);
+
+        deliver('UPDATE', { new: { id: 'g1', status: 'lineup_select' } });
+
+        expect(onUpdate).toHaveBeenCalledWith({ id: 'g1', status: 'lineup_select' });
     });
 });
 

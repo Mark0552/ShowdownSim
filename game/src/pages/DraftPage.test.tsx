@@ -5,15 +5,13 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-// vitest.setup.ts registers these matchers at run time, but it sits outside
-// tsconfig's "include", so the type augmentation has to be imported here.
-import '@testing-library/jest-dom/vitest';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition } from '../types/cards';
 import type { DraftState } from '../types/draft';
 import type { Team, RosterSlot } from '../types/team';
 import { buildSnakeOrder, emptyDraftTeam } from '../types/draft';
 import { getUser } from '../lib/auth';
+import { loadCards } from '../data/cardData';
 import DraftPage from './DraftPage';
 
 // ---------------------------------------------------------------------------
@@ -70,6 +68,7 @@ vi.mock('../lib/auth', () => ({
     getUser: vi.fn(async () => ({ id: 'user-home' })),
 }));
 vi.mock('../lib/games', () => ({
+    GAME_SERVER_URL: 'ws://game-server.test',
     getGame: vi.fn(async () => ({ id: 'game-1', home_user_id: 'user-home', away_user_id: 'user-away' })),
     getMyRole: (game: { home_user_id: string; away_user_id: string }, userId: string) =>
         game.home_user_id === userId ? 'home' : game.away_user_id === userId ? 'away' : null,
@@ -146,9 +145,13 @@ function defaultLineup(): Team {
     return { name: 'Home', slots, rules: 'AL' };
 }
 
-/** Fresh objects every time, like a message parsed off the wire. */
+/**
+ * The set-lineup state as the server shows it to the home player: fresh
+ * objects every time, like a message parsed off the wire, and without the
+ * opponent's lineup once they have submitted it.
+ */
 function settingLineupState(flags: { homeSubmitted?: boolean; awaySubmitted?: boolean } = {}) {
-    return JSON.parse(JSON.stringify({
+    const state = JSON.parse(JSON.stringify({
         type: 'setting_lineup',
         draft: draftState({ pickIndex: 40 }),
         homeLineup: defaultLineup(),
@@ -157,6 +160,8 @@ function settingLineupState(flags: { homeSubmitted?: boolean; awaySubmitted?: bo
         awaySubmitted: false,
         ...flags,
     }));
+    if (state.awaySubmitted) delete state.awayLineup;
+    return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -460,6 +465,43 @@ describe('card tooltips', () => {
         }
     });
 
+    test('on a phone, tapping a roster or pick-history name opens its card until it is closed', async () => {
+        stubViewport({ phone: true });
+        const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
+        state.home.starterHitters = [starters[0].id];
+        await mountPicking(state);
+
+        const names = screen.getAllByText('Cal Catcher');
+        expect(names.length).toBeGreaterThanOrEqual(2); // roster panel + pick history
+        for (const name of names) {
+            // What a touch browser sends for a tap.
+            fireEvent.mouseEnter(name);
+            fireEvent.click(name);
+            expect(tooltip()).toHaveTextContent('Cal Catcher');
+            // The overlay now covers the name; that is not a reason to close it.
+            fireEvent.mouseLeave(name);
+            expect(tooltip()).toHaveTextContent('Cal Catcher');
+
+            fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+            expect(tooltip()).toBeNull();
+        }
+
+        // Tapping outside the card closes it too.
+        fireEvent.click(names[0]);
+        fireEvent.click(document.querySelector('.ct-backdrop') as HTMLElement);
+        expect(tooltip()).toBeNull();
+    });
+
+    test('on desktop a click on a name opens nothing; the tooltip is hover only', async () => {
+        stubViewport({ phone: false });
+        const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
+        state.home.starterHitters = [starters[0].id];
+        await mountPicking(state);
+
+        fireEvent.click(screen.getAllByText('Cal Catcher')[0]);
+        expect(tooltip()).toBeNull();
+    });
+
     test('roster names and pick history still show a tooltip on desktop', async () => {
         stubViewport({ phone: false });
         const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
@@ -568,6 +610,11 @@ describe('connection', () => {
         expect(socket.sent[0]).toEqual({ type: 'join_game', gameId: 'game-1', userId: 'user-home', role: 'home' });
     });
 
+    test('connects to the configured game server', async () => {
+        const { socket } = await mountDraft();
+        expect(socket.url).toBe('ws://game-server.test');
+    });
+
     test('a parent re-render with new callbacks keeps the same socket', async () => {
         const { socket, rerender } = await mountPicking();
         const laterOnPlayStart = vi.fn();
@@ -594,6 +641,32 @@ describe('connection', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('a refused action is a brief notice that clears itself, and the draft carries on', async () => {
+        const { socket } = await mountPicking();
+        vi.useFakeTimers();
+        socket.receive({ type: 'action_rejected', message: 'Not your pick — waiting for away' });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Not your pick — waiting for away');
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Back to Lobby' })).not.toBeInTheDocument();
+
+        act(() => { vi.advanceTimersByTime(6000); });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+    });
+
+    test('a later notice is not cut short by an earlier refusal', async () => {
+        const { socket } = await mountPicking();
+        vi.useFakeTimers();
+        socket.receive({ type: 'action_rejected', message: 'Not your pick — waiting for away' });
+        act(() => { vi.advanceTimersByTime(3000); });
+        socket.receive({ type: 'error', message: 'Could not start the game from the submitted lineups.' });
+
+        act(() => { vi.advanceTimersByTime(10_000); });
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not start the game');
     });
 
     test('a notice goes away by itself once the draft moves on', async () => {
@@ -714,6 +787,17 @@ describe('connection', () => {
         expect(onBack).toHaveBeenCalled();
     });
 
+    test('a card pool that will not load is an error with a way back, not an endless wait', async () => {
+        vi.mocked(loadCards).mockRejectedValueOnce(new Error('Could not load hitters.json (HTTP 404)'));
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<DraftPage gameId="game-1" onBack={onBack} onPlayStart={onPlayStart} />);
+
+        expect(await screen.findByText(/Could not load the card data/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Lobby' }));
+        expect(onBack).toHaveBeenCalled();
+        logged.mockRestore();
+    });
+
     test('failing to enter the draft at all shows the error with a way back', async () => {
         vi.mocked(getUser).mockResolvedValueOnce(null);
         render(<DraftPage gameId="game-1" onBack={onBack} onPlayStart={onPlayStart} />);
@@ -812,5 +896,38 @@ describe('set-lineup screen connection', () => {
         expect(screen.getByRole('alert')).toHaveTextContent("Slot '1B' assigned twice");
         expect(screen.getByText('Set Your Lineup')).toBeInTheDocument();
         expect(labelOf(row('Batting Order'), 'Sam Second')).toBe('#1');
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
+    });
+
+    test('submit can be pressed once; it comes back if the server refuses the lineup', async () => {
+        const { socket } = await mountSetLineup();
+        const submit = () => screen.getByRole('button', { name: 'SUBMIT LINEUP' });
+        const submissions = () => socket.actions().filter(a => a.type === 'SUBMIT_LINEUP');
+
+        fireEvent.click(submit());
+        expect(submit()).toBeDisabled();
+        fireEvent.click(submit());
+        expect(submissions()).toHaveLength(1);
+
+        socket.receive({ type: 'action_rejected', message: 'Draft is paused — waiting for opponent' });
+        expect(submit()).toBeEnabled();
+        fireEvent.click(submit());
+        expect(submissions()).toHaveLength(2);
+    });
+
+    test('a submission cut off by a lost connection can be sent again after rejoining', async () => {
+        const { socket } = await mountSetLineup();
+        fireEvent.click(screen.getByRole('button', { name: 'SUBMIT LINEUP' }));
+
+        vi.useFakeTimers();
+        socket.drop();
+        act(() => { vi.advanceTimersByTime(1000); });
+        const next = FakeSocket.instances[1];
+        next.open();
+        next.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        // The server never got it: the lineup it re-sends is still unsubmitted.
+        next.receive({ type: 'draft_complete', state: settingLineupState() });
+
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
     });
 });

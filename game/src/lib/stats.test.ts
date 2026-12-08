@@ -5,15 +5,22 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const http = vi.hoisted(() => ({
     requests: [] as string[],
     rows: [] as any[],
+    /** When set, answers each request from its URL instead of with `rows`. */
+    respond: null as ((url: URL) => { rows: any[]; contentRange: string }) | null,
 }));
 
 vi.mock('./supabase', async () => {
     const { createClient } = await import('@supabase/supabase-js');
     const fetchStub = async (input: any) => {
-        http.requests.push(String(typeof input === 'string' ? input : input.url ?? input));
-        return new Response(JSON.stringify(http.rows), {
+        const url = String(typeof input === 'string' ? input : input.url ?? input);
+        http.requests.push(url);
+        const answer = http.respond?.(new URL(url));
+        return new Response(JSON.stringify(answer ? answer.rows : http.rows), {
             status: 200,
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+                'Content-Type': 'application/json',
+                ...(answer ? { 'Content-Range': answer.contentRange } : {}),
+            },
         });
     };
     return {
@@ -25,11 +32,15 @@ vi.mock('./supabase', async () => {
 });
 vi.mock('./auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 
-import { getGameHistory, toHistoryGame, comparePitchingRows, pitchingSortValue } from './stats';
+import {
+    getGameHistory, toHistoryGame, comparePitchingRows, pitchingSortValue, findSavePitcherId,
+    getCareerBattingStats, getCareerPitchingStats,
+} from './stats';
 
 beforeEach(() => {
     http.requests = [];
     http.rows = [];
+    http.respond = null;
 });
 
 describe('getGameHistory', () => {
@@ -72,6 +83,68 @@ describe('getGameHistory', () => {
     });
 });
 
+describe('career totals', () => {
+    /** Answer like PostgREST over a table of `all` rows, never more than `cap` rows at a time. */
+    const serveCapped = (all: any[], cap = 1000) => {
+        http.respond = (url) => {
+            const offset = Number(url.searchParams.get('offset') ?? 0);
+            const limit = Math.min(Number(url.searchParams.get('limit') ?? cap), cap);
+            const rows = all.slice(offset, offset + limit);
+            return { rows, contentRange: `${offset}-${offset + rows.length - 1}/${all.length}` };
+        };
+    };
+
+    it('adds up every batting row of a career longer than one response', async () => {
+        // 2,300 game rows for one card: three requests' worth.
+        serveCapped(Array.from({ length: 2300 }, () => ({
+            card_id: 'c1', card_name: 'Slugger', pa: 4, ab: 4, h: 1, r: 0, rbi: 0, bb: 0, so: 1, hr: 0, sb: 0, cs: 0, win: true,
+        })));
+
+        const [slugger] = await getCareerBattingStats();
+
+        expect(slugger).toMatchObject({ card_id: 'c1', games: 2300, ab: 9200, h: 2300, wins: 2300 });
+        expect(http.requests).toHaveLength(3);
+        const offsets = http.requests.map(r => new URL(r).searchParams.get('offset') ?? '0');
+        expect(offsets).toEqual(['0', '1000', '2000']);
+        // Pages only line up when every request sorts the same way.
+        for (const request of http.requests) {
+            expect(new URL(request).searchParams.get('order')).toBe('id.asc');
+        }
+    });
+
+    it('adds up every pitching row of a career longer than one response', async () => {
+        serveCapped(Array.from({ length: 1000 }, () => ({
+            card_id: 'p1', card_name: 'Ace', ip: 21, p_h: 5, p_r: 2, p_bb: 1, p_ibb: 0, p_so: 7, p_hr: 0, bf: 26, win: true, loss: false, save: false,
+        })).concat([{
+            card_id: 'p1', card_name: 'Ace', ip: 27, p_h: 3, p_r: 0, p_bb: 0, p_ibb: 0, p_so: 9, p_hr: 0, bf: 30, win: false, loss: true, save: false,
+        }]));
+
+        const [ace] = await getCareerPitchingStats();
+
+        expect(ace).toMatchObject({ card_id: 'p1', games: 1001, ip: 21027, wins: 1000, losses: 1 });
+    });
+
+    it('keeps reading when the project caps a response below the page it asked for', async () => {
+        serveCapped(Array.from({ length: 950 }, () => ({
+            card_id: 'c1', card_name: 'Slugger', pa: 4, ab: 4, h: 2, r: 0, rbi: 0, bb: 0, so: 0, hr: 0, sb: 0, cs: 0, win: false,
+        })), 400);
+
+        const [slugger] = await getCareerBattingStats();
+
+        expect(slugger).toMatchObject({ games: 950, h: 1900 });
+        expect(http.requests.map(r => new URL(r).searchParams.get('offset') ?? '0')).toEqual(['0', '400', '800']);
+    });
+
+    it('makes a single request for a short career', async () => {
+        http.rows = [{ card_id: 'c1', card_name: 'Rookie', pa: 4, ab: 3, h: 2, r: 1, rbi: 1, bb: 1, so: 0, hr: 0, sb: 0, cs: 0, win: false }];
+
+        const [rookie] = await getCareerBattingStats();
+
+        expect(rookie).toMatchObject({ games: 1, ab: 3, h: 2, bb: 1, wins: 0 });
+        expect(http.requests).toHaveLength(1);
+    });
+});
+
 describe('career pitching sort', () => {
     // ip is in outs. WHIP = (h + bb) / innings.
     const ace = { card_id: 'ace', ip: 27, r: 2, h: 5, bb: 1, wins: 3 };      // ERA 2.00, WHIP 0.67
@@ -110,5 +183,69 @@ describe('toHistoryGame', () => {
         expect(game.state.homeTeam).toBeUndefined();
         expect(game.state.awayTeam).toBeUndefined();
         expect(game.state.score).toBeUndefined();
+    });
+});
+
+describe('findSavePitcherId', () => {
+    /** Home wins `home`-`away`; its last pitcher is 'closer', with `outs` outs. */
+    const finished = (
+        { home, away, outs, entryLead }: { home: number; away: number; outs: number; entryLead?: number },
+    ) => ({
+        score: { home, away },
+        homeTeam: {
+            pitcher: { cardId: 'closer' },
+            pitcherStats: { starter: { ip: 27 - outs }, closer: { ip: outs } },
+            ...(entryLead === undefined ? {} : { pitcherEntryLead: entryLead }),
+        },
+        awayTeam: { pitcher: { cardId: 'their-ace' }, pitcherStats: { 'their-ace': { ip: 24 } } },
+    });
+
+    it('credits a reliever who came in with a lead of one to three runs', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 3, entryLead: 1 }), 'starter')).toBe('closer');
+        expect(findSavePitcherId(finished({ home: 5, away: 2, outs: 3, entryLead: 3 }), 'starter')).toBe('closer');
+    });
+
+    it('goes by the lead he inherited, not the final margin', () => {
+        // Entered up one; his team then pulled away.
+        expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 6, entryLead: 1 }), 'starter')).toBe('closer');
+        // Entered up five and let it get close.
+        expect(findSavePitcherId(finished({ home: 6, away: 4, outs: 3, entryLead: 5 }), 'starter')).toBeNull();
+    });
+
+    it('gives no save for entering tied or behind', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 3, entryLead: 0 }), 'starter')).toBeNull();
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 6, entryLead: -2 }), 'starter')).toBeNull();
+    });
+
+    it('credits three innings of relief whatever the lead was', () => {
+        expect(findSavePitcherId(finished({ home: 12, away: 2, outs: 9, entryLead: 8 }), 'starter')).toBe('closer');
+        expect(findSavePitcherId(finished({ home: 12, away: 2, outs: 8, entryLead: 8 }), 'starter')).toBeNull();
+    });
+
+    it('needs at least one out', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 0, entryLead: 1 }), 'starter')).toBeNull();
+    });
+
+    it('never goes to the winning pitcher', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 3, entryLead: 1 }), 'closer')).toBeNull();
+    });
+
+    it('looks at the road team when it won', () => {
+        const state = {
+            score: { home: 1, away: 3 },
+            homeTeam: { pitcher: { cardId: 'home-arm' }, pitcherStats: { 'home-arm': { ip: 27 } }, pitcherEntryLead: 0 },
+            awayTeam: {
+                pitcher: { cardId: 'road-closer' },
+                pitcherStats: { 'road-starter': { ip: 24 }, 'road-closer': { ip: 3 } },
+                pitcherEntryLead: 2,
+            },
+        };
+        expect(findSavePitcherId(state, 'road-starter')).toBe('road-closer');
+    });
+
+    it('falls back to the final margin for a game saved without the entry lead', () => {
+        expect(findSavePitcherId(finished({ home: 5, away: 3, outs: 3 }), 'starter')).toBe('closer');
+        expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 3 }), 'starter')).toBeNull();
+        expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 9 }), 'starter')).toBe('closer');
     });
 });

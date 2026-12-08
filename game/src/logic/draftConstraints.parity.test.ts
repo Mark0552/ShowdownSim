@@ -210,7 +210,7 @@ beforeAll(() => {
     // The client fetches its card JSON; serve it the repo's source files.
     vi.stubGlobal('fetch', async (url: string) => {
         const name = String(url).split('/').pop()!;
-        return { json: async () => JSON.parse(rawJson(name)) };
+        return { ok: true, status: 200, json: async () => JSON.parse(rawJson(name)) };
     });
 });
 afterAll(() => { vi.unstubAllGlobals(); });

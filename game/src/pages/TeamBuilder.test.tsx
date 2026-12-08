@@ -49,19 +49,25 @@ const POOL: Card[] = [SS_A, BENCH_BAT, ACE, SETUP_MAN];
 
 const add = (card: Card, slotKey: string): TeamAction => ({ type: 'ADD_TO_SLOT', card, slotKey });
 
+type LeaveGuardRef = { current: (() => boolean) | null };
+
 /** Mirrors App: the team is loaded first, then the builder mounts. */
-function Harness({ cards, setup, onBack }: { cards: Card[]; setup: TeamAction[]; onBack: () => void }) {
+function Harness({ cards, setup, onBack, leaveGuardRef }: {
+    cards: Card[]; setup: TeamAction[]; onBack: () => void; leaveGuardRef?: LeaveGuardRef;
+}) {
     const teamStore = useTeamStore();
     const dragStore = useDragStore();
     const { dispatch } = teamStore;
     const [ready, setReady] = useState(false);
     useEffect(() => { setup.forEach(dispatch); setReady(true); }, [setup, dispatch]);
     if (!ready) return null;
-    return <TeamBuilder cards={cards} teamStore={teamStore} dragStore={dragStore} onBack={onBack} />;
+    return <TeamBuilder cards={cards} teamStore={teamStore} dragStore={dragStore} onBack={onBack} leaveGuardRef={leaveGuardRef} />;
 }
 
-function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL, onBack: () => void = () => {}) {
-    const { container } = render(<Harness cards={cards} setup={setup} onBack={onBack} />);
+function renderBuilder(
+    setup: TeamAction[] = [], cards: Card[] = POOL, onBack: () => void = () => {}, leaveGuardRef?: LeaveGuardRef,
+) {
+    const { container, unmount } = render(<Harness cards={cards} setup={setup} onBack={onBack} leaveGuardRef={leaveGuardRef} />);
     const all = (selector: string) => Array.from(container.querySelectorAll<HTMLElement>(selector));
     const one = (selector: string) => {
         const el = container.querySelector<HTMLElement>(selector);
@@ -70,7 +76,7 @@ function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL, onBack: (
     };
     const names = (selector: string) => all(selector).map(el => el.textContent ?? '');
     return {
-        container, all, one,
+        container, all, one, unmount,
         /** Names listed in the catalog, in display order. */
         catalog: () => names('.catalog-card .catalog-card-name'),
         catalogTile: (name: string) => {
@@ -132,15 +138,17 @@ describe('lineup status', () => {
     test('an unfinished roster shows how many issues block play, and lists them on request', () => {
         const { one, all, container } = renderBuilder([add(SS_A, 'SS')]);
         const badge = one('.tb-issues-btn');
-        // 19 players short, plus the 12 required slots still empty.
-        expect(badge.textContent).toBe('13 issues');
+        // 19 players short, plus the 12 required slots still empty; the two
+        // LF-RF slots share a label and a line.
+        expect(badge.textContent).toBe('12 issues');
         expect(container.querySelector('.tb-issues')).toBeNull();
 
         fireEvent.click(badge);
         const issues = all('.tb-issues li').map(li => li.textContent);
-        expect(issues).toHaveLength(13);
+        expect(issues).toHaveLength(12);
         expect(issues).toContain('Need exactly 20 players (have 1)');
         expect(issues).toContain('Empty slot: C');
+        expect(issues).toContain('Empty slot: LF-RF (2)');
         expect(issues).not.toContain('Empty slot: SS');
 
         fireEvent.click(badge);
@@ -264,6 +272,66 @@ describe('leaving the builder', () => {
         expect(confirm).not.toHaveBeenCalled();
         expect(onBack).toHaveBeenCalledTimes(1);
     });
+
+    describe('by a way the parent sees first', () => {
+        function openWithGuard(confirmAnswer: boolean) {
+            const leaveGuardRef: LeaveGuardRef = { current: null };
+            const confirm = vi.fn(() => confirmAnswer);
+            vi.stubGlobal('confirm', confirm);
+            const builder = renderBuilder(setup, POOL, () => {}, leaveGuardRef);
+            return { ...builder, confirm, mayLeave: () => leaveGuardRef.current!(), leaveGuardRef };
+        }
+
+        test('the guard lets an unchanged roster go without asking', () => {
+            const { mayLeave, confirm } = openWithGuard(false);
+            expect(mayLeave()).toBe(true);
+            expect(confirm).not.toHaveBeenCalled();
+        });
+
+        test('the guard asks about unsaved changes and passes the answer on', () => {
+            const declined = openWithGuard(false);
+            fireEvent.click(declined.rosterCell('Shortstop A').querySelector('.mobile-ctl-x')!);
+            expect(declined.mayLeave()).toBe(false);
+            expect(declined.confirm).toHaveBeenCalledTimes(1);
+            declined.unmount();
+
+            const accepted = openWithGuard(true);
+            fireEvent.click(accepted.rosterCell('Shortstop A').querySelector('.mobile-ctl-x')!);
+            expect(accepted.mayLeave()).toBe(true);
+        });
+
+        test('the guard is withdrawn when the builder closes', () => {
+            const { leaveGuardRef, unmount } = openWithGuard(false);
+            expect(leaveGuardRef.current).toBeTypeOf('function');
+            unmount();
+            expect(leaveGuardRef.current).toBeNull();
+        });
+    });
+
+    describe('by reloading or closing the tab', () => {
+        const unloadIsHeldUp = () => {
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        };
+
+        test('the browser is asked to confirm only while something is unsaved', () => {
+            const { one, catalogTile, unmount } = open(false);
+            expect(unloadIsHeldUp()).toBe(false);
+
+            fireEvent.click(one('.bench-card.empty'));
+            fireEvent.click(catalogTile('Bench Bat'));
+            expect(unloadIsHeldUp()).toBe(true);
+
+            fireEvent.click(one('.tb-toast-undo'));
+            expect(unloadIsHeldUp()).toBe(false);
+
+            fireEvent.click(one('.bench-card.empty'));
+            fireEvent.click(catalogTile('Bench Bat'));
+            unmount();
+            expect(unloadIsHeldUp()).toBe(false);
+        });
+    });
 });
 
 describe('catalog search', () => {
@@ -343,6 +411,54 @@ describe('filling the bench', () => {
         expect(fireEvent.dragOver(one('.bench-card.empty'), { dataTransfer })).toBe(true);
         fireEvent.drop(one('.bench-card.empty'), { dataTransfer });
         expect(roster().bench).toEqual([]);
+    });
+});
+
+describe('dropping a card on a filled slot', () => {
+    const NEW_SS = hitter('New Shortstop', 'SS');
+    const BACKUP_SS = hitter('Backup Shortstop', 'SS');
+
+    function dropOn(target: HTMLElement, source: HTMLElement) {
+        const dataTransfer = fakeDataTransfer();
+        fireEvent.dragStart(source, { dataTransfer });
+        fireEvent.dragOver(target, { dataTransfer });
+        fireEvent.drop(target, { dataTransfer });
+    }
+
+    test('a catalog card replaces the occupant, and Undo brings him back', () => {
+        const { one, roster, lineupSlot, catalogTile } = renderBuilder([add(SS_A, 'SS')], [SS_A, NEW_SS]);
+        dropOn(lineupSlot('SS'), catalogTile('New Shortstop'));
+        expect(roster().lineup).toEqual(['New Shortstop']);
+        expect(one('.tb-toast-msg').textContent).toBe('New Shortstop replaced Shortstop A');
+
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster().lineup).toEqual(['Shortstop A']);
+    });
+
+    test('a bench card replaces the occupant, and Undo puts both back where they were', () => {
+        const { one, roster, lineupSlot, rosterCell } = renderBuilder([add(SS_A, 'SS'), add(BACKUP_SS, 'bench')]);
+        dropOn(lineupSlot('SS'), rosterCell('Backup Shortstop'));
+        expect(roster()).toMatchObject({ lineup: ['Backup Shortstop'], bench: [] });
+
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster()).toMatchObject({ lineup: ['Shortstop A'], bench: ['Backup Shortstop'] });
+    });
+
+    test('a starting pitcher dropped on a filled rotation slot can be undone too', () => {
+        const spare = pitcher('Spare Arm', 'Starter');
+        const { one, roster, rosterCell, catalogTile } = renderBuilder([add(ACE, 'Starter-1')], [ACE, spare]);
+        dropOn(rosterCell('Ace'), catalogTile('Spare Arm'));
+        expect(roster().pitchers).toEqual(['Spare Arm']);
+
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster().pitchers).toEqual(['Ace']);
+    });
+
+    test('filling an empty slot by drag shows no Undo', () => {
+        const { container, roster, lineupSlot, catalogTile } = renderBuilder([], [NEW_SS]);
+        dropOn(lineupSlot('SS'), catalogTile('New Shortstop'));
+        expect(roster().lineup).toEqual(['New Shortstop']);
+        expect(container.querySelector('.tb-toast')).toBeNull();
     });
 });
 

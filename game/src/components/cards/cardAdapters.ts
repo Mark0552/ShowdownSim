@@ -7,18 +7,7 @@
 import type { Card, HitterCard, PitcherCard, FieldPosition, ParsedPosition, PitcherRole } from '../../types/cards';
 import type { PlayerSlot } from '../../engine/gameEngine';
 import type { HitterFinal, PitcherFinal } from '../../sim/simStats';
-import { parsePitcherRole } from '../../data/parsePosition';
-
-/** Parse a Position string like "1B+1, OF+0" into ParsedPosition[]. */
-function parsePositions(posStr: string | undefined | null): ParsedPosition[] {
-    if (!posStr) return [];
-    const raw = posStr.trim();
-    if (!raw || raw === 'DH') return raw === 'DH' ? [{ position: 'DH' as FieldPosition, fielding: 0 }] : [];
-    return raw.split(',').map(p => {
-        const [pos, fld] = p.trim().split('+');
-        return { position: pos as FieldPosition, fielding: parseInt(fld || '0', 10) || 0 };
-    });
-}
+import { parsePositions, parsePitcherRole } from '../../data/parsePosition';
 
 function iconsStringToArray(icons: string | null | undefined): string[] {
     if (!icons) return [];
@@ -109,7 +98,9 @@ export function hitterFinalToCard(h: HitterFinal): HitterCard {
         points: h.points,
         onBase: h.onBase,
         speed: h.Speed,
-        positions: parsePositions(h.Position),
+        // The same parser the catalog uses, so a group position ("OF+1",
+        // "LF-RF+2") reads the same in every tooltip.
+        positions: parsePositions(h.Position || ''),
         hand: h.hand || '',
         icons: iconsStringToArray(h.icons),
         chart: {
