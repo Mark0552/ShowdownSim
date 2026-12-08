@@ -396,6 +396,20 @@
     grid-template-columns: 1fr 1fr 1fr;
     grid-template-rows: 1fr 1fr;
 }
+/* One row of buttons (up to three) is never shorter than its buttons. A
+   label + sub-line button is ~42px, more when the sub-line wraps in a
+   narrow column; with a flat 40px floor the G band below (only ever under
+   one row: the ground-ball, steal-throw and extra-base-throw phases)
+   squeezed the grid under that, cut the bottom off every main button and
+   left the grid scrolling by a couple of pixels. The G band and the bar's
+   padding give way first now. Two rows and more keep the 40px floor and
+   scroll: forcing their full height would only push the second row
+   further out of a short bar. */
+.gb-m-actions-main[data-count="1"],
+.gb-m-actions-main[data-count="2"],
+.gb-m-actions-main[data-count="3"] {
+    min-height: min-content;
+}
 /* Buttons inside the grid stretch to fill their cell so 1-button
    phases (sp_roll, swing) get a generous tappable surface and 2x2
    layouts avoid awkward dead corners. */
