@@ -323,11 +323,18 @@ export function checkInvariants(prev, action, next, diceUsed, tracker, options =
     const runsDelta = next.score[batKey] - prev.score[batKey];
     const before = runnersOn(prev).length + paDelta;
     let outsDelta;
-    if (halfChanged) {
+    // A third out normally flips the half-inning; when it also ends the game
+    // the state stays in that half with three outs. Either way runners may
+    // be left stranded, so only an upper bound applies.
+    if (halfChanged || next.outs >= 3) {
         outsDelta = 3 - prev.outs;
         assert.ok(before - runsDelta - outsDelta >= 0, 'more runs and outs than runners on the inning-ending play');
-        assert.equal(runnersOn(next).length, 0, 'bases are empty at the start of a half-inning');
-        assert.equal(next.outs, 0);
+        if (halfChanged) {
+            assert.equal(runnersOn(next).length, 0, 'bases are empty at the start of a half-inning');
+            assert.equal(next.outs, 0);
+        } else {
+            assert.ok(next.isOver, 'three outs without a new half-inning means the game is over');
+        }
     } else {
         outsDelta = next.outs - prev.outs;
         assert.ok(outsDelta >= 0, 'outs never go down within a half-inning');
