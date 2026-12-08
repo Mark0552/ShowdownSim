@@ -76,10 +76,11 @@ export default function GamePage({ gameId, onBack }: Props) {
     // with the pre-write DB row.
     const readyWriteDeadlineRef = useRef(0);
     const advancingRef = useRef(false);
-    // Set after the server answers a join with 'waiting' (no game state in
-    // the room yet). The next state broadcast is then the one triggered by
-    // the opponent joining.
-    const awaitingOpponentRef = useRef(false);
+    // No opponent socket was in the room when this client last joined, and
+    // none has been announced since. Lets the join echo tell "the state we
+    // were just sent is a rejoin snapshot, the opponent is away" apart from
+    // "the state was broadcast because the opponent is here".
+    const aloneAtJoinRef = useRef(false);
     // An action has been sent and the server has not answered yet.
     const actionInFlightRef = useRef(false);
     const actionLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -171,37 +172,40 @@ export default function GamePage({ gameId, onBack }: Props) {
                     releaseActionLock();
                     setLoading(false);
                     setStatus('');
-                    // A state is also sent to a player who rejoins while the
-                    // opponent is away, so on its own it does not prove the
-                    // opponent is connected. It does when it follows
-                    // 'waiting': that broadcast happens on the opponent's join.
-                    if (awaitingOpponentRef.current) {
-                        awaitingOpponentRef.current = false;
-                        setOpponentDisconnected(false);
-                    }
+                    // States are broadcast when the room's game is set up
+                    // (both players have arrived) and after every action
+                    // (which the server refuses unless both are connected).
+                    // The one exception is undone by the join echo below.
+                    setOpponentDisconnected(false);
                     break;
                 }
                 case 'joined':
                     setMyRole(msg.role as PlayerRole);
                     setStatus(`Joined as ${msg.role}. ${msg.players < 2 ? 'Waiting for opponent...' : 'Starting...'}`);
                     // `players` counts this socket too.
-                    awaitingOpponentRef.current = false;
+                    aloneAtJoinRef.current = msg.players < 2;
                     setOpponentDisconnected(msg.players < 2);
                     break;
                 case 'waiting':
                     setStatus(msg.message);
-                    awaitingOpponentRef.current = true;
                     setOpponentDisconnected(true);
                     break;
                 case 'player_left':
+                    aloneAtJoinRef.current = true;
                     setOpponentDisconnected(true);
                     setStatus('Opponent disconnected — waiting for them to reconnect...');
                     break;
                 case 'player_joined':
-                    // The server announces every join to the whole room,
-                    // including the player who just joined.
-                    if (msg.userId && msg.userId === userId) break;
-                    awaitingOpponentRef.current = false;
+                    if (msg.userId && msg.userId === userId) {
+                        // The server echoes a join to the joiner only when
+                        // the room already had its game, in which case it
+                        // also sent that game's state straight to us — the
+                        // exception above. If nobody else was in the room
+                        // then and nobody has arrived since, we are alone.
+                        if (aloneAtJoinRef.current) setOpponentDisconnected(true);
+                        break;
+                    }
+                    aloneAtJoinRef.current = false;
                     setOpponentDisconnected(false);
                     setStatus('');
                     break;

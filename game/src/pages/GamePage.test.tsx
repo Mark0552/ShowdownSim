@@ -304,8 +304,41 @@ describe('GamePage opponent presence', () => {
         const { ws } = await rejoin(1);
         act(() => ws.receive({ type: 'waiting', message: 'Waiting for opponent...' }));
         expect(board().getAttribute('data-my-turn')).toBe('false');
+        expect(screen.getByText('Opponent Disconnected')).toBeTruthy();
 
         act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home' }));
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+    });
+
+    it('is not left waiting when the opponent arrives while this client is still joining', async () => {
+        // Both players connect at once: the server counted one socket when
+        // this join started, but by the time it set the game up the opponent
+        // was there. It then broadcasts the state with no 'waiting' and no
+        // join echo — nothing else will ever announce the opponent.
+        const { ws } = await rejoin(1);
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home' }));
+
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+        expect(screen.queryByText('Opponent Disconnected')).toBeNull();
+    });
+
+    it('keeps the opponent present when their join is announced before this client\'s own echo', async () => {
+        const { ws } = await rejoin(1);
+        act(() => ws.receive({ type: 'player_joined', userId: 'away-id' }));
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home' }));
+        act(() => ws.receive({ type: 'player_joined', userId: 'home-id' }));
+
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+    });
+
+    it('shows the opponent as gone when they leave, and back when they return', async () => {
+        const { ws } = await mountInGame(gameRow());
+
+        act(() => ws.receive({ type: 'player_left', userId: 'away-id' }));
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+        expect(screen.getByText('Opponent Disconnected')).toBeTruthy();
+
+        act(() => ws.receive({ type: 'player_joined', userId: 'away-id' }));
         expect(board().getAttribute('data-my-turn')).toBe('true');
     });
 });
