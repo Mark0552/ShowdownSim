@@ -19,7 +19,7 @@ import BoxScore from './BoxScore';
 import ActionButtons from './ActionButtons';
 import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms, pitchVsLabel } from './DiceSpinner';
 import Scoreboard from './Scoreboard';
-import LineupPanel, { buildIconItems } from './LineupPanel';
+import LineupPanel, { buildIconItems, surname } from './LineupPanel';
 import TopBarControls from './TopBarControls';
 import GameLogFooter from './GameLogFooter';
 import Diamond, { BASE_COORDS } from './Diamond';
@@ -493,9 +493,7 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     const pitcher = team.pitcher;
     const { effectiveIp: effIp, inningsPitching: curInn, penalty } = getPitcherFatigue(team, displayInning);
     const icons = buildIconItems(pitcher, team, isFielding, displayIcon20Used);
-    const shortName = pitcher.name.includes(' ')
-        ? pitcher.name.slice(pitcher.name.lastIndexOf(' ') + 1)
-        : pitcher.name;
+    const shortName = surname(pitcher.name);
     return (
         <div className={`gb-m-sb-pitcher${isFielding ? ' active' : ''}`}
             onMouseEnter={(e) => onHover(pitcher, e)} onMouseLeave={onLeave}>

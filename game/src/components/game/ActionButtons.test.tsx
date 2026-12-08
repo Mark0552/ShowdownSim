@@ -320,6 +320,9 @@ describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
     // on first.
     const lead = { runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 };
     const trailing = { runnerId: 'a2', runnerName: 'Hitter a2', fromBase: 'second', toBase: 'third', runnerSpeed: 15, targetWithBonuses: 15 };
+    // The phone names the runner by surname ("SEND: Castillo", where the
+    // full name was cut: "SEND: Luis Castil…"); the desktop has room for it.
+    const send = (name: string) => `SEND: ${layout === 'html' ? name.split(' ').pop() : name}`;
 
     it('does not offer the trailing runner alone while the lead runner holds the base ahead', () => {
         const state = makeState({
@@ -328,7 +331,7 @@ describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
             extraBaseEligible: [lead, trailing],
         });
         const { texts, find, onAction } = renderActions(state, layout, 'away');
-        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a1', 'SEND ALL', 'HOLD RUNNERS']);
+        expect(texts.map(t => t.split(' | ')[0])).toEqual([send('Hitter a1'), 'SEND ALL', 'HOLD RUNNERS']);
 
         find('SEND ALL')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(onAction).toHaveBeenCalledWith({ type: 'SEND_RUNNERS', runnerIds: ['a1', 'a2'] });
@@ -341,9 +344,9 @@ describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
             extraBaseEligible: [trailing],
         });
         const { texts, find, onAction } = renderActions(state, layout, 'away');
-        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a2', 'HOLD RUNNERS']);
+        expect(texts.map(t => t.split(' | ')[0])).toEqual([send('Hitter a2'), 'HOLD RUNNERS']);
 
-        find('SEND: Hitter a2')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        find(send('Hitter a2'))!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(onAction).toHaveBeenCalledWith({ type: 'SEND_RUNNERS', runnerIds: ['a2'] });
     });
 });

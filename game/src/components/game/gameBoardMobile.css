@@ -806,7 +806,9 @@
     font-family: Arial, sans-serif;
 }
 
-.gb-m-strip-cell.at-bat .gb-m-strip-name { color: #fff; font-weight: 600; }
+/* White, not bold: the red ring already marks the batter, and bold cost
+   the name its last letters ("Marti…" for "Martin…"). */
+.gb-m-strip-cell.at-bat .gb-m-strip-name { color: #fff; }
 
 .gb-m-strip-icons {
     font-size: 8px;

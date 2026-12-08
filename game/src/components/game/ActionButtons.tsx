@@ -7,6 +7,7 @@ import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../en
 import { normalizePosition, penaltyForAssignment } from '../../lib/fielding';
 import { BOT_Y, BOT_H } from './gameBoardLayout';
 import type { SubTab } from './SubstitutionModal';
+import { surname } from './LineupPanel';
 
 interface ActionButtonsProps {
     state: GameState;
@@ -391,7 +392,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
             case 'extra_base_offer': {
                 if (!state.extraBaseEligible) return null;
                 const runners = state.extraBaseEligible;
-                const truncate = (n: string, m: number) => n.length > m ? n.slice(0, m - 1) + '…' : n;
                 return (
                     <div className="gb-m-actions">
                         <div className="gb-m-actions-label gb-m-actions-label-go">Send runners for extra bases?</div>
@@ -406,7 +406,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                 if (homeBonus) parts.push('+5h');
                                 if (twoOutBonus > 0) parts.push(`+${twoOutBonus}(2o)`);
                                 return (
-                                    <MobileBtn key={`ebo-${i}`} label={`SEND: ${truncate(r.runnerName, 12)}`}
+                                    <MobileBtn key={`ebo-${i}`} label={`SEND: ${surname(r.runnerName)}`}
                                         sub={`${fb}→${tb} Spd ${parts.join('')}=${target}`} color="green"
                                         onClick={() => onAction({ type: 'SEND_RUNNERS', runnerIds: [r.runnerId] })}/>
                                 );
@@ -557,7 +557,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 const ofField = fieldingTeam.totalOutfieldFielding || 0;
                 const gPlayers = outfieldGPlayers(fieldingTeam);
                 const runners = state.extraBaseEligible;
-                const truncate = (n: string, m: number) => n.length > m ? n.slice(0, m - 1) + '…' : n;
                 return (
                     <div className="gb-m-actions">
                         <div className="gb-m-actions-label gb-m-actions-label-bad">
@@ -567,7 +566,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             {runners.map((r, i) => {
                                 const target = r.targetWithBonuses ?? r.runnerSpeed;
                                 return (
-                                    <MobileBtn key={`eb-${i}`} label={`THROW: ${truncate(r.runnerName, 14)}`}
+                                    <MobileBtn key={`eb-${i}`} label={`THROW: ${surname(r.runnerName)}`}
                                         sub={`${r.fromBase}→${r.toBase} | d20+OF(${ofField}) vs ${target}`} color="red"
                                         onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: r.runnerId })}/>
                                 );

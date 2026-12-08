@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
-import LineupPanel, { buildIconItems } from './LineupPanel';
+import LineupPanel, { buildIconItems, stripNames, surname } from './LineupPanel';
 import { makeHitter, makePitcher, makeTeam } from './panelTestFixtures';
 
 // The server engine is plain JS with no type declarations.
@@ -36,5 +36,19 @@ describe('LineupPanel pitcher row', () => {
         );
         const texts = [...container.querySelectorAll('text')].map(t => t.textContent);
         expect(texts).toContain('IP 2/1');
+    });
+});
+
+describe('phone strip names', () => {
+    it('uses the surname, skipping a Jr. or III', () => {
+        expect(surname('Ichiro Suzuki')).toBe('Suzuki');
+        expect(surname('Ken Griffey Jr.')).toBe('Griffey');
+        expect(surname('Cal Ripken III')).toBe('Ripken');
+        expect(surname('Ichiro')).toBe('Ichiro');
+    });
+
+    it('adds the first initial where two surnames collide', () => {
+        const lineup = [{ name: 'Tino Martinez' }, { name: 'Edgar Martinez' }, { name: 'Derek Jeter' }];
+        expect(stripNames(lineup)).toEqual(['T.Martinez', 'E.Martinez', 'Jeter']);
     });
 });
