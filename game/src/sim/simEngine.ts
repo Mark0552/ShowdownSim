@@ -160,7 +160,6 @@ export function precomputeRanges<T extends { ranges?: Record<string, Range | nul
         fields.forEach(f => {
             player.ranges![f] = parseRange(player[f]);
         });
-        if (player.HR) player.ranges!.HR = parseRange(player.HR);
     });
 }
 
@@ -218,7 +217,6 @@ export interface HitterState {
         S: { doublesFromSingles: number; tbGained: number };
         HR: { hrsFromDoubles: number; hrsFromTriples: number; tbGained: number };
     };
-    iconList: string[];
     hasV: boolean; hasS: boolean; hasHR: boolean;
 }
 
@@ -285,7 +283,6 @@ export function createHitterStats(hitter: PreparedHitter): HitterState {
             S: { doublesFromSingles: 0, tbGained: 0 },
             HR: { hrsFromDoubles: 0, hrsFromTriples: 0, tbGained: 0 },
         },
-        iconList: icons,
         hasV: icons.includes('V'),
         hasS: icons.includes('S'),
         hasHR: icons.includes('HR'),

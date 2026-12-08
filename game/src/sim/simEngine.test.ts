@@ -107,7 +107,7 @@ describe('simulateAtBat', () => {
         const { stats, pitcher } = runMatchup(eckstein, sabathia, { atBats: 5000, seed: 'total-bases' });
         expect(stats.singleplus).toBeGreaterThan(0);
         const hitterFinal = calculateFinalStats(stats, DEFAULT_CONFIG.WEIGHTS);
-        const [pitcherFinal] = calculatePitcherFinalStats([pitcher], DEFAULT_CONFIG.WEIGHTS);
+        const [pitcherFinal] = calculatePitcherFinalStats([pitcher]);
         expect(pitcherFinal.oppAvg).toBeCloseTo(hitterFinal.battingAverage, 12);
         expect(pitcherFinal.oppOps).toBeCloseTo(hitterFinal.ops, 12);
     });

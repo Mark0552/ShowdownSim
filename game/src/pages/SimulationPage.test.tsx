@@ -46,7 +46,7 @@ function simulate(mode: IconsMode) {
         }
         return calculateFinalStats(stats, DEFAULT_CONFIG.WEIGHTS);
     });
-    return { hitters: hitterFinals, pitchers: calculatePitcherFinalStats(pitcherStates, DEFAULT_CONFIG.WEIGHTS) };
+    return { hitters: hitterFinals, pitchers: calculatePitcherFinalStats(pitcherStates) };
 }
 
 const on = simulate('on');

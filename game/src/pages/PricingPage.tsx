@@ -149,7 +149,6 @@ export default function PricingPage({ onBack }: Props) {
     const coefSorted = useMemo(() => {
         if (!fit) return [];
         return fit.featureNames.map((name, i) => ({ name, value: fit.coefficients[i] }))
-            .map((x, i) => ({ ...x, _idx: i }))
             .sort((a, b) => {
                 // Keep intercept at top
                 if (a.name === '(intercept)') return -1;

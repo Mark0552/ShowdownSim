@@ -390,7 +390,7 @@ test('a pitcher allows exactly the OPS the hitter put up against him', () => {
     const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 5000, seed: 'total-bases' });
     assert.ok(stats.singleplus > 0);
     const hitterFinal = calculateFinalStats(stats, config.WEIGHTS);
-    calculatePitcherFinalStats([p], config.WEIGHTS);
+    calculatePitcherFinalStats([p]);
     assert.ok(Math.abs(p.oppAvg - hitterFinal.battingAverage) < 1e-12);
     assert.ok(Math.abs(p.oppOps - hitterFinal.ops) < 1e-12);
 });

@@ -243,9 +243,6 @@ function precomputeRanges(players, fields) {
         fields.forEach(f => {
             player.ranges[f] = parseRange(player[f]);
         });
-        if (player.HR) {
-            player.ranges.HR = parseRange(player.HR);
-        }
     });
 }
 
@@ -350,7 +347,6 @@ function createHitterStats(hitter) {
             S: { doublesFromSingles: 0, tbGained: 0 },
             HR: { hrsFromDoubles: 0, hrsFromTriples: 0, tbGained: 0 }
         },
-        iconList: icons,
         hasV: icons.includes('V'),
         hasS: icons.includes('S'),
         hasHR: icons.includes('HR')
@@ -579,7 +575,6 @@ function calculateFinalStats(stats, weights) {
     const ab = pa - stats.walks; // at-bats (excluding walks)
     const singles = stats.hits - stats.doubles - stats.triples - stats.homeRuns - stats.singleplus;
     const totalBases = totalBasesOf(singles, stats.singleplus, stats.doubles, stats.triples, stats.homeRuns);
-    const totalOuts = stats.strikeouts + stats.popups + stats.flyballs + stats.groundballs;
 
     const battingAverage = ab === 0 ? 0 : stats.hits / ab;
     const onBasePercentage = pa === 0 ? 0 : (stats.hits + stats.walks) / pa;
@@ -623,7 +618,7 @@ function calculateFinalStats(stats, weights) {
     const hrWobaImpact = pa > 0 ? ((iconImpact.HR.hrsFromDoubles * (w.hr - w.double)) + (iconImpact.HR.hrsFromTriples * (w.hr - w.triple))) / pa : 0;
     const totalIconWobaImpact = vWobaImpact + sWobaImpact + hrWobaImpact;
 
-    const { iconList, hasV, hasS, hasHR, iconImpact: _, gameAbCount, gameVuses, gameSused, gameHRused, ...exportStats } = stats;
+    const { hasV, hasS, hasHR, iconImpact: _, gameAbCount, gameVuses, gameSused, gameHRused, ...exportStats } = stats;
     return {
         ...exportStats,
         singles,
@@ -731,7 +726,7 @@ function calculatePitcherValueScore(pitchers) {
     });
 }
 
-function calculatePitcherFinalStats(pitchers, weights) {
+function calculatePitcherFinalStats(pitchers) {
     pitchers.forEach(p => {
         const bf = p.battersFaced || 1;
         const ip = p.outs / 3 || 1;
@@ -985,7 +980,7 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
             { value: 'ops', deviation: 'opsDeviation' },
             { value: 'woba', deviation: 'wobaDeviation' }
         ]);
-        calculatePercentiles(players, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
+        calculatePercentiles(players, ['ops', 'woba']);
         calculateValueScore(players);
         players.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
 
@@ -1039,7 +1034,7 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
     let pitcherContent = '';
 
     Object.entries(pitchersByRole).forEach(([role, pitchers], idx) => {
-        calculatePitcherFinalStats(pitchers, config.WEIGHTS);
+        calculatePitcherFinalStats(pitchers);
         calculateRegressions(pitchers, 'points', [
             { value: 'whip', deviation: 'whipDeviation' },
             { value: 'mWHIP', deviation: 'mWHIPDeviation' }
@@ -1336,7 +1331,7 @@ function exportToXlsx(hittersData, pitchersData, filename) {
     const pitchersByRole = groupPitchersByRole(Object.values(pitchersData));
 
     Object.entries(pitchersByRole).forEach(([role, pitchers]) => {
-        calculatePitcherFinalStats(pitchers, defaultConfig.WEIGHTS);
+        calculatePitcherFinalStats(pitchers);
         calculateRegressions(pitchers, 'points', [
             { value: 'whip', deviation: 'whipDeviation' },
             { value: 'mWHIP', deviation: 'mWHIPDeviation' }
@@ -1448,8 +1443,8 @@ function runSimulation(config) {
     validateData(hitters, pitchers);
 
     console.log('Pre-computing ranges...');
-    precomputeRanges(hitters, ['SO', 'GB', 'FB', 'W', 'S', 'SPlus', 'DB', 'TR', 'HR']);
-    precomputeRanges(pitchers, ['PU', 'SO', 'GB', 'FB', 'W', 'S', 'DB', 'HR']);
+    precomputeRanges(hitters, RANGE_FIELDS_HITTER);
+    precomputeRanges(pitchers, RANGE_FIELDS_PITCHER);
 
     const { seed, iconsOn, iconsOff } = simulateBothModes(hitters, pitchers, config, startTime);
 

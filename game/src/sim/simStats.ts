@@ -1,5 +1,6 @@
 /**
- * Stat finalization, regression, percentiles, and value-score helpers.
+ * Stat finalization, regression and value-score helpers, plus the report
+ * definitions (tabs, columns) shared by the Simulation page and its export.
  * Ported from simulation/sim.js.
  */
 
@@ -25,9 +26,8 @@ export interface HitterFinal {
     sIconUpgrades: number; sIconSlgImpact: number;
     hrIconUpgrades: number; hrIconSlgImpact: number;
     totalIconSlgImpact: number; totalIconWobaImpact: number;
-    // Computed later (regressions, percentiles, value)
+    // Computed later (regressions, value)
     opsDeviation?: number; wobaDeviation?: number;
-    opsPercentile?: number; wobaPercentile?: number;
     valueScore?: number; valueRating?: number;
     // Pricing residual from the hedonic regression (actual - predicted).
     // Populated in SimulationPage from a per-catalog fit.
@@ -44,7 +44,6 @@ export interface PitcherFinal extends Omit<PitcherState, 'iconImpact' | 'iconLas
     rpIconAdvantageSwings: number; rpIconSwingRate: number;
     totalIconSlgReduction: number;
     whipDeviation?: number; mWHIPDeviation?: number;
-    whipPercentile?: number; mWHIPPercentile?: number;
     valueScore?: number; valueRating?: number;
     priceResidual?: number;
     // Combined z-score within role group: -z(WHIP dev) - z(price resid).
@@ -134,7 +133,7 @@ export function calculateFinalStats(stats: HitterState, weights: SimConfig['WEIG
 }
 
 // ============================================================================
-// REGRESSION / PERCENTILES / VALUE
+// REGRESSION / VALUE
 // ============================================================================
 
 export function calculateRegressions<T extends Record<string, any>>(
@@ -150,17 +149,6 @@ export function calculateRegressions<T extends Record<string, any>>(
         players.forEach(p => {
             const expected = model.m * p[xField] + model.b;
             (p as any)[deviation] = p[value] - expected;
-        });
-    });
-}
-
-export function calculatePercentiles<T extends Record<string, any>>(players: T[], fields: string[]) {
-    if (!players || players.length === 0) return;
-    fields.forEach(field => {
-        const sorted = [...players].sort((a, b) => (a[field] as number) - (b[field] as number));
-        const n = sorted.length;
-        sorted.forEach((player, index) => {
-            (player as any)[`${field}Percentile`] = Math.round((index / (n - 1 || 1)) * 100);
         });
     });
 }
@@ -205,7 +193,7 @@ export function calculatePitcherValueScore(pitchers: PitcherFinal[]) {
     });
 }
 
-export function calculatePitcherFinalStats(pitchers: PitcherState[], _weights: SimConfig['WEIGHTS']): PitcherFinal[] {
+export function calculatePitcherFinalStats(pitchers: PitcherState[]): PitcherFinal[] {
     return pitchers.map(p => {
         const bf = p.battersFaced || 1;
         const ip = p.outs / 3 || 1;
@@ -414,7 +402,6 @@ export function groupHittersByPosition(
             { value: 'ops', deviation: 'opsDeviation' },
             { value: 'woba', deviation: 'wobaDeviation' },
         ]);
-        calculatePercentiles(rows, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
         calculateHitterValueScore(rows);
         if (priceResiduals) {
             attachPriceResiduals(rows, priceResiduals);
@@ -442,7 +429,6 @@ export function groupPitchersByRole(
             { value: 'whip', deviation: 'whipDeviation' },
             { value: 'mWHIP', deviation: 'mWHIPDeviation' },
         ]);
-        calculatePercentiles(rows, ['whip', 'mWHIP']);
         calculatePitcherValueScore(rows);
         if (priceResiduals) {
             attachPriceResiduals(rows, priceResiduals);

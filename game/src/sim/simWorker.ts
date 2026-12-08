@@ -89,7 +89,7 @@ function runPhase(
         }
     }
 
-    const pitcherFinals = calculatePitcherFinalStats(pitcherData, config.WEIGHTS);
+    const pitcherFinals = calculatePitcherFinalStats(pitcherData);
     return { hitters: hitterResults, pitchers: pitcherFinals };
 }
 
