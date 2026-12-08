@@ -160,16 +160,32 @@ export async function markReadyForDraft(gameId: string, role: PlayerRole): Promi
 }
 
 export async function selectLineup(gameId: string, role: PlayerRole, lineupId: string, lineupName: string, lineupData: any): Promise<void> {
-    // Use separate JSONB fields to avoid race condition when both players write simultaneously
-    // We use a Postgres jsonb merge via raw SQL-like approach, but since we can't do that
-    // easily with the JS client, we use separate columns per role via the pending_action field
-    // as a temp store for the away lineup, OR we just retry the merge
+    // Both players store their lineup snapshot in the one shared `state`
+    // JSON, so each write is a read-modify-write that the other player's
+    // write can land in the middle of — and a plain UPDATE would then put
+    // back a `state` without their lineup, with no error to retry on.
+    //
+    // The other player's write always flips their ready flag, exactly once
+    // per game. Making our UPDATE conditional on that flag still holding the
+    // value we read turns it into a compare-and-swap: if they got in first,
+    // our update matches no row, and we merge again from a fresh read.
+    const otherReadyColumn = role === 'home' ? 'away_ready' : 'home_ready';
+    let lastError: { message?: string } | null = null;
 
-    // Retry loop to handle race condition
-    for (let attempt = 0; attempt < 3; attempt++) {
-        const { data: current } = await supabase.from('games').select('state').eq('id', gameId).single();
-        const existingState = (typeof current?.state === 'object' && current?.state !== null) ? current.state : {};
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const { data: current, error: readError } = await supabase
+            .from('games')
+            .select('state, home_ready, away_ready')
+            .eq('id', gameId)
+            .maybeSingle();
+        if (readError) {
+            lastError = readError;
+            await new Promise(r => setTimeout(r, 500));
+            continue;
+        }
+        if (!current) throw new Error('That game is no longer available.');
 
+        const existingState = (typeof current.state === 'object' && current.state !== null) ? current.state : {};
         const newState = {
             ...existingState,
             [`${role}Lineup`]: lineupData,
@@ -179,16 +195,22 @@ export async function selectLineup(gameId: string, role: PlayerRole, lineupId: s
             ? { home_lineup_id: lineupId, home_lineup_name: lineupName, home_ready: true, state: newState }
             : { away_lineup_id: lineupId, away_lineup_name: lineupName, away_ready: true, state: newState };
 
-        const { error } = await supabase
-            .from('games')
-            .update(update)
-            .eq('id', gameId);
+        const otherReady: boolean | null = current[otherReadyColumn] ?? null;
+        const pending = supabase.from('games').update(update).eq('id', gameId);
+        const { data: written, error } = await (otherReady === null
+            ? pending.is(otherReadyColumn, null)
+            : pending.eq(otherReadyColumn, otherReady)
+        ).select('id');
 
-        if (!error) return;
-        // Wait a bit and retry
-        await new Promise(r => setTimeout(r, 500));
+        if (!error && written && written.length > 0) return;
+        lastError = error;
+        // A clean miss means the other player's write just landed, so the
+        // next read already has it. Only back off after a real error.
+        if (error) await new Promise(r => setTimeout(r, 500));
     }
-    throw new Error('Failed to save lineup after retries');
+    throw new Error(lastError?.message
+        ? `Failed to save lineup: ${lastError.message}`
+        : 'Failed to save lineup after retries');
 }
 
 export async function startGame(gameId: string, initialState: any): Promise<void> {

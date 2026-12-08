@@ -46,7 +46,7 @@ vi.mock('./auth', () => ({
     getUsername: () => 'me',
 }));
 
-import { getMyGames, deleteGame } from './games';
+import { getMyGames, deleteGame, selectLineup } from './games';
 
 const queries = () => db.state.queries as RecordedQuery[];
 /** The arguments of the first `method` call chained onto a query. */
@@ -76,6 +76,84 @@ describe('getMyGames', () => {
         // Scoped to games I am part of, so other people's open games stay out.
         const active = queries().find(q => filtersOn(q, 'status').some(([m]) => m === 'in'))!;
         expect(arg(active, 'or')?.[0]).toBe('home_user_id.eq.me,away_user_id.eq.me');
+    });
+});
+
+describe('selectLineup', () => {
+    /**
+     * Respond as a single games row that honours the filters on an UPDATE.
+     * `beforeNextUpdate` runs once, after this client's read and before its
+     * write lands — the window in which the other player's write can arrive.
+     */
+    function gameTable(initial: Record<string, any>) {
+        const row: Record<string, any> = { id: 'g1', state: {}, home_ready: false, away_ready: false, ...initial };
+        const hooks = { beforeNextUpdate: null as (() => void) | null, updates: 0 };
+        db.state.respond = (q: RecordedQuery) => {
+            if (q.op === 'select') return { data: structuredClone(row), error: null };
+            if (q.op === 'update') {
+                hooks.beforeNextUpdate?.();
+                hooks.beforeNextUpdate = null;
+                hooks.updates++;
+                const matches = q.chain
+                    .filter(([m]) => m === 'eq' || m === 'is')
+                    .every(([, [column, value]]) => (row[column] ?? null) === value);
+                if (!matches) return { data: [], error: null };
+                Object.assign(row, structuredClone(q.payload));
+                return { data: [{ id: row.id }], error: null };
+            }
+            return { data: [], error: null };
+        };
+        return { row, hooks };
+    }
+
+    it('saves the lineup snapshot and marks the player ready', async () => {
+        const { row } = gameTable({});
+
+        await selectLineup('g1', 'home', 'L1', 'My Team', { slots: ['mine'] });
+
+        expect(row).toMatchObject({
+            home_lineup_id: 'L1',
+            home_lineup_name: 'My Team',
+            home_ready: true,
+            away_ready: false,
+            state: { homeLineup: { slots: ['mine'] } },
+        });
+    });
+
+    it('keeps the opponent\'s lineup when both players ready up at the same moment', async () => {
+        const { row, hooks } = gameTable({});
+        // The opponent's write lands between our read (state: {}) and our write.
+        hooks.beforeNextUpdate = () => {
+            row.state = { awayLineup: { slots: ['theirs'] } };
+            row.away_lineup_id = 'L2';
+            row.away_ready = true;
+        };
+
+        await selectLineup('g1', 'home', 'L1', 'My Team', { slots: ['mine'] });
+
+        expect(row.state).toEqual({
+            homeLineup: { slots: ['mine'] },
+            awayLineup: { slots: ['theirs'] },
+        });
+        expect(row).toMatchObject({ home_ready: true, away_ready: true, away_lineup_id: 'L2' });
+        expect(hooks.updates).toBe(2);
+    });
+
+    it('merges into the opponent\'s lineup when they were ready first', async () => {
+        const { row } = gameTable({ state: { awayLineup: { slots: ['theirs'] } }, away_ready: true });
+
+        await selectLineup('g1', 'home', 'L1', 'My Team', { slots: ['mine'] });
+
+        expect(row.state).toEqual({
+            homeLineup: { slots: ['mine'] },
+            awayLineup: { slots: ['theirs'] },
+        });
+    });
+
+    it('reports a game that no longer exists', async () => {
+        db.state.respond = () => ({ data: null, error: null });
+
+        await expect(selectLineup('g1', 'away', 'L1', 'My Team', {})).rejects.toThrow(/no longer available/);
     });
 });
 
