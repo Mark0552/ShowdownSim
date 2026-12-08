@@ -27,6 +27,9 @@ const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000; // 1 second
 /** How long a sent action blocks further actions when the server never answers. */
 const ACTION_LOCK_MS = 2000;
+/** Liveness ping interval, and how long the server has to answer one. */
+const HEARTBEAT_MS = 20000;
+const PONG_TIMEOUT_MS = 8000;
 
 interface Props {
     gameId: string;
@@ -97,6 +100,16 @@ export default function GamePage({ gameId, onBack }: Props) {
         actionLockTimerRef.current = null;
     }, []);
 
+    // State of this client's own socket. Shown over the board, because a
+    // dropped connection otherwise looks like a turn that ignores taps.
+    const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting' | 'failed' | 'closed'>('connecting');
+    // Pending "no pong yet" timer for the liveness ping.
+    const pongTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const clearPongTimer = useCallback(() => {
+        if (pongTimerRef.current) clearTimeout(pongTimerRef.current);
+        pongTimerRef.current = null;
+    }, []);
+
     // Play "I'm pumped up" once when the game first finishes loading
     useEffect(() => {
         if (!loading && !pumpedUpPlayedRef.current) {
@@ -122,19 +135,25 @@ export default function GamePage({ gameId, onBack }: Props) {
             wsRef.current.onclose = null; // prevent reconnect loop
             wsRef.current.close();
         }
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+        clearPongTimer();
 
         const ws = new WebSocket(WS_URL);
         wsRef.current = ws;
 
         ws.onopen = () => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
             reconnectAttemptRef.current = 0;
+            setConn('open');
             setStatus('Connected. Joining game...');
             ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData, seriesContext }));
         };
 
         ws.onmessage = (event) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
+            // Anything the server sends proves the socket is alive.
+            clearPongTimer();
             const msg = JSON.parse(event.data);
             switch (msg.type) {
                 case 'game_state': {
@@ -202,27 +221,78 @@ export default function GamePage({ gameId, onBack }: Props) {
         };
 
         ws.onclose = () => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
             releaseActionLock();
+            clearPongTimer();
             const attempt = reconnectAttemptRef.current;
             if (attempt < MAX_RECONNECT_ATTEMPTS && !isOverRef.current) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
                 reconnectAttemptRef.current = attempt + 1;
+                setConn('reconnecting');
                 setStatus(`Connection lost. Reconnecting in ${Math.round(delay / 1000)}s... (attempt ${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
                 reconnectTimerRef.current = setTimeout(() => {
                     if (mountedRef.current) connectWs();
                 }, delay);
             } else if (isOverRef.current) {
+                setConn('closed');
                 setStatus('Game over. Connection closed.');
             } else {
-                setStatus('Unable to reconnect. Please refresh the page.');
+                setConn('failed');
+                setStatus('Unable to reconnect.');
             }
         };
 
         ws.onerror = () => {
             // onclose will fire after onerror, which handles reconnection
         };
-    }, [gameId, showToast, releaseActionLock]);
+    }, [gameId, showToast, releaseActionLock, clearPongTimer]);
+
+    /** Drop whatever socket we have and start a fresh run of reconnect attempts. */
+    const reconnectNow = useCallback(() => {
+        if (!mountedRef.current || !connDataRef.current) return;
+        reconnectAttemptRef.current = 0;
+        setConn('reconnecting');
+        setStatus('Reconnecting...');
+        connectWs();
+    }, [connectWs]);
+
+    // A socket can die without the browser noticing (phone asleep, Wi-Fi to
+    // cellular hand-off): no close event fires and sends vanish. Ping an open
+    // socket and replace it if the server does not answer.
+    const probeConnection = useCallback(() => {
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN || pongTimerRef.current) return;
+        ws.send(JSON.stringify({ type: 'ping' }));
+        pongTimerRef.current = setTimeout(() => {
+            pongTimerRef.current = null;
+            if (mountedRef.current && wsRef.current === ws && !isOverRef.current) reconnectNow();
+        }, PONG_TIMEOUT_MS);
+    }, [reconnectNow]);
+
+    // The network coming back or the page returning to the foreground is the
+    // moment a reconnect is most likely to work, including after the backoff
+    // attempts have run out.
+    const recoverConnection = useCallback(() => {
+        if (!connDataRef.current || isOverRef.current) return;
+        const ws = wsRef.current;
+        if (!ws || ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
+            reconnectNow();
+        } else {
+            probeConnection();
+        }
+    }, [reconnectNow, probeConnection]);
+
+    useEffect(() => {
+        const heartbeat = setInterval(probeConnection, HEARTBEAT_MS);
+        const onVisible = () => { if (document.visibilityState === 'visible') recoverConnection(); };
+        window.addEventListener('online', recoverConnection);
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            clearInterval(heartbeat);
+            window.removeEventListener('online', recoverConnection);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [probeConnection, recoverConnection]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -293,6 +363,7 @@ export default function GamePage({ gameId, onBack }: Props) {
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
             if (actionLockTimerRef.current) clearTimeout(actionLockTimerRef.current);
             if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            if (pongTimerRef.current) clearTimeout(pongTimerRef.current);
             if (wsRef.current) {
                 wsRef.current.onclose = null;
                 wsRef.current.close();
@@ -604,6 +675,9 @@ export default function GamePage({ gameId, onBack }: Props) {
         return (
             <div className="game-page loading">
                 <div>{status || 'Loading game...'}</div>
+                {conn === 'failed' && (
+                    <button onClick={reconnectNow} className="back-btn-simple">Try Again</button>
+                )}
                 <button onClick={onBack} className="back-btn-simple" style={{ marginTop: 20 }}>
                     &larr; Back to Lobby
                 </button>
@@ -611,7 +685,10 @@ export default function GamePage({ gameId, onBack }: Props) {
         );
     }
 
-    const isMyTurn = myTurn === myRole && !opponentDisconnected;
+    // The server only accepts actions over a live socket, so don't offer the
+    // turn while this client is disconnected.
+    const connectionLost = !gameState.isOver && (conn === 'reconnecting' || conn === 'failed');
+    const isMyTurn = myTurn === myRole && !opponentDisconnected && !connectionLost;
 
     // series.home_wins / away_wins are the creator's / opponent's wins, but
     // the board labels the record with THIS game's home and away names, and
@@ -643,7 +720,21 @@ export default function GamePage({ gameId, onBack }: Props) {
                 oppReadyForNext={myRole ? readyNext[myRole === 'home' ? 'away' : 'home'] : false}
                 onToggleReadyForNext={toggleReadyForNext}
             />
-            {opponentDisconnected && !gameState.isOver && (
+            {connectionLost && (
+                <div className="game-conn-banner" role="status">
+                    {conn === 'failed' ? (
+                        <>
+                            <span>Connection lost.</span>
+                            <button onClick={reconnectNow}>RECONNECT</button>
+                        </>
+                    ) : (
+                        <span>Connection lost — reconnecting&hellip;</span>
+                    )}
+                </div>
+            )}
+            {/* While this client is offline it cannot know whether the
+                opponent is there, so its own connection banner takes over. */}
+            {opponentDisconnected && !connectionLost && !gameState.isOver && (
                 <DisconnectModal onExit={onBack} />
             )}
             {advanceCountdown !== null && advanceCountdown > 0 && (

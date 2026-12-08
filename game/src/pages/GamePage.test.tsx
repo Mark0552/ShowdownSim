@@ -306,6 +306,80 @@ describe('GamePage opponent presence', () => {
     });
 });
 
+describe('GamePage own connection', () => {
+    const latest = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+    const RECONNECTING = 'Connection lost — reconnecting…';
+
+    it('shows a banner, withholds the turn, and recovers when the socket drops mid-game', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+
+        act(() => ws.drop());
+        expect(screen.getByText(RECONNECTING)).toBeTruthy();
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        act(() => latest().open());
+        act(() => latest().receive({ type: 'joined', gameId: 'g1', role: 'home', players: 2 }));
+        act(() => latest().receive({ type: 'game_state', state: playState(), turn: 'home' }));
+
+        expect(screen.queryByText(RECONNECTING)).toBeNull();
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+    });
+
+    it('offers a manual reconnect once the automatic attempts run out', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+
+        act(() => ws.drop());
+        for (let i = 0; i < 10; i++) {
+            await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
+            act(() => latest().drop());
+        }
+        const attempts = FakeWebSocket.instances.length;
+        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+        expect(FakeWebSocket.instances).toHaveLength(attempts);
+        expect(screen.getByText('Connection lost.')).toBeTruthy();
+
+        fireEvent.click(screen.getByText('RECONNECT'));
+        expect(FakeWebSocket.instances).toHaveLength(attempts + 1);
+        expect(screen.getByText(RECONNECTING)).toBeTruthy();
+    });
+
+    it('reconnects straight away when the browser comes back online', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+        act(() => ws.drop());
+        // Second attempt fails too; the next one is 2s out.
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        act(() => latest().drop());
+        const before = FakeWebSocket.instances.length;
+
+        act(() => { window.dispatchEvent(new Event('online')); });
+
+        expect(FakeWebSocket.instances).toHaveLength(before + 1);
+    });
+
+    it('replaces a socket that stops answering pings', async () => {
+        // The heartbeat interval is created at mount, so the clock has to be
+        // faked before then; shouldAdvanceTime keeps waitFor polling.
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { ws } = await mountInGame(gameRow());
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+        expect(ws.sentOfType('ping')).toHaveLength(1);
+        act(() => ws.receive({ type: 'pong' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+        expect(FakeWebSocket.instances).toHaveLength(1);
+
+        // Next ping goes unanswered.
+        await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+        expect(FakeWebSocket.instances).toHaveLength(2);
+        expect(screen.getByText(RECONNECTING)).toBeTruthy();
+    });
+});
+
 describe('GamePage socket lifecycle', () => {
     it('keeps the socket and does not re-run the join when the game ends', async () => {
         const { ws } = await mountInGame(gameRow());
