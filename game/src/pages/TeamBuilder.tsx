@@ -411,26 +411,27 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         onSlotClick={handleSlotClick}
                     />
                 </div>
-            </div>
 
-            {/* Toast overlay — fixed-position so it floats above whatever
-                region the user is interacting with. Renders the message
-                and an Undo button when an add just happened (snapshot
-                present) or just the message for hints (snapshot null).
-                Auto-dismisses after 4s via the useEffect above. */}
-            {toast && (
-                <div className="tb-toast" role="status">
-                    <span className="tb-toast-msg">{toast.message}</span>
-                    {toast.undoSnapshot && (
-                        <button className="tb-toast-undo" onClick={handleUndo}>Undo</button>
-                    )}
-                    <button
-                        className="tb-toast-dismiss"
-                        onClick={() => setToast(null)}
-                        aria-label="Dismiss"
-                    >&times;</button>
-                </div>
-            )}
+                {/* Toast: a grid item laid over the bottom edge of the catalog
+                    cell, so it sits just above the lineup bar instead of on
+                    top of the slot that was just filled. Renders the message
+                    and an Undo button when an add just happened (snapshot
+                    present) or just the message for hints (snapshot null).
+                    Auto-dismisses after 4s via the useEffect above. */}
+                {toast && (
+                    <div className="tb-toast" role="status">
+                        <span className="tb-toast-msg">{toast.message}</span>
+                        {toast.undoSnapshot && (
+                            <button className="tb-toast-undo" onClick={handleUndo}>Undo</button>
+                        )}
+                        <button
+                            className="tb-toast-dismiss"
+                            onClick={() => setToast(null)}
+                            aria-label="Dismiss"
+                        >&times;</button>
+                    </div>
+                )}
+            </div>
         </div>
     );
 }
