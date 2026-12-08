@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import type { Card, HitterCard } from '../types/cards';
 import type { DraftState, DraftBucket } from '../types/draft';
-import type { GameRow, PlayerRole } from '../types/game';
+import type { PlayerRole } from '../types/game';
 import type { Team, RosterSlot } from '../types/team';
 import { getGame, getMyRole } from '../lib/games';
 import { getUser } from '../lib/auth';
@@ -30,12 +30,18 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const [allCards, setAllCards] = useState<Card[]>([]);
     const [cardsLoaded, setCardsLoaded] = useState(false);
 
-    const [, setGameRow] = useState<GameRow | null>(null);
     const [myRole, setMyRole] = useState<PlayerRole | null>(null);
     const [draftState, setDraftState] = useState<DraftState | null>(null);
     const [turn, setTurn] = useState<PlayerRole | null>(null);
+    /** Could not enter the draft at all (not logged in, not a participant, no such game). */
     const [error, setError] = useState('');
-    const [status, setStatus] = useState('Connecting...');
+    /** Something the server refused or that could not be sent. The draft carries on. */
+    const [notice, setNotice] = useState('');
+    /** What the connection is doing, for the loading screen and the reconnect banner. */
+    const [status, setStatus] = useState('Connecting…');
+    /** The server has confirmed our join on the current socket. */
+    const [connected, setConnected] = useState(false);
+    const [reconnectFailed, setReconnectFailed] = useState(false);
     const [opponentDisconnected, setOpponentDisconnected] = useState(false);
     const [settingLineup, setSettingLineup] = useState<{
         homeLineup: Team;
@@ -68,6 +74,15 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     }, []);
 
     // ----- WebSocket -----
+
+    /** Send a draft action if the socket is open. Returns whether it went out. */
+    const sendAction = useCallback((action: object): boolean => {
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(JSON.stringify({ type: 'action', action }));
+        return true;
+    }, []);
+
     const connectWs = useCallback(() => {
         if (!connDataRef.current || !mountedRef.current) return;
         const { userId, role } = connDataRef.current;
@@ -81,34 +96,52 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         ws.onopen = () => {
             if (!mountedRef.current) return;
             reconnectAttemptRef.current = 0;
-            setStatus('Joining draft...');
+            setStatus('Joining draft…');
             ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role }));
             // READY_FOR_DRAFT is sent on 'draft_waiting' below — sending it now
             // races the server's mode-detection.
         };
 
+        // Opponent presence. The server pauses the draft (rejects every action)
+        // unless both players are connected, and it only says so in passing:
+        //   - 'joined' carries the head count at the moment we joined;
+        //   - 'player_left' is the opponent going away;
+        //   - 'player_joined' goes to the whole room, so it is the opponent
+        //     arriving only when the id is not our own;
+        //   - 'draft_ready_update' means the opponent readied up, which the
+        //     server only accepts with both players present.
+        // State messages say nothing about presence: the server also sends
+        // them to a player who (re)joins alone.
         ws.onmessage = (event) => {
             if (!mountedRef.current) return;
             const msg = JSON.parse(event.data);
             switch (msg.type) {
                 case 'joined':
                     setMyRole(msg.role as PlayerRole);
-                    setStatus(msg.players < 2 ? 'Waiting for opponent...' : 'Connected.');
+                    setConnected(true);
+                    setReconnectFailed(false);
+                    setOpponentDisconnected(msg.players < 2);
+                    setStatus(msg.players < 2 ? 'Waiting for opponent to join…' : 'Connected.');
                     break;
-                case 'draft_waiting':
-                    setStatus('Waiting for both players to ready up...');
-                    if (wsRef.current?.readyState === WebSocket.OPEN) {
-                        wsRef.current.send(JSON.stringify({
-                            type: 'action',
-                            action: { type: 'READY_FOR_DRAFT' },
-                        }));
-                    }
+                case 'draft_waiting': {
+                    // Readying up alone is rejected by the server. When the
+                    // opponent arrives and readies up, 'draft_ready_update'
+                    // below sends ours.
+                    const alone = msg.players < 2;
+                    setOpponentDisconnected(alone);
+                    setStatus(alone ? 'Waiting for opponent to join…' : 'Waiting for both players to ready up…');
+                    if (!alone) sendAction({ type: 'READY_FOR_DRAFT' });
+                    break;
+                }
+                case 'draft_ready_update':
+                    setOpponentDisconnected(false);
+                    setStatus('Waiting for both players to ready up…');
+                    if (!msg.ready?.[role]) sendAction({ type: 'READY_FOR_DRAFT' });
                     break;
                 case 'draft_state':
                     setDraftState(msg.state);
                     setTurn(msg.turn);
-                    setOpponentDisconnected(false);
-                    setStatus('');
+                    setNotice('');
                     break;
                 case 'draft_complete':
                     setDraftState(msg.state.draft);
@@ -118,7 +151,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                         homeSubmitted: msg.state.homeSubmitted,
                         awaySubmitted: msg.state.awaySubmitted,
                     });
-                    setStatus('Draft complete — set your lineup.');
+                    setNotice('');
                     break;
                 case 'set_lineup_update':
                     setSettingLineup({
@@ -133,35 +166,46 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     break;
                 case 'player_left':
                     setOpponentDisconnected(true);
-                    setStatus('Draft paused — opponent disconnected.');
                     break;
                 case 'player_joined':
-                    setOpponentDisconnected(false);
-                    setStatus('');
+                    if (msg.userId !== userId) setOpponentDisconnected(false);
                     break;
                 case 'error':
-                    setError(msg.message);
+                    // A refusal ("Not your pick", "Draft is paused", a rejected
+                    // lineup) leaves the draft exactly where it was.
+                    setNotice(msg.message);
                     break;
             }
         };
 
         ws.onclose = () => {
             if (!mountedRef.current) return;
+            setConnected(false);
             const attempt = reconnectAttemptRef.current;
             if (attempt < MAX_RECONNECT_ATTEMPTS) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
                 reconnectAttemptRef.current = attempt + 1;
-                setStatus(`Reconnecting in ${Math.round(delay / 1000)}s... (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
+                setStatus(`Connection lost — reconnecting in ${Math.round(delay / 1000)}s… (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
                 reconnectTimerRef.current = setTimeout(() => {
                     if (mountedRef.current) connectWs();
                 }, delay);
             } else {
-                setStatus('Unable to reconnect. Refresh the page.');
+                setStatus('Connection lost.');
+                setReconnectFailed(true);
             }
         };
 
         ws.onerror = () => { /* onclose handles */ };
-    }, [gameId]);
+    }, [gameId, sendAction]);
+
+    /** Start over after the automatic attempts have run out. */
+    const reconnectNow = () => {
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectAttemptRef.current = 0;
+        setReconnectFailed(false);
+        setStatus('Reconnecting…');
+        connectWs();
+    };
 
     useEffect(() => {
         mountedRef.current = true;
@@ -170,7 +214,6 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 const user = await getUser();
                 if (!user) throw new Error('Not logged in');
                 const game = await getGame(gameId);
-                setGameRow(game);
                 const role = getMyRole(game, user.id);
                 if (!role) throw new Error('Not a participant');
                 setMyRole(role);
@@ -207,6 +250,8 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const myTeam = draftState && myRole ? draftState[myRole] : null;
     const oppTeam = draftState && myRole ? draftState[myRole === 'home' ? 'away' : 'home'] : null;
     const isMyTurn = turn === myRole;
+    /** The server will take an action from us: we are joined and the opponent is there. */
+    const canAct = connected && !opponentDisconnected;
 
     /** Map of cardId -> eligibility result for the picker (myTeam). */
     const eligibility = useMemo(() => {
@@ -230,25 +275,20 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 
     // ----- Pick action -----
     const sendPick = (cardId: string, bucket: DraftBucket) => {
-        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-            setError('Not connected');
-            return;
+        if (!sendAction({ type: 'DRAFT_PICK', cardId, bucket })) {
+            setNotice('Not connected — your pick was not sent.');
         }
-        wsRef.current.send(JSON.stringify({
-            type: 'action',
-            action: { type: 'DRAFT_PICK', cardId, bucket },
-        }));
         setPendingCard(null);
     };
 
     const handleCardClick = useCallback((card: Card) => {
-        if (!isMyTurn || opponentDisconnected) return;
+        if (!isMyTurn || !canAct) return;
         const r = eligibility.get(card.id);
         if (!r || !r.eligible) return;
         // ALWAYS confirm — even single-bucket picks. Modal gives the user a
         // chance to back out before the action commits.
         setPendingCard({ card, buckets: r.buckets });
-    }, [isMyTurn, opponentDisconnected, eligibility]);
+    }, [isMyTurn, canAct, eligibility]);
 
     // ----- Render -----
     if (error) {
@@ -261,13 +301,51 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
             </div>
         );
     }
+
+    const noticeBanner = notice && (
+        <div className="draft-notice-banner" role="alert">
+            <span>{notice}</span>
+            <button className="draft-banner-btn" onClick={() => setNotice('')} aria-label="Dismiss">✕</button>
+        </div>
+    );
+
     if (!cardsLoaded || !draftState || !myRole) {
         return (
             <div className="draft-page">
-                <div className="draft-loading">{status || 'Loading…'}</div>
+                <div className="draft-header">
+                    <button className="draft-back" onClick={onBack}>&larr; Leave</button>
+                    <div />
+                    <div />
+                </div>
+                {noticeBanner}
+                <div className="draft-loading">
+                    <p>{status || 'Loading…'}</p>
+                    {reconnectFailed && <button onClick={reconnectNow}>Reconnect</button>}
+                </div>
             </div>
         );
     }
+
+    // Shown on the draft and set-lineup screens. Our own connection comes
+    // first: while it is down, nothing is known about the opponent.
+    const banners = (
+        <>
+            {!connected && (
+                <div className="draft-paused-banner" role="status">
+                    <span>{status}</span>
+                    {reconnectFailed && (
+                        <button className="draft-banner-btn" onClick={reconnectNow}>Reconnect</button>
+                    )}
+                </div>
+            )}
+            {connected && opponentDisconnected && (
+                <div className="draft-paused-banner">
+                    Draft paused — waiting for opponent to reconnect…
+                </div>
+            )}
+            {noticeBanner}
+        </>
+    );
 
     if (settingLineup) {
         const myLineup = myRole === 'home' ? settingLineup.homeLineup : settingLineup.awayLineup;
@@ -284,15 +362,12 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 allCards={allCards}
                 mySubmitted={mySubmitted}
                 oppSubmitted={oppSubmitted}
+                canSubmit={canAct}
+                banners={banners}
                 onSubmit={(edited) => {
-                    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-                        setError('Not connected');
-                        return;
+                    if (!sendAction({ type: 'SUBMIT_LINEUP', lineup: edited })) {
+                        setNotice('Not connected — your lineup was not sent.');
                     }
-                    wsRef.current.send(JSON.stringify({
-                        type: 'action',
-                        action: { type: 'SUBMIT_LINEUP', lineup: edited },
-                    }));
                 }}
                 onLeave={onBack}
             />
@@ -318,11 +393,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 </div>
             </div>
 
-            {opponentDisconnected && (
-                <div className="draft-paused-banner">
-                    Draft paused — waiting for opponent to reconnect…
-                </div>
-            )}
+            {banners}
 
             {capRelaxed && (
                 <div className="draft-relief-banner">
@@ -348,7 +419,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                                 key={card.id}
                                 card={card}
                                 onPick={handleCardClick}
-                                disabled={!isMyTurn || opponentDisconnected}
+                                disabled={!isMyTurn || !canAct}
                             />
                         ))}
                         {visibleCards.length === 0 && (
@@ -600,11 +671,17 @@ interface SetLineupProps {
     allCards: Card[];
     mySubmitted: boolean;
     oppSubmitted: boolean;
+    /** False while the server would refuse a submission (we or the opponent are disconnected). */
+    canSubmit: boolean;
+    /** Connection / pause / server-message banners, rendered under the header. */
+    banners: React.ReactNode;
     onSubmit: (lineup: Team) => void;
     onLeave: () => void;
 }
 
-function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit, onLeave }: SetLineupProps) {
+function SetLineupScreen({
+    lineup, allCards, mySubmitted, oppSubmitted, canSubmit, banners, onSubmit, onLeave,
+}: SetLineupProps) {
     // The working copy the player edits, seeded once from the server's lineup
     // (see the `key` where this screen is rendered). Each card is swapped for
     // the client's own copy, which carries the image path this deployment
@@ -748,6 +825,7 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                     </div>
                     <div />
                 </div>
+                {banners}
                 <div className="setlineup-waiting">
                     <div className="waiting-spinner" />
                     <p>{oppSubmitted ? 'Starting game…' : 'Waiting for opponent to submit lineup…'}</p>
@@ -766,6 +844,8 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                 </div>
                 <div />
             </div>
+
+            {banners}
 
             <div className="setlineup-body" onClick={() => setPickedCard(null)}>
                 <DragRow
@@ -879,8 +959,8 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
             <div className="setlineup-submit-row">
                 <button
                     className="setlineup-submit-btn"
-                    disabled={!valid}
-                    onClick={() => valid && onSubmit({ ...lineup, slots })}
+                    disabled={!valid || !canSubmit}
+                    onClick={() => valid && canSubmit && onSubmit({ ...lineup, slots })}
                 >SUBMIT LINEUP</button>
             </div>
         </div>

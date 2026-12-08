@@ -13,6 +13,7 @@ import type { Card, HitterCard, PitcherCard, FieldPosition } from '../types/card
 import type { DraftState } from '../types/draft';
 import type { Team, RosterSlot } from '../types/team';
 import { buildSnakeOrder, emptyDraftTeam } from '../types/draft';
+import { getUser } from '../lib/auth';
 import DraftPage from './DraftPage';
 
 // ---------------------------------------------------------------------------
@@ -583,6 +584,131 @@ describe('connection', () => {
         expect(onPlayStart).not.toHaveBeenCalled();
     });
 
+    test('a server rejection is a dismissible notice, not a dead end', async () => {
+        const { socket } = await mountPicking();
+        socket.receive({ type: 'error', message: 'Not your pick — waiting for away' });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Not your pick — waiting for away');
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('a notice goes away by itself once the draft moves on', async () => {
+        const { socket } = await mountPicking();
+        socket.receive({ type: 'error', message: 'Pick rejected: budget' });
+        expect(screen.getByRole('alert')).toBeInTheDocument();
+        socket.receive({ type: 'draft_state', state: draftState({ pickIndex: 1 }), turn: 'away' });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('resuming a draft alone shows it paused and blocks picking until the opponent arrives', async () => {
+        const { socket } = await mountDraft();
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
+        socket.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
+        // The server announces every join to the whole room, including mine.
+        socket.receive({ type: 'player_joined', userId: 'user-home' });
+        await screen.findByText('YOUR PICK');
+
+        expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeDisabled();
+
+        socket.receive({ type: 'player_joined', userId: 'user-away' });
+        expect(screen.queryByText(/waiting for opponent to reconnect/)).not.toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+    });
+
+    test('the opponent leaving pauses the draft; rejoining alone keeps it paused', async () => {
+        const { socket } = await mountPicking();
+        socket.receive({ type: 'player_left', userId: 'user-away' });
+        expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeDisabled();
+
+        // My own reconnect while the opponent is still away.
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
+        socket.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
+        expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeDisabled();
+    });
+
+    test('losing my own connection is shown, blocks picking, and clears on reconnect', async () => {
+        const { socket } = await mountPicking();
+        vi.useFakeTimers();
+        socket.drop();
+
+        expect(screen.getByRole('status')).toHaveTextContent(/Connection lost.*reconnecting in 1s/i);
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeDisabled();
+
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(FakeSocket.instances).toHaveLength(2);
+        const next = FakeSocket.instances[1];
+        next.open();
+        expect(next.sent[0]).toMatchObject({ type: 'join_game', gameId: 'game-1', role: 'home' });
+        // Open is not enough: the server has to confirm the join first.
+        expect(poolCard('Free Catcher')).toBeDisabled();
+        next.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        next.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
+
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+    });
+
+    test('a pick confirmed just as the connection drops is not sent, and the page says so', async () => {
+        const { socket } = await mountPicking();
+        fireEvent.click(poolCard('Free Starter'));
+        vi.useFakeTimers();
+        socket.drop();
+        fireEvent.click(screen.getByRole('button', { name: 'Starting Rotation — 250 pts' }));
+
+        expect(socket.actions().filter(a => a.type === 'DRAFT_PICK')).toHaveLength(0);
+        expect(screen.getByRole('alert')).toHaveTextContent(/not connected/i);
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+        expect(screen.queryByText('Confirm this pick?')).not.toBeInTheDocument();
+    });
+
+    test('when automatic reconnects run out, a button reconnects by hand', async () => {
+        await mountPicking();
+        vi.useFakeTimers();
+        // The first drop and each failed attempt after it.
+        for (let attempt = 0; attempt <= 10; attempt++) {
+            FakeSocket.instances[FakeSocket.instances.length - 1].drop();
+            act(() => { vi.advanceTimersByTime(15_000); });
+        }
+        expect(FakeSocket.instances).toHaveLength(11);
+        expect(screen.getByRole('status')).toHaveTextContent(/Connection lost/);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+        expect(FakeSocket.instances).toHaveLength(12);
+        const next = FakeSocket.instances[11];
+        next.open();
+        next.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    test('the loading screen can be left, and shows what the server says', async () => {
+        const { socket } = await mountDraft();
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
+        expect(screen.getByText('Waiting for opponent to join…')).toBeInTheDocument();
+
+        socket.receive({ type: 'error', message: 'Draft is paused — waiting for opponent' });
+        expect(screen.getByRole('alert')).toHaveTextContent('Draft is paused — waiting for opponent');
+
+        fireEvent.click(screen.getByRole('button', { name: /Leave/ }));
+        expect(onBack).toHaveBeenCalled();
+    });
+
+    test('failing to enter the draft at all shows the error with a way back', async () => {
+        vi.mocked(getUser).mockResolvedValueOnce(null);
+        render(<DraftPage gameId="game-1" onBack={onBack} onPlayStart={onPlayStart} />);
+        expect(await screen.findByText('Not logged in')).toBeInTheDocument();
+        expect(FakeSocket.instances).toHaveLength(0);
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Lobby' }));
+        expect(onBack).toHaveBeenCalled();
+    });
+
     test('leaving the page closes the socket without scheduling a reconnect', async () => {
         const { socket, unmount } = await mountPicking();
         vi.useFakeTimers();
@@ -590,5 +716,76 @@ describe('connection', () => {
         expect(socket.readyState).toBe(FakeSocket.CLOSED);
         act(() => { vi.advanceTimersByTime(60_000); });
         expect(FakeSocket.instances).toHaveLength(1);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Before the draft starts
+// ---------------------------------------------------------------------------
+
+describe('readying up', () => {
+    const readies = (socket: FakeSocket) => socket.actions().filter(a => a.type === 'READY_FOR_DRAFT');
+
+    test('with the opponent already there, ready is sent straight away', async () => {
+        const { socket } = await mountDraft();
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        socket.receive({ type: 'draft_waiting', ready: { home: false, away: false }, players: 2 });
+        expect(readies(socket)).toHaveLength(1);
+        expect(screen.getByText('Waiting for both players to ready up…')).toBeInTheDocument();
+    });
+
+    test('alone, it waits for the opponent instead of sending a ready the server rejects', async () => {
+        const { socket } = await mountDraft();
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
+        socket.receive({ type: 'draft_waiting', ready: { home: false, away: false }, players: 1 });
+        expect(readies(socket)).toHaveLength(0);
+        expect(screen.getByText('Waiting for opponent to join…')).toBeInTheDocument();
+
+        // The opponent joins and readies up; the server tells the room.
+        socket.receive({ type: 'draft_ready_update', ready: { home: false, away: true } });
+        expect(readies(socket)).toHaveLength(1);
+
+        // My own ready is echoed back; nothing more to send.
+        socket.receive({ type: 'draft_ready_update', ready: { home: true, away: true } });
+        expect(readies(socket)).toHaveLength(1);
+
+        socket.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
+        expect(await screen.findByText('YOUR PICK')).toBeInTheDocument();
+        expect(screen.queryByText(/waiting for opponent to reconnect/)).not.toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Set-lineup screen: connection
+// ---------------------------------------------------------------------------
+
+describe('set-lineup screen connection', () => {
+    test('submit waits for the connection and for the opponent', async () => {
+        const { socket } = await mountSetLineup();
+        const submit = () => screen.getByRole('button', { name: 'SUBMIT LINEUP' });
+        expect(submit()).toBeEnabled();
+
+        socket.receive({ type: 'player_left', userId: 'user-away' });
+        expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
+        expect(submit()).toBeDisabled();
+        socket.receive({ type: 'player_joined', userId: 'user-away' });
+        expect(submit()).toBeEnabled();
+
+        vi.useFakeTimers();
+        socket.drop();
+        expect(screen.getByRole('status')).toHaveTextContent(/Connection lost/);
+        expect(submit()).toBeDisabled();
+    });
+
+    test('a rejected lineup shows the server message and keeps the edits', async () => {
+        const { socket } = await mountSetLineup();
+        drag(cardOf(row('Batting Order'), 'Cal Catcher'), slotOf(row('Batting Order'), 'Sam Second'));
+        submitLineup(socket);
+        socket.receive({ type: 'error', message: 'Slot \'1B\' assigned twice' });
+
+        expect(screen.getByRole('alert')).toHaveTextContent("Slot '1B' assigned twice");
+        expect(screen.getByText('Set Your Lineup')).toBeInTheDocument();
+        expect(labelOf(row('Batting Order'), 'Sam Second')).toBe('#1');
     });
 });

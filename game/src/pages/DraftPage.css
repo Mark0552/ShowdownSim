@@ -12,7 +12,8 @@
     text-align: center;
     color: var(--text-dim);
 }
-.draft-error button {
+.draft-error button,
+.draft-loading button {
     margin-top: 16px;
     padding: 8px 16px;
     background: var(--accent);
@@ -84,6 +85,32 @@
     padding: 10px 16px;
     border-radius: 4px;
     text-align: center;
+    margin-bottom: 12px;
+    font-size: 14px;
+}
+
+/* A banner's inline action (Reconnect) or dismiss (x). */
+.draft-banner-btn {
+    margin-left: 12px;
+    padding: 2px 10px;
+    background: transparent;
+    color: inherit;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+/* Something the server refused. The draft carries on, so it is dismissible. */
+.draft-notice-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid #fbbf24;
+    color: #fbbf24;
+    padding: 10px 16px;
+    border-radius: 4px;
     margin-bottom: 12px;
     font-size: 14px;
 }
@@ -612,7 +639,10 @@
     .draft-points-meta { font-size: 10px; }
 
     .draft-paused-banner,
+    .draft-notice-banner,
     .draft-relief-banner { font-size: 12px; padding: 8px 12px; }
+    /* Thumb-sized hit area for Reconnect / dismiss. */
+    .draft-banner-btn { min-height: 36px; min-width: 36px; }
 
     /* Body: single column. Reorder so roster mini sits at the top
        (key reference while picking), then pool, then history. */
