@@ -5,9 +5,6 @@
  */
 
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
-// vitest.setup.ts registers these matchers at run time, but it sits outside
-// tsconfig's "include", so the type augmentation has to be imported here.
-import '@testing-library/jest-dom/vitest';
 import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition } from '../types/cards';
 import type { DraftState } from '../types/draft';
