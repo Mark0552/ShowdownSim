@@ -12,8 +12,13 @@
 
 .catalog-card {
     display: grid;
-    grid-template-columns: auto 1fr;
-    grid-template-areas: "img info";
+    grid-template-columns: auto minmax(0, 1fr);
+    /* Auto rows: the image spans both, so the tile is as tall as the image
+       and the chart (align-self: end) sits level with the image bottom. */
+    grid-template-rows: auto auto;
+    grid-template-areas:
+        "img info"
+        "img chart";
     column-gap: 10px;
     padding: 8px;
     background: var(--bg-card);
@@ -65,16 +70,20 @@
 }
 
 .catalog-card-chart {
-    margin-top: auto;
+    grid-area: chart;
+    align-self: end;
+    min-width: 0;
     overflow-x: auto;
 }
 
+/* Auto layout: one-character cells ("1", "-") give their width to the
+   five-character ranges, so "11-15" and "16-18" never run together. */
 .catalog-card-chart table {
     width: 100%;
     border-collapse: collapse;
     font-family: var(--font-mono);
     font-size: 10px;
-    table-layout: fixed;
+    table-layout: auto;
 }
 
 .catalog-card-chart th,
@@ -116,14 +125,20 @@
         grid-template-columns: 1fr;
         gap: 8px;
     }
+    /* The info column beside the image is only ~165px here, too narrow
+       for a nine-range chart, so the chart takes the full tile width
+       under the image and the image shrinks to keep the tile height. */
     .catalog-card {
         padding: 8px;
         column-gap: 10px;
+        row-gap: 6px;
+        grid-template-areas:
+            "img info"
+            "chart chart";
     }
-    /* Slightly larger image on mobile for tap-to-tooltip. */
     .catalog-card-img {
-        width: 88px;
-        height: 123px;
+        width: 64px;
+        height: 90px;
     }
     .catalog-card-name { font-size: 14px; }
     .catalog-card-meta { font-size: 11px; gap: 5px; }
