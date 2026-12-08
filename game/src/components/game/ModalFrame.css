@@ -20,6 +20,8 @@
     padding: 20px;
 }
 
+/* Must stay below .overlay-panel (GameBoard.css) so the Box Score / Game
+ * Log / Dice Rolls panels open on top of a modal that launches them. */
 .mf-overlay-low {
     z-index: 2200;
 }

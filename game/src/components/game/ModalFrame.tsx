@@ -45,9 +45,9 @@ interface Props {
      *  to 'mf-body-default' which adds 16px 18px padding. Pass a custom
      *  class (or '' for none) to override. */
     bodyClassName?: string;
-    /** When true (and onClose is set), the overlay's z-index is reduced so
-     *  another modal layered on top of it (e.g. CardTooltip) wins focus.
-     *  Rarely needed. */
+    /** Stack this modal below the Box Score / Game Log / Dice Rolls panels
+     *  (`.overlay-panel`) instead of above them. Needed by any modal that
+     *  stays up while offering buttons that open those panels. */
     lowZ?: boolean;
 }
 
