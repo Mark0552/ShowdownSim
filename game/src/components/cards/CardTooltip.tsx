@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import type { Card, HitterCard, PitcherCard } from '../../types/cards';
 import './CardTooltip.css';
 
@@ -12,27 +11,14 @@ interface Props {
 }
 
 export default function CardTooltip({ card, onClose }: Props) {
-    const ref = useRef<HTMLDivElement>(null);
     const isHitter = card.type === 'hitter';
     const h = card as HitterCard;
     const p = card as PitcherCard;
 
-    // Position near top-right of viewport so it doesn't overlap the card being hovered
-    useEffect(() => {
-        if (ref.current) {
-            // Keep it visible
-            const el = ref.current;
-            const rect = el.getBoundingClientRect();
-            if (rect.bottom > window.innerHeight) {
-                el.style.top = `${window.innerHeight - rect.height - 10}px`;
-            }
-        }
-    }, [card]);
-
     return (
         <>
             {onClose && <div className="ct-backdrop" onClick={onClose} />}
-            <div className="card-tooltip" ref={ref}>
+            <div className="card-tooltip">
                 {onClose && (
                     <button className="ct-close" onClick={onClose} aria-label="Close">✕</button>
                 )}

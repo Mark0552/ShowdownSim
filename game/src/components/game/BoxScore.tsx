@@ -32,7 +32,8 @@ const fmtIp = (thirds: number) => {
     return `${full}.${rem}`;
 };
 const fmtEra = (r: number, ip: number) => ip === 0 ? '-' : ((r * 9) / (ip / 3)).toFixed(2);
-const fmtWhip = (s: PitcherStats) => s.ip === 0 ? '-' : ((s.h + s.bb) / (s.ip / 3)).toFixed(2);
+// Intentional walks are tracked separately from bb, and both put a man on.
+const fmtWhip = (s: PitcherStats, ip: number) => ip === 0 ? '-' : ((s.h + s.bb + s.ibb) / (ip / 3)).toFixed(2);
 
 /** Box Score component — full baseball-reference batting and pitching stats */
 export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCardHover, onCardLeave }: BoxScoreProps) {
@@ -47,7 +48,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         const stats = team.batterStats || {};
         // Look up player by cardId from the current lineup, the bench, or
         // archivedPlayers (subbed-out players whose full data we preserved).
-        const archived = (team as any).archivedPlayers || {};
+        const archived = team.archivedPlayers || {};
         const findPlayer = (cardId: string) => {
             return team.lineup.find(p => p.cardId === cardId)
                 || (team.bench || []).find(p => p.cardId === cardId)
@@ -131,6 +132,12 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
             const s = stats[id];
             return s && s.bf > 0;
         });
+        const archived = team.archivedPlayers || {};
+        // The server moves a pitcher's outs into pitcherStats.ip only when
+        // the half-inning ends or he is relieved. Until then the outs of the
+        // half in progress sit in this counter (which the client TeamState
+        // type does not declare), and after a walk-off they stay there.
+        const pendingOuts = (team as TeamState & { outsRecordedByCurrentPitcher?: number }).outsRecordedByCurrentPitcher || 0;
 
         return (
             <>
@@ -146,19 +153,19 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
                     <tbody>
                         {pitcherIds.map((id, i) => {
                             const s: PitcherStats = stats[id] || { ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0 };
-                            const archived = (team as any).archivedPlayers || {};
                             const p = team.pitcher.cardId === id ? team.pitcher
                                 : team.bullpen.find(bp => bp.cardId === id)
                                 ?? archived[id];
                             const name = p?.name || id;
+                            const ip = s.ip + (team.pitcher.cardId === id ? pendingOuts : 0);
                             return (
                                 <tr key={`pit-${i}`}>
                                     <td {...nameCellProps(id)}>{name}</td>
-                                    <td>{fmtIp(s.ip)}</td>
+                                    <td>{fmtIp(ip)}</td>
                                     <td>{s.h}</td><td>{s.r}</td><td>{s.bb}</td><td>{s.ibb}</td><td>{s.so}</td>
                                     <td>{s.hr}</td><td>{s.bf}</td>
-                                    <td>{fmtEra(s.r, s.ip)}</td>
-                                    <td>{fmtWhip(s)}</td>
+                                    <td>{fmtEra(s.r, ip)}</td>
+                                    <td>{fmtWhip(s, ip)}</td>
                                 </tr>
                             );
                         })}

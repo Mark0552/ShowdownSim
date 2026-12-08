@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { classifyLogEntry } from './GameLogOverlay';
 
 interface Toast {
     id: number;
@@ -15,21 +16,29 @@ let toastId = 0;
 const TOAST_DURATION = 3000;
 const MAX_VISIBLE = 5;
 
-function classifyEntry(entry: string): Toast['type'] {
-    if (/homer|walk-off|grand slam|scores/i.test(entry)) return 'result';
-    if (/steals|caught|safe|thrown out|advances|out at/i.test(entry)) return 'result';
-    if (/Double Play|DP|Batter out|Batter safe|Force out/i.test(entry)) return 'result';
-    if (/icon/i.test(entry)) return 'action';
-    if (/replaces|enters|pinch/i.test(entry)) return 'action';
-    if (/Ground Ball|defense decides/i.test(entry)) return 'opponent';
-    if (/^--- /.test(entry)) return 'info';
-    return 'info';
+export function toastType(entry: string): Toast['type'] {
+    // A ground ball hands the next decision to the defense.
+    if (/\bGround Ball\b/.test(entry)) return 'opponent';
+    // The bare swing line stays neutral; the line that follows it (homer,
+    // run scored, out) is the one that carries the result colour.
+    if (entry.startsWith('Swing:')) return 'info';
+    switch (classifyLogEntry(entry)) {
+        case 'homer':
+        case 'score':
+        case 'out':
+        case 'play':
+            return 'result';
+        case 'icon':
+        case 'sub':
+            return 'action';
+        default:
+            return 'info';
+    }
 }
 
 function shouldToast(entry: string): boolean {
     // Skip only pure-math pitch lines — everything else (including Swing + outcome) shows
     if (/^Pitch: \d/.test(entry)) return false;
-    if (/^Pitch Roll:/.test(entry)) return false;
     return true;
 }
 
@@ -64,7 +73,7 @@ export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
                 pendingQueueRef.current.push({
                     id: ++toastId,
                     message: msg,
-                    type: classifyEntry(entry),
+                    type: toastType(entry),
                 });
             }
             prevLogLenRef.current = logLen;

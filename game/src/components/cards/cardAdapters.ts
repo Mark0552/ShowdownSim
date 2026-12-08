@@ -7,6 +7,7 @@
 import type { Card, HitterCard, PitcherCard, FieldPosition, ParsedPosition, PitcherRole } from '../../types/cards';
 import type { PlayerSlot } from '../../engine/gameEngine';
 import type { HitterFinal, PitcherFinal } from '../../sim/simStats';
+import { parsePitcherRole } from '../../data/parsePosition';
 
 /** Parse a Position string like "1B+1, OF+0" into ParsedPosition[]. */
 function parsePositions(posStr: string | undefined | null): ParsedPosition[] {
@@ -26,16 +27,13 @@ function iconsStringToArray(icons: string | null | undefined): string[] {
 }
 
 /** Parse the combined sim-name `${Name} ${Yr} ${Ed} ${#} ${Team}` into
- *  its pieces. Tokens are read from the end so multi-word names work. */
+ *  its pieces. Both the name and the team can be several words ("Devil
+ *  Rays"), so the split is anchored on the year / edition / card-number run
+ *  between them rather than on counting tokens from either end. */
 function parseCombinedName(combined: string): { name: string; year: string; edition: string; cardNum: number; team: string } {
-    const parts = (combined || '').split(' ');
-    if (parts.length < 5) return { name: combined || '', year: '', edition: '', cardNum: 0, team: '' };
-    const team = parts.pop() || '';
-    const cardNum = parseInt(parts.pop() || '0', 10) || 0;
-    const edition = parts.pop() || '';
-    const year = parts.pop() || '';
-    const name = parts.join(' ');
-    return { name, year, edition, cardNum, team };
+    const m = (combined || '').match(/^(.+) ('\d\d) (\S+) (\d+) (.+)$/);
+    if (!m) return { name: combined || '', year: '', edition: '', cardNum: 0, team: '' };
+    return { name: m[1], year: m[2], edition: m[3], cardNum: parseInt(m[4], 10), team: m[5] };
 }
 
 /** Build a Card from a PlayerSlot (live game). */
@@ -127,28 +125,27 @@ export function hitterFinalToCard(h: HitterFinal): HitterCard {
 /** Build a PitcherCard from a PitcherFinal (simulation result row). */
 export function pitcherFinalToCard(p: PitcherFinal): PitcherCard {
     const parsed = parseCombinedName(p.name);
-    const chart = (p as any).chart || {};
-    const rawRole = (p as any).Position as string | undefined;
-    const role: PitcherRole = rawRole === 'Reliever' ? 'Reliever' : rawRole === 'Closer' ? 'Closer' : 'Starter';
+    const chart = p.chart || {};
     return {
         id: p.name,
         name: parsed.name || p.name,
-        team: (p as any).team || parsed.team,
+        team: p.team || parsed.team,
         cardNum: parsed.cardNum,
-        edition: (p as any).edition || parsed.edition,
-        year: (p as any).year || parsed.year,
-        expansion: (p as any).expansion || '',
+        edition: p.edition || parsed.edition,
+        year: p.year || parsed.year,
+        expansion: p.expansion || '',
         points: p.points,
-        control: (p as any).Control ?? 0,
-        ip: (p as any).IP ?? 0,
-        role,
-        hand: (p as any).hand || '',
-        icons: iconsStringToArray((p as any).Icons),
+        control: p.Control ?? 0,
+        ip: p.IP ?? 0,
+        // The raw Position can carry a fielding suffix ("Closer+0").
+        role: parsePitcherRole(p.Position || ''),
+        hand: p.hand || '',
+        icons: iconsStringToArray(p.Icons),
         chart: {
             PU: chart.PU ?? null, SO: chart.SO ?? null, GB: chart.GB ?? null, FB: chart.FB ?? null,
             W: chart.W ?? null, S: chart.S ?? null, DB: chart.DB ?? null, HR: chart.HR ?? null,
         },
-        imagePath: (p as any).imagePath || '',
+        imagePath: p.imagePath || '',
         type: 'pitcher',
     };
 }

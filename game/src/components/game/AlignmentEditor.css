@@ -271,12 +271,6 @@
     min-height: 1em;
 }
 
-.ae-info {
-    color: var(--text-dim);
-    font-size: 12px;
-    font-style: italic;
-}
-
 .ae-warn {
     color: var(--error);
     font-size: 12px;

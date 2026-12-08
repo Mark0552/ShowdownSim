@@ -151,7 +151,6 @@
     .ct-meta span { padding: 1px 4px; }
     .ct-stats { gap: 8px; }
     .ct-stat { font-size: 12px; padding: 2px 5px; }
-    .ct-icons { font-size: 13px; }
     .ct-chart { gap: 4px 6px; }
     .ct-chart th, .ct-chart td { padding: 3px 4px; font-size: 11px; }
 }

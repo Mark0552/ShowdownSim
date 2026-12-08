@@ -22,6 +22,20 @@ interface Props {
     onMenuClick?: () => void;
 }
 
+/** Both layouts have room for exactly this many inning columns. */
+const INNING_COLUMNS = 9;
+
+/**
+ * The innings to draw. Through nine innings that is 1-9; in extra innings
+ * the window slides so the inning being played is always the last column.
+ * Keyed off the frozen display inning so the window does not slide before
+ * the play that ended the previous inning has finished animating.
+ */
+export function visibleInnings(innings: number[], displayInning: number): number[] {
+    const last = Math.max(INNING_COLUMNS, displayInning);
+    return innings.filter(inn => inn > last - INNING_COLUMNS && inn <= last);
+}
+
 /**
  * Centered scoreboard table + outs indicator at the top of the board.
  */
@@ -32,6 +46,7 @@ export default function Scoreboard({
     layout = 'svg', onMenuClick,
 }: Props) {
     const curInnIdx = displayInning - 1;
+    const shownInnings = visibleInnings(innings, displayInning);
     const isBattingTeam = (team: TeamState) =>
         (displayHalfInning === 'top' && team === awayTeam) || (displayHalfInning === 'bottom' && team === homeTeam);
 
@@ -39,7 +54,8 @@ export default function Scoreboard({
         const renderHtmlRow = (team: TeamState, teamName: string) => (
             <tr>
                 <td className="team-col">{teamName.slice(0, 10).toUpperCase()}</td>
-                {innings.slice(0, 9).map((inn, i) => {
+                {shownInnings.map(inn => {
+                    const i = inn - 1;
                     const isCurInning = i === curInnIdx && !isOver;
                     const isBatting = isBattingTeam(team) && isCurInning;
                     const hasBatted = i < curInnIdx || (i === curInnIdx && (
@@ -70,8 +86,8 @@ export default function Scoreboard({
                     <thead>
                         <tr>
                             <th className="team-col">TEAM</th>
-                            {innings.slice(0, 9).map((inn, i) => {
-                                const isCur = i === curInnIdx && !isOver;
+                            {shownInnings.map(inn => {
+                                const isCur = inn - 1 === curInnIdx && !isOver;
                                 return <th key={`h-${inn}`} className={isCur ? 'cur' : ''}>{inn}</th>;
                             })}
                             <th className="r-col">R</th>
@@ -96,7 +112,7 @@ export default function Scoreboard({
     }
 
     const colW = 40, teamW = 100, rhW = 44;
-    const sbTableW = teamW + 9 * colW + rhW; // scoreboard table width (no H column)
+    const sbTableW = teamW + INNING_COLUMNS * colW + rhW; // scoreboard table width (no H column)
     const innW = 96; // outs section only (inning/halfInning indicated on scoreboard itself)
     const gapBetween = 16;
     const unitW = sbTableW + gapBetween + innW;
@@ -108,7 +124,8 @@ export default function Scoreboard({
         <g>
             <rect x={unitX} y={ry} width={teamW} height={rowH} fill="#0c1a40"/>
             <text x={unitX + teamW / 2} y={ry + 16} textAnchor="middle" fontSize="12" fill="#8aade0" fontWeight="normal" fontFamily="Arial">{teamName.slice(0, 10).toUpperCase()}</text>
-            {innings.slice(0, 9).map((inn, i) => {
+            {shownInnings.map((inn, col) => {
+                const i = inn - 1;
                 const isCurInning = i === curInnIdx && !isOver;
                 const isBatting = isBattingTeam(team) && isCurInning;
                 // Team has batted (or is batting) in inning i+1?
@@ -120,46 +137,47 @@ export default function Scoreboard({
                 const displayVal = !hasBatted
                     ? undefined
                     : (isBatting && val === undefined ? 0 : val);
-                const cellFill = isBatting ? 'rgba(212,160,24,0.35)' : (i % 2 === 0 ? '#0a1830' : '#071024');
+                const cellFill = isBatting ? 'rgba(212,160,24,0.35)' : (col % 2 === 0 ? '#0a1830' : '#071024');
                 const textFill = displayVal !== undefined ? (isBatting ? '#fff' : '#c8d8f8') : '#1e3a7a';
                 return (
                     <g key={`r-${ry}-${inn}`}>
-                        <rect x={unitX + teamW + i * colW} y={ry} width={colW} height={rowH} fill={cellFill}/>
-                        <text x={unitX + teamW + i * colW + colW / 2} y={ry + 16} textAnchor="middle" fontSize="14" fill={textFill} fontWeight="normal" fontFamily="Arial">{displayVal ?? '—'}</text>
+                        <rect x={unitX + teamW + col * colW} y={ry} width={colW} height={rowH} fill={cellFill}/>
+                        <text x={unitX + teamW + col * colW + colW / 2} y={ry + 16} textAnchor="middle" fontSize="14" fill={textFill} fontWeight="normal" fontFamily="Arial">{displayVal ?? '—'}</text>
                     </g>
                 );
             })}
-            <rect x={unitX + teamW + 9 * colW} y={ry} width={rhW} height={rowH} fill="#3a0a0a"/>
-            <text x={unitX + teamW + 9 * colW + rhW / 2} y={ry + 16} textAnchor="middle" fontSize="16" fill="white" fontWeight="normal" fontFamily="Impact">{team === awayTeam ? displayScore.away : displayScore.home}</text>
+            <rect x={unitX + teamW + INNING_COLUMNS * colW} y={ry} width={rhW} height={rowH} fill="#3a0a0a"/>
+            <text x={unitX + teamW + INNING_COLUMNS * colW + rhW / 2} y={ry + 16} textAnchor="middle" fontSize="16" fill="white" fontWeight="normal" fontFamily="Impact">{team === awayTeam ? displayScore.away : displayScore.home}</text>
         </g>
     );
 
     const innX = unitX + sbTableW + gapBetween; // inning section start
+    const curCol = shownInnings.indexOf(displayInning);
     return (
         <g>
             {/* Scoreboard header */}
             <rect x={unitX} y={sbY} width={teamW} height={hdrH} rx="2" fill="#002868"/>
             <text x={unitX + teamW / 2} y={sbY + 14} textAnchor="middle" fontSize="10" fill="white" fontWeight="normal" fontFamily="Arial">TEAM</text>
-            {innings.slice(0, 9).map((inn, i) => {
-                const isCur = i === curInnIdx && !isOver;
+            {shownInnings.map((inn, col) => {
+                const isCur = inn - 1 === curInnIdx && !isOver;
                 return (
                     <g key={`hdr-${inn}`}>
-                        <rect x={unitX + teamW + i * colW} y={sbY} width={colW} height={hdrH}
-                            fill={isCur ? '#3a2a00' : (i % 2 === 0 ? '#002868' : '#001e50')}
+                        <rect x={unitX + teamW + col * colW} y={sbY} width={colW} height={hdrH}
+                            fill={isCur ? '#3a2a00' : (col % 2 === 0 ? '#002868' : '#001e50')}
                             stroke={isCur ? '#d4a018' : 'none'} strokeWidth={isCur ? 1.5 : 0}/>
-                        <text x={unitX + teamW + i * colW + colW / 2} y={sbY + 14} textAnchor="middle"
+                        <text x={unitX + teamW + col * colW + colW / 2} y={sbY + 14} textAnchor="middle"
                             fontSize="10" fill={isCur ? '#d4a018' : '#c8d8f8'} fontWeight="normal" fontFamily="Arial">{inn}</text>
                     </g>
                 );
             })}
-            <rect x={unitX + teamW + 9 * colW} y={sbY} width={rhW} height={hdrH} rx="2" fill="#9a0000"/>
-            <text x={unitX + teamW + 9 * colW + rhW / 2} y={sbY + 14} textAnchor="middle" fontSize="10" fill="white" fontWeight="normal" fontFamily="Arial">R</text>
+            <rect x={unitX + teamW + INNING_COLUMNS * colW} y={sbY} width={rhW} height={hdrH} rx="2" fill="#9a0000"/>
+            <text x={unitX + teamW + INNING_COLUMNS * colW + rhW / 2} y={sbY + 14} textAnchor="middle" fontSize="10" fill="white" fontWeight="normal" fontFamily="Arial">R</text>
             {/* Team rows */}
             {renderRow(awayTeam, awayName, sbY + hdrH + 1)}
             {renderRow(homeTeam, homeName, sbY + hdrH + 1 + rowH + 1)}
             {/* Gold border overlay on entire current inning column */}
-            {!isOver && curInnIdx < 9 && (
-                <rect x={unitX + teamW + curInnIdx * colW} y={sbY} width={colW} height={hdrH + 2 + rowH * 2 + 1}
+            {!isOver && curCol >= 0 && (
+                <rect x={unitX + teamW + curCol * colW} y={sbY} width={colW} height={hdrH + 2 + rowH * 2 + 1}
                     fill="none" stroke="#d4a018" strokeWidth="2" rx="2" />
             )}
 

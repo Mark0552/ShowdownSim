@@ -101,6 +101,7 @@ export default function DefenseSetupModal({
             headerExtra={headerExtra}
             closeOnBackdrop={false}
             panelClassName="dsm-panel-wide"
+            lowZ
         >
             <AlignmentEditor
                 state={state}
