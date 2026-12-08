@@ -368,7 +368,7 @@ export default function LoginPage({ onLogin }: Props) {
                 {view === 'verify-otp' && (
                     <form onSubmit={handleVerifyOtp} noValidate>
                         <div className="login-success-card">
-                            <div className="login-success-icon">&#9993;</div>
+                            <div className="login-success-icon" aria-hidden="true">&#9993;&#xFE0E;</div>
                             <p>We sent a verification code to</p>
                             <p className="login-success-email">{email}</p>
                             <p>Enter it below to confirm your email and finish signing up.</p>
@@ -434,7 +434,7 @@ export default function LoginPage({ onLogin }: Props) {
                 {view === 'reset-verify' && (
                     <form onSubmit={handleResetVerify} noValidate>
                         <div className="login-success-card">
-                            <div className="login-success-icon">&#9993;</div>
+                            <div className="login-success-icon" aria-hidden="true">&#9993;&#xFE0E;</div>
                             <p>If <span className="login-success-email">{email}</span> is registered, a 6-digit code is on its way.</p>
                             <p>Enter the code and pick a new password.</p>
                         </div>
