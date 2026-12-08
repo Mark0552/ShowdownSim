@@ -93,6 +93,40 @@
 
 .clear-btn:hover { background: var(--error); color: white; border-color: var(--error); }
 
+/* Lineup status, next to the name: a count of what still blocks play (tap
+   to list it) or a "Playable" mark. Sits in the name row so it costs no
+   extra header height on a phone. */
+.tb-issues-btn {
+    flex-shrink: 0;
+    background: transparent;
+    color: var(--error);
+    border-color: var(--error);
+    white-space: nowrap;
+}
+
+.tb-issues-btn:hover,
+.tb-issues-btn[aria-expanded="true"] { background: var(--error); color: white; }
+
+.tb-playable {
+    flex-shrink: 0;
+    color: var(--success);
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.tb-issues {
+    flex-shrink: 0;
+    max-height: 30vh;
+    overflow-y: auto;
+    padding: 8px 20px 8px 38px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border);
+    color: var(--error);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
 .tb-body {
     display: grid;
     /* sidebar = 2 cards + gaps + padding */
@@ -263,6 +297,10 @@
     .header-stat { font-size: 14px; }
     .tb-header-stats .divider { display: none; }
     .header-btn { padding: 8px 12px; font-size: 13px; min-height: 40px; }
+    /* The stats row is already full at phone widths; a longer Save label
+       would push Clear onto a second line. */
+    .save-draft-word { display: none; }
+    .tb-issues { padding: 8px 12px 8px 30px; font-size: 12px; }
 
     /* Body: 2-column / 2-row grid identical in shape to desktop, just
        narrower. Catalog top-left fills 1fr; sidebar (starters/bullpen/

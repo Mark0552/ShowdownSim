@@ -190,6 +190,11 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     const [saving, setSaving] = useState(false);
     const [lineupName, setLineupName] = useState(editingLineup?.name || '');
 
+    // Why the lineup can't be played yet, so problems are fixed here rather
+    // than discovered in the lobby. Collapsed to a count until asked for.
+    const { validation } = teamStore;
+    const [issuesOpen, setIssuesOpen] = useState(false);
+
     const handleSave = async () => {
         const name = lineupName.trim() || prompt('Lineup name:');
         if (!name) return;
@@ -241,6 +246,19 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         onChange={e => setLineupName(e.target.value)}
                         placeholder="Lineup name..."
                     />
+                    {validation.valid ? (
+                        <span className="tb-playable">&#10003; Playable</span>
+                    ) : (
+                        <button
+                            type="button"
+                            className="header-btn tb-issues-btn"
+                            onClick={() => setIssuesOpen(open => !open)}
+                            aria-expanded={issuesOpen}
+                            aria-controls="tb-issues"
+                        >
+                            {validation.errors.length} {validation.errors.length === 1 ? 'issue' : 'issues'}
+                        </button>
+                    )}
                 </div>
                 <div className="tb-header-stats">
                     <span className={`header-stat ${teamStore.team.slots.length !== 20 ? 'over-cap' : ''}`}>
@@ -252,7 +270,9 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                     </span>
                     <span className="divider">|</span>
                     <button className="header-btn save-btn" onClick={handleSave} disabled={saving}>
-                        {saving ? 'Saving...' : 'Save'}
+                        {/* An unplayable lineup can still be saved to finish
+                            later; the label says that is what is happening. */}
+                        {saving ? 'Saving...' : validation.valid ? 'Save' : <>Save<span className="save-draft-word"> draft</span></>}
                     </button>
                     <button className="header-btn clear-btn" onClick={() => {
                         if (teamStore.team.slots.length === 0 || confirm('Clear entire roster?')) {
@@ -261,6 +281,12 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                     }}>Clear</button>
                 </div>
             </header>
+
+            {issuesOpen && !validation.valid && (
+                <ul className="tb-issues" id="tb-issues">
+                    {validation.errors.map((error, i) => <li key={i}>{error}</li>)}
+                </ul>
+            )}
 
             <div className="tb-body">
                 <div className="tb-catalog">

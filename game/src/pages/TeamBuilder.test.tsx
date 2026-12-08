@@ -112,6 +112,59 @@ function fakeDataTransfer() {
     };
 }
 
+/** A legal 20-player roster: nine starters, four SP, three RP, four bench bats. */
+function legalRoster(): TeamAction[] {
+    const lineup: [string, FieldPosition][] = [
+        ['C', 'C'], ['1B', '1B'], ['2B', '2B'], ['3B', '3B'], ['SS', 'SS'],
+        ['LF-RF-1', 'LF'], ['LF-RF-2', 'RF'], ['CF', 'CF'], ['DH', 'DH'],
+    ];
+    return [
+        ...lineup.map(([slotKey, position]) => add(hitter(`Starter ${slotKey}`, position), slotKey)),
+        ...[1, 2, 3, 4].map(i => add(pitcher(`SP ${i}`, 'Starter'), `Starter-${i}`)),
+        ...[1, 2, 3].map(i => add(pitcher(`RP ${i}`, 'Reliever'), 'Reliever')),
+        ...[1, 2, 3, 4].map(i => add(hitter(`Backup ${i}`, 'DH'), 'bench')),
+    ];
+}
+
+describe('lineup status', () => {
+    test('an unfinished roster shows how many issues block play, and lists them on request', () => {
+        const { one, all, container } = renderBuilder([add(SS_A, 'SS')]);
+        const badge = one('.tb-issues-btn');
+        // 19 players short, plus the 12 required slots still empty.
+        expect(badge.textContent).toBe('13 issues');
+        expect(container.querySelector('.tb-issues')).toBeNull();
+
+        fireEvent.click(badge);
+        const issues = all('.tb-issues li').map(li => li.textContent);
+        expect(issues).toHaveLength(13);
+        expect(issues).toContain('Need exactly 20 players (have 1)');
+        expect(issues).toContain('Empty slot: C');
+        expect(issues).not.toContain('Empty slot: SS');
+
+        fireEvent.click(badge);
+        expect(container.querySelector('.tb-issues')).toBeNull();
+    });
+
+    test('an unplayable lineup can still be saved, labelled as a draft', () => {
+        const { one } = renderBuilder([add(SS_A, 'SS')]);
+        expect(one('.save-btn').textContent).toBe('Save draft');
+        expect((one('.save-btn') as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    test('a complete, legal roster shows as playable with a plain Save', () => {
+        const { one, container } = renderBuilder(legalRoster());
+        expect(one('.tb-playable').textContent).toContain('Playable');
+        expect(container.querySelector('.tb-issues-btn')).toBeNull();
+        expect(one('.save-btn').textContent).toBe('Save');
+    });
+
+    test('the count follows the roster as it changes', () => {
+        const { one, rosterCell } = renderBuilder(legalRoster());
+        fireEvent.click(rosterCell('Backup 1').querySelector('.mobile-ctl-x')!);
+        expect(one('.tb-issues-btn').textContent).toBe('1 issue');
+    });
+});
+
 describe('filling first base', () => {
     const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
     const SLUGGER = hitter('DH Slugger', 'DH', 400);
