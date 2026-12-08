@@ -562,3 +562,26 @@ describe('game-over card', () => {
     });
 });
 
+describe('mobile waiting bar', () => {
+    const waiting = (recentLog?: string[]) => {
+        const state = makeState({ phase: 'swing' });
+        return render(
+            <ActionButtons layout="html" state={state} myRole="home" isMyTurn={false} onAction={vi.fn()}
+                battingTeam={state.awayTeam} fieldingTeam={state.homeTeam} hasRunners={false}
+                outcomeNames={{}} onShowSubPanel={vi.fn()} recentLog={recentLog} />,
+        ).container;
+    };
+
+    it('lists the latest plays above the waiting message', () => {
+        const c = waiting(['Swing: 15 -> Single', 'Hitter a2 vs Pitcher hP', 'Pitch: 3 + 4 = 7 vs OB 10']);
+        expect(Array.from(c.querySelectorAll('.gb-m-actions-log li')).map(li => li.textContent))
+            .toEqual(['Swing: 15 -> Single', 'Hitter a2 vs Pitcher hP', 'Pitch: 3 + 4 = 7 vs OB 10']);
+        expect(c.querySelector('.gb-m-actions-wait')?.textContent).toBe('Batter swinging...');
+    });
+
+    it('is just the message before anything has happened', () => {
+        const c = waiting([]);
+        expect(c.querySelector('.gb-m-actions-log')).toBeNull();
+        expect(c.querySelector('.gb-m-actions-wait')?.textContent).toBe('Batter swinging...');
+    });
+});

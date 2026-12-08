@@ -45,6 +45,10 @@ interface ActionButtonsProps {
      *  when there is no next series game to ready up for. */
     onExit?: () => void;
     onShowBoxScore?: () => void;
+    /** Mobile: the last few lines of the (frozen) game log, shown above the
+     *  waiting message — the phone board has no log footer, so this is the
+     *  waiting player's record of what just happened. */
+    recentLog?: string[];
     /** "svg" (default) renders SVG groups inside the parent game-board SVG
      *  using the fixed BOT_Y/CX coordinates. "html" renders a flex-wrap
      *  list of native HTML buttons sized for mobile portrait. */
@@ -198,7 +202,7 @@ function GSubButton({ x, y, w, h, title, math, onClick }: {
 }
 
 /** All phase-specific action button groups rendered as an SVG <g> element */
-export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, oppName, onExit, onShowBoxScore, layout = 'svg' }: ActionButtonsProps) {
+export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, oppName, onExit, onShowBoxScore, recentLog, layout = 'svg' }: ActionButtonsProps) {
     const curBatter = getCurrentBatter(state);
     const curPitcher = getCurrentPitcher(state);
     const ctrl = curPitcher.control || 0;
@@ -275,7 +279,16 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 steal_resolve: 'Defense deciding throw...',
                 result_icons: 'Deciding on icon use...',
             };
-            return <div className="gb-m-actions-wait">{waitMsg[state.phase] || 'Waiting for opponent...'}</div>;
+            const msg = <div className="gb-m-actions-wait">{waitMsg[state.phase] || 'Waiting for opponent...'}</div>;
+            if (!recentLog || recentLog.length === 0) return msg;
+            return (
+                <div className="gb-m-actions-waiting">
+                    <ol className="gb-m-actions-log" aria-label="Recent plays">
+                        {recentLog.map((line, i) => <li key={`${i}-${line}`}>{line}</li>)}
+                    </ol>
+                    {msg}
+                </div>
+            );
         }
 
         // My turn — phase switch.

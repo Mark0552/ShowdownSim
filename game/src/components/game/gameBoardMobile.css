@@ -109,6 +109,35 @@
     border-top: none;
     padding: 16px 12px;
 }
+
+/* Opponent's turn: the last few log lines above the waiting message, so
+   the bar says what just happened instead of holding one italic line. */
+.gb-m-action-bar-actions .gb-m-actions-waiting {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 100%;
+    padding: 6px 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.gb-m-actions-waiting .gb-m-actions-wait {
+    padding: 4px 0 0;
+}
+.gb-m-actions-log {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font: 11px/1.35 'Consolas', 'Courier New', monospace;
+    color: #6a8aba;
+}
+.gb-m-actions-log li {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.gb-m-actions-log li:last-child { color: #c8d8f8; }
 .gb-m-action-bar-actions .gb-m-actions-gameover {
     border-top: none;
     height: 100%;

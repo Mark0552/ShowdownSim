@@ -1346,6 +1346,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             oppName={myRole === 'home' ? awayName : homeName}
                             onExit={onExit}
                             onShowBoxScore={() => setShowStats(true)}
+                            recentLog={displayedGameLog.slice(-3)}
                         />
                     </div>
                 </div>
