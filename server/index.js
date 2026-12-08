@@ -16,6 +16,11 @@
  *   server -> client
  *     joined, waiting                  the join was accepted; no game yet
  *     game_state { state, turn, runnerMovements? }
+ *                                      runnerMovements is sent with every
+ *                                      state an action produced and is the
+ *                                      whole list to animate, even when
+ *                                      empty; a state sent on (re)join has
+ *                                      no such field
  *     draft_waiting, draft_ready_update, draft_state, draft_complete,
  *     set_lineup_update                the draft-mode counterparts
  *     player_left, player_joined       the opponent's connection came or went

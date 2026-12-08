@@ -49,6 +49,23 @@ describe('client-supplied game setup', () => {
     });
 });
 
+describe('runner movements', () => {
+    test('every state an action produces carries the movement list, even an empty one', async () => {
+        // The client animates exactly this list when the field is there and
+        // works the movements out for itself only when it is not.
+        const { home, away } = await startGame();
+        assert.equal('runnerMovements' in home.latestState(), false, 'a state sent on join has no list');
+
+        home.action({ type: 'ROLL_STARTERS' });
+        for (const client of [home, away]) {
+            const message = await client.next('game_state');
+            assert.deepEqual(message.runnerMovements, [], 'nobody moves on the starting-pitcher roll');
+        }
+        home.close();
+        away.close();
+    });
+});
+
 describe('actions outside their phase or side', () => {
     /** Play legal actions until `reached(state)`; returns that game_state message. */
     async function playUntil(clients, reached) {
