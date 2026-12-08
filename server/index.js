@@ -667,9 +667,11 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
         return;
     }
     if (stateJustSet) {
-        room.broadcast(stateMessage(room));
+        for (const player of room.players.values()) {
+            send(player.ws, stateMessage(room, player.role));
+        }
     } else {
-        send(ws, stateMessage(room));
+        send(ws, stateMessage(room, role));
         room.broadcast({ type: 'player_joined', userId }, userId);
     }
 
@@ -684,16 +686,63 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
     }
 }
 
-/** The room's state as the message a client expects for that kind of state. */
-function stateMessage(room) {
+/**
+ * The room's state as the message a client expects for that kind of state,
+ * limited to what the player in `role` may see.
+ */
+function stateMessage(room, role) {
     const state = room.state;
     if (state.type === 'draft') {
         return { type: 'draft_state', state, turn: whoseDraftTurn(state) };
     }
     if (state.type === 'setting_lineup') {
-        return { type: 'draft_complete', state };
+        return { type: 'draft_complete', state: settingLineupView(state, role) };
     }
     return { type: 'game_state', state, turn: whoseTurn(state) };
+}
+
+/**
+ * The set-lineup state as one player may see it. A submitted lineup is
+ * private until play starts: its rotation order decides which starter the
+ * shared starting-pitcher roll gives each team, so the player who submits
+ * second must not be able to read it and line up against it. Before
+ * submission a lineup is only the default built from the public draft picks.
+ */
+function settingLineupView(state, role) {
+    const opponent = role === 'home' ? 'away' : 'home';
+    if (!state[`${opponent}Submitted`]) return state;
+    const view = { ...state };
+    delete view[`${opponent}Lineup`];
+    return view;
+}
+
+/**
+ * Rebuild a validated lineup submission from server data. The submission
+ * decides only what the set-lineup screen lets a player change: fielding
+ * positions, batting order and rotation order. Every card comes from the
+ * card pool and the starter/bench split from the draft, so a modified client
+ * can neither alter a card's stats nor start a hitter it drafted to the
+ * bench at a fifth of the cost.
+ */
+function canonicalDraftLineup(submitted, current, draftTeam, cards) {
+    const byId = new Map(cards.map(card => [card.id, card]));
+    const benchIds = new Set(draftTeam.benchHitters);
+    const slots = submitted.slots.map((slot) => {
+        const card = byId.get(slot.card.id);
+        const onBench = slot.assignedPosition === 'bench';
+        if (card.type === 'hitter' && onBench !== benchIds.has(card.id)) {
+            throw new Error(onBench
+                ? `${card.name} was drafted as a starter and cannot be moved to the bench`
+                : `${card.name} was drafted to the bench and cannot start`);
+        }
+        return {
+            card,
+            assignedPosition: slot.assignedPosition,
+            battingOrder: slot.battingOrder ?? null,
+            isBackup: onBench,
+        };
+    });
+    return { ...current, slots };
 }
 
 function fetchGameRow(gameId) {
@@ -881,32 +930,40 @@ function handleDraftAction(ws, action, userId, room) {
 
     if (actionType === 'SUBMIT_LINEUP') {
         if (room.state?.type !== 'setting_lineup') {
-            send(ws, { type: 'error', message: 'Not in setting-lineup phase' });
+            rejectAction(ws, 'Not in setting-lineup phase');
             return;
         }
-        const submitted = action.lineup;
+        const lineupKey = `${role}Lineup`;
+        const submittedKey = `${role}Submitted`;
+        // A submission is final: the opponent may already be arranging their
+        // own lineup knowing this one is in. (Also what a double-clicked
+        // submit button runs into.)
+        if (room.state[submittedKey]) {
+            rejectAction(ws, 'Lineup already submitted');
+            return;
+        }
+        const cards = getAllCards();
         const draftTeam = room.state.draft[role];
+        let lineup;
         try {
-            validateSubmittedLineup(submitted, draftTeam, getAllCards());
+            const validated = validateSubmittedLineup(action.lineup, draftTeam, cards);
+            lineup = canonicalDraftLineup(validated, room.state[lineupKey], draftTeam, cards);
         } catch (e) {
             send(ws, { type: 'error', message: e.message });
             return;
         }
-        // Update the player's lineup + mark submitted
-        const lineupKey = `${role}Lineup`;
-        const submittedKey = `${role}Submitted`;
         room.state = {
             ...room.state,
-            [lineupKey]: submitted,
+            [lineupKey]: lineup,
             [submittedKey]: true,
         };
-        room.broadcast({ type: 'set_lineup_update', state: room.state });
+        for (const player of room.players.values()) {
+            send(player.ws, { type: 'set_lineup_update', state: settingLineupView(room.state, player.role) });
+        }
 
         // Both submitted? Initialize the play state.
         if (room.state.homeSubmitted && room.state.awaySubmitted) {
-            startPlayFromSubmittedLineups(room).catch(err => {
-                console.error('Failed to start play from drafted lineups:', err);
-            });
+            startPlayFromSubmittedLineups(room);
         } else {
             persistRoom(room);
         }
@@ -992,42 +1049,29 @@ function completeDraft(room) {
  * the same path lineup-mode games take, then transition the room + DB to
  * status='in_progress' and broadcast game_state.
  *
- * Series context: drafted games support series too. We follow the same
- * authoritative-context pattern lineup-mode uses — read from games + series
- * rows so the rotation formula has reliable inputs even on a server restart.
+ * Synchronous on purpose: with no await between the second submission and
+ * the new state, nothing can start the game twice. A drafted game is always
+ * game 1 (later series games reuse the drafted teams through the lineup
+ * path), so there is no series context to load.
  */
-async function startPlayFromSubmittedLineups(room) {
+function startPlayFromSubmittedLineups(room) {
     const { homeLineup, awayLineup } = room.state;
 
-    // Fetch series context for game 2+ (mirrors handleJoinGame's lineup path).
-    let seriesContext = null;
-    if (supabase) {
-        try {
-            const { data: gameRow } = await supabase
-                .from('games')
-                .select('series_id, game_number')
-                .eq('id', room.gameId).single();
-            if (gameRow?.series_id && (gameRow?.game_number || 1) > 1) {
-                const { data: series } = await supabase
-                    .from('series')
-                    .select('home_user_id, starter_offset, reliever_history')
-                    .eq('id', gameRow.series_id).single();
-                seriesContext = {
-                    gameNumber: gameRow.game_number,
-                    homeStarterOffset: series?.starter_offset || 1,
-                    awayStarterOffset: series?.starter_offset || 1,
-                    relieverHistory: series?.reliever_history || { creator: {}, opponent: {} },
-                    creatorUserId: series?.home_user_id || null,
-                };
-            }
-        } catch (e) {
-            console.warn('Series context fetch failed at draft completion:', e.message);
-        }
+    let playState;
+    try {
+        playState = initializeGame(homeLineup, awayLineup, room.homeUserId, room.awayUserId, null);
+    } catch (err) {
+        console.error(`Could not start play from drafted lineups (game ${room.gameId}):`, err);
+        // Reopen both lineups rather than leave the players on "Starting
+        // game..." with nothing coming.
+        room.state = { ...room.state, homeSubmitted: false, awaySubmitted: false };
+        persistRoom(room);
+        room.broadcast({
+            type: 'error',
+            message: 'Could not start the game from the submitted lineups. Rejoin and submit them again.',
+        });
+        return;
     }
-
-    const playState = initializeGame(
-        homeLineup, awayLineup, room.homeUserId, room.awayUserId, seriesContext,
-    );
     // Preserve the drafted lineups in the play state. Lineup-mode series
     // games carry the lineup forward through home/away_lineup_id (FK to the
     // lineups table); drafted teams aren't saved there, so we have to keep

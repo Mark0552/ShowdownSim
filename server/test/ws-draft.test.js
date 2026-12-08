@@ -150,6 +150,132 @@ describe('draft picks', () => {
     });
 });
 
+/** The lineup with two slots' positions (and batting orders) exchanged. */
+function swapSlots(lineup, positionA, positionB) {
+    const a = lineup.slots.find(s => s.assignedPosition === positionA);
+    const b = lineup.slots.find(s => s.assignedPosition === positionB);
+    return {
+        ...lineup,
+        slots: lineup.slots.map((s) => {
+            if (s === a) return { ...s, assignedPosition: b.assignedPosition, battingOrder: b.battingOrder, isBackup: b.isBackup };
+            if (s === b) return { ...s, assignedPosition: a.assignedPosition, battingOrder: a.battingOrder, isBackup: a.isBackup };
+            return s;
+        }),
+    };
+}
+const cardAt = (lineup, position) => lineup.slots.find(s => s.assignedPosition === position).card.id;
+
+describe('setting lineups after the draft', () => {
+    test('a submitted lineup is not shown to the opponent', async () => {
+        const game = await atSetLineup();
+        // Rotation order is the hidden information: the starting-pitcher
+        // roll picks the same rotation slot for both teams.
+        const mine = swapSlots(game.homeView.homeLineup, 'Starter-1', 'Starter-2');
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: mine });
+
+        const homeUpdate = await game.home.next('set_lineup_update');
+        assert.equal(homeUpdate.state.homeSubmitted, true);
+        assert.equal(cardAt(homeUpdate.state.homeLineup, 'Starter-1'), cardAt(mine, 'Starter-1'));
+
+        const awayUpdate = await game.away.next('set_lineup_update');
+        assert.equal(awayUpdate.state.homeSubmitted, true);
+        assert.equal(awayUpdate.state.awaySubmitted, false);
+        assert.equal('homeLineup' in awayUpdate.state, false, "the opponent's submission stays private");
+        assert.ok(awayUpdate.state.awayLineup.slots.length === 20, 'their own lineup is still there');
+
+        // The same holds when the opponent reconnects.
+        game.away.close();
+        const awayAgain = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        const rejoined = (await awayAgain.next('draft_complete')).state;
+        assert.equal(rejoined.homeSubmitted, true);
+        assert.equal('homeLineup' in rejoined, false);
+        awayAgain.close();
+        game.home.close();
+    });
+
+    test('a lineup cannot be submitted a second time', async () => {
+        const game = await atSetLineup();
+        const first = game.homeView.homeLineup;
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: first });
+        await game.home.next('set_lineup_update');
+
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: swapSlots(first, 'Starter-1', 'Starter-2') });
+        assert.match((await game.home.next('action_rejected')).message, /already submitted/i);
+        await game.away.sync();
+        assert.equal(game.home.peek('error').length, 0, 'a double-clicked submit is not an error');
+
+        // Play starts from the first submission.
+        game.away.action({ type: 'SUBMIT_LINEUP', lineup: game.awayView.awayLineup });
+        const started = (await game.away.next('game_state')).state;
+        assert.equal(cardAt(started.homeLineup, 'Starter-1'), cardAt(first, 'Starter-1'));
+        game.home.close();
+        game.away.close();
+    });
+
+    test('card stats come from the server, whatever the submission claims', async () => {
+        const game = await atSetLineup();
+        const honest = game.homeView.homeLineup;
+        const leadoff = honest.slots.find(s => s.battingOrder === 1);
+        const doctored = {
+            ...honest,
+            slots: honest.slots.map(s => (s !== leadoff ? s : {
+                ...s,
+                card: { ...s.card, onBase: 20, speed: 30, icons: ['V', 'S', 'HR'], chart: { ...s.card.chart, SO: null, GB: null, FB: null, HR: '1+' } },
+            })),
+        };
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: doctored });
+        game.away.action({ type: 'SUBMIT_LINEUP', lineup: game.awayView.awayLineup });
+
+        const started = (await game.home.next('game_state')).state;
+        const batter = started.homeTeam.lineup.find(p => p.cardId === leadoff.card.id);
+        assert.equal(batter.onBase, leadoff.card.onBase);
+        assert.equal(batter.speed, leadoff.card.speed);
+        assert.deepEqual(batter.icons, leadoff.card.icons);
+        assert.deepEqual(batter.chart, leadoff.card.chart);
+        game.home.close();
+        game.away.close();
+    });
+
+    test('a bench pick cannot be submitted as a starter', async () => {
+        const game = await atSetLineup();
+        // Bench hitters are drafted at a fifth of their cost; the set-lineup
+        // screen keeps them on the bench.
+        const promoted = swapSlots(game.homeView.homeLineup, 'DH', 'bench');
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: promoted });
+        assert.match((await game.home.next('error')).message, /bench/i);
+        await game.away.sync();
+        assert.equal(game.away.peek('set_lineup_update').length, 0);
+
+        // The seat is still open for a legal lineup.
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: game.homeView.homeLineup });
+        assert.equal((await game.home.next('set_lineup_update')).state.homeSubmitted, true);
+        game.home.close();
+        game.away.close();
+    });
+
+    test('the game starts once, with the row saved as in progress', async () => {
+        const game = await atSetLineup();
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: game.homeView.homeLineup });
+        // Double-clicked submit from the second player.
+        game.away.action({ type: 'SUBMIT_LINEUP', lineup: game.awayView.awayLineup });
+        game.away.action({ type: 'SUBMIT_LINEUP', lineup: game.awayView.awayLineup });
+
+        const started = await game.home.next('game_state');
+        assert.equal(started.state.phase, 'sp_roll');
+        assert.equal(started.state.homeTeam.userId, game.homeId);
+        assert.equal(started.state.awayTeam.userId, game.awayId);
+        await game.away.sync();
+        await game.home.sync();
+        assert.equal(game.home.peek('game_state').length, 0, 'one start, one broadcast');
+        assert.equal(game.home.peek('error').length + game.away.peek('error').length, 0);
+
+        await waitFor(() => game.row.status === 'in_progress', 'the play state to be saved');
+        assert.equal(game.row.state.phase, 'sp_roll');
+        game.home.close();
+        game.away.close();
+    });
+});
+
 describe('joining a draft-mode game', () => {
     test('before the draft, a joiner is told to ready up', async () => {
         const { gameId, homeId } = seedDraftGame();
