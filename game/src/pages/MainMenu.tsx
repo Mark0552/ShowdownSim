@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { signOut } from '../lib/auth';
 import './MainMenu.css';
 
@@ -8,8 +9,18 @@ interface Props {
 }
 
 export default function MainMenu({ username, onNavigate, onLogout }: Props) {
+    const [logoutError, setLogoutError] = useState('');
+
     const handleLogout = async () => {
-        await signOut();
+        setLogoutError('');
+        try {
+            await signOut();
+        } catch {
+            // The session is still active (sign-out needs the server), so
+            // stay on the menu and say so rather than show the login page.
+            setLogoutError('Could not sign out. Check your connection and try again.');
+            return;
+        }
         onLogout();
     };
 
@@ -78,6 +89,7 @@ export default function MainMenu({ username, onNavigate, onLogout }: Props) {
                 </div>
 
                 <button className="menu-logout" onClick={handleLogout}>Sign Out</button>
+                {logoutError && <p className="menu-error" role="alert">{logoutError}</p>}
             </div>
         </div>
     );

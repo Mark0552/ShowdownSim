@@ -347,8 +347,12 @@ export function subscribeToMyGames(callback: () => void): RealtimeChannel {
 }
 
 export function subscribeToLobby(callback: (games: GameRow[]) => void): RealtimeChannel {
+    // A refetch that fails keeps the list the caller already has; the next
+    // change event tries again.
+    const refetch = () => { getOpenGames().then(callback).catch(() => { /* transient */ }); };
+
     // Initial fetch + subscribe to changes
-    getOpenGames().then(callback);
+    refetch();
 
     return supabase
         .channel('lobby')
@@ -361,9 +365,7 @@ export function subscribeToLobby(callback: (games: GameRow[]) => void): Realtime
             schema: 'public',
             table: 'games',
             filter: 'status=eq.waiting',
-        }, () => {
-            getOpenGames().then(callback);
-        })
+        }, refetch)
         .subscribe();
 }
 

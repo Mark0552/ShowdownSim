@@ -41,6 +41,7 @@ function readHash(): { page: Page | null; gameId: string | null } {
 export default function App() {
     const [cards, setCards] = useState<Card[]>([]);
     const [cardsLoading, setCardsLoading] = useState(true);
+    const [cardsError, setCardsError] = useState(false);
     const [page, setPageState] = useState<Page>('login');
     const [username, setUsername] = useState('');
     const [editingLineup, setEditingLineup] = useState<SavedLineup | null>(null);
@@ -62,12 +63,20 @@ export default function App() {
         }
     }, []);
 
-    useEffect(() => {
+    const loadCardData = useCallback(() => {
+        setCardsError(false);
         loadCards().then(({ all }) => {
             setCards(all);
             setCardsLoading(false);
+        }).catch((err) => {
+            // Nothing in the app works without the card pool, so this
+            // screen stays up — but with a way to try again.
+            console.error('Failed to load card data', err);
+            setCardsError(true);
         });
     }, []);
+
+    useEffect(() => { loadCardData(); }, [loadCardData]);
 
     useEffect(() => {
         getUser().then((user) => {
@@ -155,8 +164,20 @@ export default function App() {
 
     if (cardsLoading) {
         return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-                <div style={{ color: 'var(--text-dim)', fontSize: 18 }}>Loading cards...</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, justifyContent: 'center', alignItems: 'center', height: '100vh', padding: 24, textAlign: 'center' }}>
+                {cardsError ? (
+                    <>
+                        <div style={{ color: 'var(--text-dim)', fontSize: 18 }}>
+                            Could not load the card data. Check your connection and try again.
+                        </div>
+                        <button
+                            onClick={loadCardData}
+                            style={{ minHeight: 44, padding: '10px 24px', fontSize: 16, background: 'var(--accent)', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer' }}
+                        >Retry</button>
+                    </>
+                ) : (
+                    <div style={{ color: 'var(--text-dim)', fontSize: 18 }}>Loading cards...</div>
+                )}
             </div>
         );
     }
