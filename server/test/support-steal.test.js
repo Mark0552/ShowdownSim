@@ -126,6 +126,33 @@ test('a runner whose next base is occupied cannot steal', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Caught stealing for the third out
+// ---------------------------------------------------------------------------
+
+test('caught stealing for the third out: the batter at the plate leads off next time', () => {
+    let scene = stealScene({ first: 1 }, { outs: 2, speeds: { first: 1 } });
+    scene = { ...scene, awayTeam: { ...scene.awayTeam, currentBatterIndex: 5 } };
+    const atPlate = currentBatter(scene);
+
+    const state = act(scene, { type: 'STEAL', runnerId: scene.bases.first });
+    const after = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: scene.bases.first }, [20]);
+
+    assert.equal(after.halfInning, 'bottom');
+    assert.equal(after.outs, 0);
+    assert.equal(after.awayTeam.currentBatterIndex, 5, 'he never finished his plate appearance');
+    assert.equal(after.awayTeam.lineup[after.awayTeam.currentBatterIndex].cardId, atPlate.cardId);
+    assert.equal(after.pendingStealResult.safe, false, 'the client still has the play that ended the inning');
+});
+
+test('caught stealing for the third out credits the pitcher with the out', () => {
+    const scene = stealScene({ first: 1 }, { outs: 2, speeds: { first: 1 } });
+    const pitcher = fieldingTeam(scene).pitcher;
+    const state = act(scene, { type: 'STEAL', runnerId: scene.bases.first });
+    const after = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: scene.bases.first }, [20]);
+    assert.equal(after.homeTeam.pitcherStats[pitcher.cardId].ip, 1);
+});
+
+// ---------------------------------------------------------------------------
 // Steal caps (unchanged behaviour, kept under test)
 // ---------------------------------------------------------------------------
 

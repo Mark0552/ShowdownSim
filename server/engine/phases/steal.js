@@ -303,7 +303,8 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
         gameLog: [...state.gameLog, ...logs],
     };
 
-    if (outs >= 3) return endHalfInning(newState);
+    // The batter at the plate has not had his turn: he leads off next time.
+    if (outs >= 3) return endHalfInning(newState, { batterCompleted: false });
 
     return enterPreAtBat(newState);
 }
