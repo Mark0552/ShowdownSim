@@ -1,6 +1,6 @@
 /**
- * Draft state types. Consumed by client UI and (after porting to JS) by the
- * authoritative server.
+ * Draft state types for the client UI. The authoritative server builds the
+ * same shapes in plain JS (server/engine/draft.js).
  *
  * Roster shape during draft (matches existing teamRules.ts):
  *   - 9 starter hitters  (specific positions assigned post-draft)
@@ -11,8 +11,8 @@
  * Total 20 picks per side, 40 total. Snake order: home picks 1st overall.
  *
  * Draft state lives at games.state while games.status === 'drafting'. On
- * completion it's converted to two Team objects (state.homeTeam / awayTeam)
- * and the game transitions to 'active'.
+ * completion the server builds a default lineup per side and the game moves
+ * to 'setting_lineup'; once both players submit, play starts ('in_progress').
  */
 
 export type DraftBucket =

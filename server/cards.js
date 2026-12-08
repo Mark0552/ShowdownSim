@@ -2,9 +2,12 @@
  * Loads + parses the full card pool on server startup. Mirrors
  * game/src/data/cardData.ts and game/src/data/parsePosition.ts.
  *
- * The server reads from game/public/*.json (the client-served bundle).
- * Card data is deterministic between client and server; both compute the
- * same id from (name, edition, year, cardNum, team).
+ * The server reads server/data/*.json, its own copy of simulation/*.json
+ * (the files the web client is built from). Card data is deterministic
+ * between client and server; both compute the same id from (name, edition,
+ * year, cardNum, team). test/draft-data.test.js fails if the copies drift,
+ * and the client's draftConstraints.parity.test.ts fails if the two parsers
+ * disagree.
  */
 
 import { readFileSync } from 'node:fs';
@@ -127,9 +130,9 @@ export function getAllCards() {
     // and in deployment (cards copied next to the server bundle).
     //
     // server/data/*.json is the production location. Keep it in sync with
-    // game/public/*.json — whenever cards are re-scraped, copy the JSON
-    // files into both directories. Railway's Docker build context is
-    // server/, so it can't reach the sibling game/public dir.
+    // simulation/*.json — whenever cards are re-scraped, copy the JSON
+    // files over. Railway's Docker build context is server/, so it can't
+    // reach the rest of the repo.
     const candidates = [
         join(__dirname, 'data'),
         join(__dirname, '..', 'game', 'public'),

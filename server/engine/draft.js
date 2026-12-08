@@ -8,10 +8,12 @@
  * (lineup-mode games skip drafting + setting_lineup.)
  *
  * This module exports:
- *   - initializeDraft(allCards): build empty DraftState for a new draft
- *   - applyPick(state, pick, allCards): validated pick application
- *   - isDraftComplete(state)
- *   - whoseDraftTurn(state)
+ *   - initializeDraft(): empty DraftState for a new draft
+ *   - applyDraftPick(state, action, allCards): validated pick application
+ *   - isDraftComplete(state) / whoseDraftTurn(state)
+ *   - buildLineupFromDraftedTeam(team, allCards): default lineup after the draft
+ *   - validateSubmittedLineup(lineup, draftTeam, allCards): the gate between
+ *     a client-submitted lineup and the play engine
  */
 
 import {

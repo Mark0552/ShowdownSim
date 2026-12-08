@@ -661,7 +661,6 @@ const HITTER_SLOTS_LABELS: { key: string; label: string }[] = [
     { key: 'CF', label: 'CF' },
     { key: 'DH', label: 'DH' },
 ];
-const SP_SLOT_KEYS = ['Starter-1', 'Starter-2', 'Starter-3', 'Starter-4'];
 
 /** The three editable rows of the set-lineup screen. */
 type RowKind = 'pos' | 'bat' | 'rot';
