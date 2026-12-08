@@ -1,11 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { playSound } from '../../lib/sounds';
+import type { RollType } from '../../engine/gameEngine';
+
+/** Header above the die for each roll type. */
+const ROLL_LABELS: Record<RollType, string> = {
+    sp: 'SP',
+    pitch: 'PITCH',
+    swing: 'SWING',
+    fielding: 'FIELDING',
+    extra_base: 'OF THROW',
+    steal: 'CATCHER THROW',
+    bunt: 'BUNT',
+};
 
 interface DiceSpinnerProps {
     cx: number;
     botY: number;
     roll: number | null;
-    rollType: string | null;
+    rollType: RollType | null;
     triggerKey: string;
     onAnimationComplete?: () => void;
     pitchRoll?: number;
@@ -115,10 +127,20 @@ export default function DiceSpinner({
     // User-perspective colors: green = my action, red = opponent's action
     const pitchColor = iAmBatting ? '#e94560' : '#4ade80';  // pitcher's action: red if I'm batting, green if I'm pitching
     const swingColor = iAmBatting ? '#4ade80' : '#e94560';  // batter's action: green if I'm batting, red if I'm pitching
-    const rollColor = (type: string) =>
-        type === 'pitch' ? pitchColor : type === 'swing' ? swingColor : type === 'fielding' ? '#60a5fa' : '#d4a018';
+    // Pitch, swing and bunt belong to one side of the matchup; the defensive
+    // throws share the neutral fielding blue.
+    const rollColor = (type: RollType) => {
+        switch (type) {
+            case 'pitch': return pitchColor;
+            case 'swing': case 'bunt': return swingColor;
+            case 'fielding': case 'extra_base': case 'steal': return '#60a5fa';
+            default: return '#d4a018';
+        }
+    };
 
     const color = rollColor(rollType);
+    // A roll type this build doesn't know still gets a die and a readable header.
+    const label = ROLL_LABELS[rollType] ?? String(rollType).toUpperCase();
 
     // Advantage colors: green = good for this user, red = bad
     // Pitcher chart = pitcher advantage (good for fielding team)
@@ -135,7 +157,6 @@ export default function DiceSpinner({
 
     // ============ HTML mobile mode ============
     if (layout === 'html') {
-        const label = isPitch ? 'PITCH' : isSwing ? 'SWING' : rollType === 'fielding' ? 'FIELDING' : rollType.toUpperCase();
         const dieClass = (c: string) => c === '#e94560' ? 'red' : c === '#4ade80' ? 'green' : c === '#60a5fa' ? 'blue' : 'gold';
         return (
             <div className="gb-m-dice-inner">
@@ -221,7 +242,6 @@ export default function DiceSpinner({
     const dieX = cx;
     const dieY = botY + 64;
     const dieR = 32;
-    const label = isPitch ? 'PITCH' : isSwing ? 'SWING' : rollType === 'fielding' ? 'FIELDING' : rollType!.toUpperCase();
 
     return (
         <g>

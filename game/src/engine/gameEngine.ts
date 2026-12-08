@@ -11,6 +11,17 @@
 
 export type Outcome = 'SO' | 'GB' | 'FB' | 'PU' | 'W' | 'S' | 'SPlus' | 'DB' | 'TR' | 'HR' | 'SAC' | 'IBB';
 
+/** What the most recent d20 was rolled for (GameState.lastRollType). Stamped
+ *  by the server in the same update as lastRoll / rollSequence:
+ *    sp         — starting-pitcher roll (home team)
+ *    pitch      — pitch roll (fielding team)
+ *    swing      — swing roll (batting team)
+ *    fielding   — ground-ball play: double-play attempt or hold throw
+ *    extra_base — outfield throw at a runner taking an extra base
+ *    steal      — catcher's throw on a steal
+ *    bunt       — sacrifice-bunt roll on the pitcher's chart (batting team) */
+export type RollType = 'sp' | 'pitch' | 'swing' | 'fielding' | 'extra_base' | 'steal' | 'bunt';
+
 export type Phase =
     | 'sp_roll'          // home team rolls for starting pitchers
     | 'defense_setup'    // defense arranges alignment at half-inning start (drag-drop)
@@ -306,7 +317,7 @@ export interface GameState {
     outsBeforeSwing: number;            // track outs before swing for +5 bonus on extra base
     spRoll: number | null;              // starting pitcher d20 roll result (for animation)
     lastRoll: number | null;            // most recent d20 roll (for dice animation)
-    lastRollType: string | null;        // 'sp' | 'pitch' | 'swing' | 'dp' | 'steal' | 'extra_base'
+    lastRollType: RollType | null;      // what lastRoll was rolled for
 }
 
 // ============================================================================

@@ -6,7 +6,7 @@
  *   Bottom bar: y=750..948 [Actions 0..820 (59%) | Dice 820..1180 (26%) | Result 1180..1400 (16%)]
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
-import type { GameState, GameAction, PlayerSlot } from '../../engine/gameEngine';
+import type { GameState, GameAction, PlayerSlot, RollType } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher } from '../../engine/gameEngine';
 import { playSound, playSoundDelayed, queueSound, preloadSounds } from '../../lib/sounds';
 import GameToast from './GameToast';
@@ -181,6 +181,160 @@ interface SideRoll {
         total: number;
         vs?: string;
     };
+}
+
+const OUTCOME_NAMES: Record<string, string> = {
+    SO: 'STRIKEOUT', GB: 'GROUND OUT', FB: 'FLY OUT', PU: 'POPUP',
+    W: 'WALK', S: 'SINGLE', SPlus: 'SINGLE+', DB: 'DOUBLE', TR: 'TRIPLE', HR: 'HOME RUN!',
+    SAC: 'SAC BUNT', IBB: 'INTENTIONAL WALK',
+};
+
+const ROLL_TYPES: readonly string[] = ['sp', 'pitch', 'swing', 'fielding', 'extra_base', 'steal', 'bunt'];
+
+/** The roll type to draw for state.lastRoll, or null when it is not one this
+ *  client knows (a newer server) — callers must treat null as "nothing to
+ *  show", never as an error.
+ *
+ *  Servers from before the roll types were split stamped every defensive
+ *  throw as 'fielding' and could leave an older play's pending result
+ *  behind. For 'fielding' the pending result whose roll matches lastRoll
+ *  says which play this really was, so a state saved by such a server still
+ *  reads correctly. */
+export function resolveRollType(state: GameState): RollType | null {
+    const t = state.lastRollType as string | null;
+    if (!t || !ROLL_TYPES.includes(t)) return null;
+    if (t !== 'fielding') return t as RollType;
+    const roll = state.lastRoll;
+    if (state.pendingDpResult?.roll === roll) return 'fielding';
+    if (state.pendingStealResult?.roll === roll) return 'steal';
+    if (state.pendingExtraBaseResult?.roll === roll) return 'extra_base';
+    return 'fielding';
+}
+
+/** Everything the mobile sidebar shows for one roll. */
+export interface RollReadout {
+    /** Whose roll box it lands in — the team that rolled. */
+    side: 'home' | 'away';
+    label: string;
+    color: SideRoll['color'];
+    breakdown?: SideRoll['breakdown'];
+    /** Outcome line for the result box; null when this roll alone decides
+     *  nothing (sp, pitch) or the play's result is not in the state. */
+    result: { text: string; goodForMe: boolean } | null;
+}
+
+/** Outcome line for an at-bat result, tinted by whether the OUTCOME helps
+ *  me — a home run is good for the batter even off the pitcher's chart. */
+function describeOutcome(outcome: string, iAmBatting: boolean): { text: string; goodForMe: boolean } {
+    // A ground ball is refined by the fielding decision that follows it.
+    const text = outcome === 'GB' ? 'GROUND BALL' : (OUTCOME_NAMES[outcome] || outcome.toUpperCase());
+    const isOut = ['SO', 'GB', 'FB', 'PU'].includes(outcome);
+    return { text, goodForMe: iAmBatting ? !isOut : isOut };
+}
+
+/** Describe state.lastRoll for the mobile sidebar. `halfInningAtRoll` is the
+ *  half the roll was made in, which is not state.halfInning when the roll
+ *  produced the third out (the server flips the half in the same update).
+ *  Returns null for a roll type this client does not know. */
+export function describeRoll(
+    state: GameState,
+    halfInningAtRoll: 'top' | 'bottom',
+    myRole: 'home' | 'away',
+): RollReadout | null {
+    const type = resolveRollType(state);
+    if (!type || state.lastRoll == null) return null;
+
+    const fieldingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'home' : 'away';
+    const battingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'away' : 'home';
+    const fieldingTeam = halfInningAtRoll === 'top' ? state.homeTeam : state.awayTeam;
+    const battingTeam = halfInningAtRoll === 'top' ? state.awayTeam : state.homeTeam;
+    const iAmBatting = battingSide === myRole;
+    // "+ 8(IF) + 10(G)" — the bonus stack is recovered from the result's
+    // total, since the server doesn't send the fielding value it used.
+    const throwBreakdown = (
+        res: { roll: number; defenseTotal: number; goldGloveUsed?: boolean },
+        unit: string, vs: string,
+    ): SideRoll['breakdown'] => {
+        const gBonus = res.goldGloveUsed ? 10 : 0;
+        const parts = [`+ ${res.defenseTotal - res.roll - gBonus}(${unit})`];
+        if (gBonus) parts.push(`+ ${gBonus}(G)`);
+        return { equation: parts.join(' '), total: res.defenseTotal, vs };
+    };
+
+    switch (type) {
+        case 'sp':
+            // The home team rolls for both rotations.
+            return { side: 'home', label: 'STARTERS', color: 'gold', result: null };
+
+        case 'pitch': {
+            const batter = battingTeam.lineup[battingTeam.currentBatterIndex];
+            const fatigue = state.fatiguePenalty || 0;
+            const iconMod = state.lastPitchControlMod || 0;
+            // "+ 6(C) − 1(F) + 3(20)" — only include non-zero terms
+            const parts = [`+ ${fieldingTeam.pitcher.control || 0}(C)`];
+            if (fatigue > 0) parts.push(`− ${fatigue}(F)`);
+            if (iconMod > 0) parts.push(`+ ${iconMod}(20)`);
+            return {
+                side: fieldingSide, label: 'PITCH', color: 'red', result: null,
+                breakdown: {
+                    equation: parts.join(' '),
+                    total: state.lastPitchTotal || state.lastRoll,
+                    vs: batter ? `vs OB ${batter.onBase}` : undefined,
+                },
+            };
+        }
+
+        case 'swing':
+            // A raw chart roll — no math to show.
+            return {
+                side: battingSide, label: 'SWING', color: 'green',
+                result: state.lastOutcome ? describeOutcome(state.lastOutcome, iAmBatting) : null,
+            };
+
+        case 'fielding': {
+            // Ground-ball play: d20 + IF (+10 G) vs batter speed (double
+            // play) or the batter / lead-runner average (hold).
+            const dp = state.pendingDpResult;
+            if (!dp) return { side: fieldingSide, label: 'FIELD', color: 'blue', result: null };
+            return {
+                side: fieldingSide, label: 'FIELD', color: 'blue',
+                // Out for the batter / runner — good for fielding side.
+                result: { text: dp.isDP ? 'DOUBLE PLAY' : 'GROUND OUT', goodForMe: !iAmBatting },
+                breakdown: throwBreakdown(dp, 'IF', `vs SPD ${dp.offenseSpeed}`),
+            };
+        }
+
+        case 'extra_base': {
+            // Outfield throw: d20 + OF (+10 G) vs the runner's target (speed + bonuses).
+            const eb = state.pendingExtraBaseResult;
+            if (!eb) return { side: fieldingSide, label: 'THROW', color: 'blue', result: null };
+            return {
+                side: fieldingSide, label: 'THROW', color: 'blue',
+                result: { text: eb.safe ? 'RUNNER SAFE' : 'RUNNER OUT', goodForMe: iAmBatting ? eb.safe : !eb.safe },
+                breakdown: throwBreakdown(eb, 'OF', `vs SPD ${eb.runnerSpeed}`),
+            };
+        }
+
+        case 'steal': {
+            // Catcher's throw: d20 + arm (+5 to third) (+10 G) vs runner speed.
+            const sr = state.pendingStealResult;
+            if (!sr) return { side: fieldingSide, label: 'CATCH', color: 'blue', result: null };
+            return {
+                side: fieldingSide, label: 'CATCH', color: 'blue',
+                result: { text: sr.safe ? 'STOLEN BASE' : 'CAUGHT STEALING', goodForMe: iAmBatting ? sr.safe : !sr.safe },
+                breakdown: throwBreakdown(sr, 'A', `vs SPD ${sr.runnerSpeed}`),
+            };
+        }
+
+        case 'bunt':
+            // One roll on the pitcher's chart, no modifiers. A popup holds
+            // the runners; anything else moves them up. The batter is out
+            // either way, which is what the tint reflects.
+            return {
+                side: battingSide, label: 'BUNT', color: 'green',
+                result: { text: state.lastOutcome === 'PU' ? 'BUNT POPUP' : 'SAC BUNT', goodForMe: !iAmBatting },
+            };
+    }
 }
 
 /** Compact d20-roll readout in the mobile sidebar.
@@ -385,11 +539,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const fieldingTeam = state.halfInning === 'top' ? state.homeTeam : state.awayTeam;
     const iAmBatting = (state.halfInning === 'top' && myRole === 'away') || (state.halfInning === 'bottom' && myRole === 'home');
 
-    const outcomeNames: Record<string, string> = {
-        SO: 'STRIKEOUT', GB: 'GROUND OUT', FB: 'FLY OUT', PU: 'POPUP',
-        W: 'WALK', S: 'SINGLE', SPlus: 'SINGLE+', DB: 'DOUBLE', TR: 'TRIPLE', HR: 'HOME RUN!',
-        SAC: 'SAC BUNT', IBB: 'INTENTIONAL WALK',
-    };
     const innings = Array.from({ length: Math.max(9, state.inning) }, (_, i) => i + 1);
 
     const handlePlayerHover = (player: PlayerSlot, _e: React.MouseEvent) => {
@@ -538,18 +687,10 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const prevHalfInningRef = useRef(state.halfInning);
 
     // Route the latest roll into the per-side sidebar boxes (mobile only;
-    // SVG layout doesn't read these). Pitch/fielding/extra-base/steal go
-    // to the fielding team; swing/bunt go to the batting team.
-    //
-    // Each roll carries a `breakdown` (equation + total + vs) describing the
-    // server-side math behind it. For pitch we have full granularity (control,
-    // fatigue, icon mod). For fielding/throw/catch we recover the bonus stack
-    // from the pending result's defenseTotal − roll. Swing and bunt skip the
-    // breakdown — they're raw chart rolls with no modifiers, so just the
-    // number is shown.
+    // SVG layout doesn't read these). describeRoll decides the side, the
+    // box contents and the outcome line for every roll type.
     useEffect(() => {
         if (state.lastRoll == null || !state.lastRollType) return;
-        const t = state.lastRollType;
 
         // Determine the halfInning AT THE TIME OF THE ROLL. Half-flips happen
         // atomically with the roll that caused the 3rd out, so if we see a
@@ -561,88 +702,15 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             : state.halfInning;
         prevHalfInningRef.current = state.halfInning;
 
-        const fieldingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'home' : 'away';
-        const battingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'away' : 'home';
-        const fieldingTeamObj = halfInningAtRoll === 'top' ? state.homeTeam : state.awayTeam;
-        const battingTeamObj = halfInningAtRoll === 'top' ? state.awayTeam : state.homeTeam;
-        const curBatter = battingTeamObj.lineup[battingTeamObj.currentBatterIndex];
-        let side: 'home' | 'away' | null = null;
-        let label = '';
-        let color: SideRoll['color'] = 'gold';
-        let breakdown: SideRoll['breakdown'] | undefined;
-
-        if (t === 'pitch') {
-            side = fieldingSide; label = 'PITCH'; color = 'red';
-            const ctrl = fieldingTeamObj.pitcher.control || 0;
-            const fat = state.fatiguePenalty || 0;
-            const iconMod = state.lastPitchControlMod || 0;
-            const total = state.lastPitchTotal || state.lastRoll;
-            // "+ 6(C) − 1(F) + 3(20)" — only include non-zero terms
-            const parts: string[] = [`+ ${ctrl}(C)`];
-            if (fat > 0) parts.push(`− ${fat}(F)`);
-            if (iconMod > 0) parts.push(`+ ${iconMod}(20)`);
-            breakdown = {
-                equation: parts.join(' '),
-                total,
-                vs: curBatter ? `vs OB ${curBatter.onBase}` : undefined,
-            };
-        } else if (t === 'swing') {
-            side = battingSide; label = 'SWING'; color = 'green';
-            // Swing has no math — just the number.
-        } else if (t === 'fielding') {
-            // GB DP roll: d20 + IF (+10 G if used) vs batter speed.
-            side = fieldingSide; label = 'FIELD'; color = 'blue';
-            const dp = state.pendingDpResult;
-            if (dp) {
-                const gBonus = dp.goldGloveUsed ? 10 : 0;
-                const ifField = dp.defenseTotal - dp.roll - gBonus;
-                const parts: string[] = [`+ ${ifField}(IF)`];
-                if (gBonus) parts.push(`+ ${gBonus}(G)`);
-                breakdown = {
-                    equation: parts.join(' '),
-                    total: dp.defenseTotal,
-                    vs: `vs SPD ${dp.offenseSpeed}`,
-                };
-            }
-        } else if (t === 'extra_base') {
-            // OF throw: d20 + OF (+10 G if used) vs runner target (speed + bonuses).
-            side = fieldingSide; label = 'THROW'; color = 'blue';
-            const eb = state.pendingExtraBaseResult;
-            if (eb) {
-                const gBonus = eb.goldGloveUsed ? 10 : 0;
-                const ofField = eb.defenseTotal - eb.roll - gBonus;
-                const parts: string[] = [`+ ${ofField}(OF)`];
-                if (gBonus) parts.push(`+ ${gBonus}(G)`);
-                breakdown = {
-                    equation: parts.join(' '),
-                    total: eb.defenseTotal,
-                    vs: `vs SPD ${eb.runnerSpeed}`,
-                };
-            }
-        } else if (t.startsWith('steal')) {
-            // Catcher throw: d20 + arm (+5 if to 3rd) (+10 G if used) vs runner speed.
-            side = fieldingSide; label = 'CATCH'; color = 'blue';
-            const sr = state.pendingStealResult;
-            if (sr) {
-                const gBonus = sr.goldGloveUsed ? 10 : 0;
-                const armWithBonus = sr.defenseTotal - sr.roll - gBonus;
-                const parts: string[] = [`+ ${armWithBonus}(A)`];
-                if (gBonus) parts.push(`+ ${gBonus}(G)`);
-                breakdown = {
-                    equation: parts.join(' '),
-                    total: sr.defenseTotal,
-                    vs: `vs SPD ${sr.runnerSpeed}`,
-                };
-            }
-        } else if (t === 'bunt') {
-            // Single chart roll on pitcher's chart — no modifier math.
-            side = battingSide; label = 'BUNT'; color = 'green';
-        }
-        if (!side) return;
-        const next: SideRoll = { label, roll: state.lastRoll, color, triggerKey: rollKey, breakdown };
-        if (side === myRole) setMyRoll(next);
+        const readout = describeRoll(state, halfInningAtRoll, myRole);
+        if (!readout) return;
+        const next: SideRoll = {
+            label: readout.label, roll: state.lastRoll, color: readout.color,
+            triggerKey: rollKey, breakdown: readout.breakdown,
+        };
+        if (readout.side === myRole) setMyRoll(next);
         else setOppRoll(next);
-        if (t === 'pitch') {
+        if (state.lastRollType === 'pitch') {
             // Pitch landed: flip the advantage indicator from AWAITING PITCH
             // to PITCHER/BATTER ADV (gated on pitchThisAtBat below), and clear
             // any stale persistedResult from the previous at-bat so the
@@ -650,68 +718,9 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             setPitchThisAtBat(true);
             setPersistedResult(null);
         }
-
-        // Capture this roll's outcome into persistedResult (the bottom line
-        // of the advantage box). Persists across at-bats, replaced by the
-        // next swing/fielding result, cleared on half-inning flip. Use
-        // halfInningAtRoll-based iAmBatting so 3rd-out plays attribute the
-        // good-for-me tint to the correct side.
-        const iAmBattingAtRoll = (halfInningAtRoll === 'top' && myRole === 'away')
-            || (halfInningAtRoll === 'bottom' && myRole === 'home');
-        let resultText: string | null = null;
-        let resultGood = false;
-
-        if (t === 'swing' && state.lastOutcome) {
-            // GB outcomes get refined by the subsequent fielding decision —
-            // start with a generic label that the 'fielding' case below
-            // (when GB_DECISION lands) overwrites. Non-GB outcomes are
-            // final.
-            if (state.lastOutcome === 'GB') {
-                resultText = 'GROUND BALL';
-            } else {
-                resultText = outcomeNames[state.lastOutcome] || state.lastOutcome.toUpperCase();
-            }
-            // For the swing's result tint: the chart owner won the matchup,
-            // and the chart's outcome is what happened. Tint by whether the
-            // OUTCOME helps me (e.g., HR for me as the batter is good even
-            // though pitcher had advantage in that matchup).
-            const outOutcomes = ['SO', 'GB', 'FB', 'PU'];
-            const isOut = outOutcomes.includes(state.lastOutcome);
-            resultGood = iAmBattingAtRoll ? !isOut : isOut;
-        } else if (t === 'fielding') {
-            const dp = state.pendingDpResult;
-            if (dp) {
-                if (dp.choice === 'dp') resultText = dp.isDP ? 'DOUBLE PLAY' : 'GROUND OUT';
-                else if (dp.choice === 'force_home') resultText = 'FORCE OUT AT HOME';
-                else if (dp.choice === 'hold') resultText = 'GROUND OUT';
-                else resultText = 'GROUND OUT';
-                // Out for the batter / runner — good for fielding side.
-                resultGood = !iAmBattingAtRoll;
-            }
-        } else if (t === 'extra_base') {
-            const eb = state.pendingExtraBaseResult;
-            if (eb) {
-                resultText = eb.safe ? 'RUNNER SAFE' : 'RUNNER OUT';
-                resultGood = iAmBattingAtRoll ? eb.safe : !eb.safe;
-            }
-        } else if (t.startsWith('steal')) {
-            const sr = state.pendingStealResult;
-            if (sr) {
-                resultText = sr.safe ? 'STOLEN BASE' : 'CAUGHT STEALING';
-                resultGood = iAmBattingAtRoll ? sr.safe : !sr.safe;
-            }
-        } else if (t === 'bunt') {
-            // Bunt resolves on the pitcher's chart. PU = popup, runners
-            // hold; anything else = sacrifice successful.
-            if (state.lastOutcome === 'PU') resultText = 'BUNT POPUP';
-            else resultText = 'SAC BUNT';
-            // Either way the batter is out; good for fielding side.
-            resultGood = !iAmBattingAtRoll;
-        }
-
-        if (resultText) {
-            setPersistedResult({ text: resultText, goodForMe: resultGood });
-        }
+        // The outcome line persists across at-bats, is replaced by the next
+        // play's result, and is cleared on a half-inning flip.
+        if (readout.result) setPersistedResult(readout.result);
         // rollKey is the only dep that matters here — it bumps on every
         // new roll. Other values referenced inside (state.lastPitchTotal,
         // pending* results, team objects) come from the same state update
@@ -1149,7 +1158,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             battingTeam={battingTeam}
                             fieldingTeam={fieldingTeam}
                             hasRunners={hasRunners}
-                            outcomeNames={outcomeNames}
+                            outcomeNames={OUTCOME_NAMES}
                             onShowSubPanel={(tab) => setSubPanelTab(tab)}
                             onNextSeriesGame={onNextSeriesGame}
                             seriesStatus={seriesInfo
@@ -1326,7 +1335,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     battingTeam={battingTeam}
                     fieldingTeam={fieldingTeam}
                     hasRunners={hasRunners}
-                    outcomeNames={outcomeNames}
+                    outcomeNames={OUTCOME_NAMES}
                     onShowSubPanel={(tab) => setSubPanelTab(tab)}
                     onNextSeriesGame={onNextSeriesGame}
                     seriesStatus={seriesInfo
@@ -1344,7 +1353,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                 {state.lastRoll && state.lastRollType && state.phase !== 'sp_roll' && (
                     <DiceSpinner
                         cx={1000} botY={BOT_Y}
-                        roll={state.lastRoll} rollType={state.lastRollType}
+                        roll={state.lastRoll} rollType={resolveRollType(state) ?? state.lastRollType}
                         triggerKey={rollKey}
                         onAnimationComplete={handleDiceComplete}
                         pitchRoll={state.lastPitchRoll}

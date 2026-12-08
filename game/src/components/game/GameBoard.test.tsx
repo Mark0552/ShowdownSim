@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render } from '@testing-library/react';
 import type { GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import GameBoard from './GameBoard';
+import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
 
 vi.mock('../../lib/sounds', () => ({
     playSound: vi.fn(),
@@ -112,5 +112,115 @@ describe('GameBoard loading guard', () => {
 
         expect(() => rerender(<GameBoard {...boardProps(partial)} />)).not.toThrow();
         expect(container.textContent).toContain('Loading game state');
+    });
+});
+
+describe('describeRoll', () => {
+    // Top of the inning: away bats, home fields.
+    const dp = { roll: 9, defenseTotal: 17, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' };
+    const caught = { runnerId: 'a1', runnerName: 'Hitter a1', roll: 14, defenseTotal: 27, runnerSpeed: 15, safe: false, goldGloveUsed: true };
+    const thrownOut = { runnerId: 'a2', runnerName: 'Hitter a2', roll: 12, defenseTotal: 18, runnerSpeed: 20, safe: false, goldGloveUsed: false };
+
+    it('puts the starting-pitcher roll in the home box', () => {
+        const state = makeState({ lastRoll: 13, lastRollType: 'sp', spRoll: 13 });
+        expect(describeRoll(state, 'top', 'home')).toMatchObject({ side: 'home', label: 'STARTERS', result: null });
+        expect(describeRoll(state, 'top', 'away')).toMatchObject({ side: 'home' });
+    });
+
+    it('describes a pitch with its control math and the batter it faces', () => {
+        const state = makeState({
+            lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 18,
+            fatiguePenalty: 1, lastPitchControlMod: 3,
+        });
+        expect(describeRoll(state, 'top', 'home')).toEqual({
+            side: 'home', label: 'PITCH', color: 'red', result: null,
+            breakdown: { equation: '+ 4(C) − 1(F) + 3(20)', total: 18, vs: 'vs OB 10' },
+        });
+    });
+
+    it('describes a swing from the batting side, tinted by the outcome', () => {
+        const state = makeState({ lastRoll: 19, lastRollType: 'swing', lastSwingRoll: 19, lastOutcome: 'HR' });
+        expect(describeRoll(state, 'top', 'away')).toMatchObject({
+            side: 'away', label: 'SWING', result: { text: 'HOME RUN!', goodForMe: true },
+        });
+        expect(describeRoll(state, 'top', 'home')?.result).toEqual({ text: 'HOME RUN!', goodForMe: false });
+    });
+
+    it('attributes an inning-ending swing to the half it was rolled in', () => {
+        // Third-out strikeout: the server has already flipped to the bottom half.
+        const state = makeState({ halfInning: 'bottom', lastRoll: 3, lastRollType: 'swing', lastOutcome: 'SO' });
+        expect(describeRoll(state, 'top', 'away')).toMatchObject({
+            side: 'away', result: { text: 'STRIKEOUT', goodForMe: false },
+        });
+    });
+
+    it('describes a double-play roll from the ground-ball result', () => {
+        const state = makeState({ lastRoll: 9, lastRollType: 'fielding', pendingDpResult: dp });
+        expect(describeRoll(state, 'top', 'home')).toEqual({
+            side: 'home', label: 'FIELD', color: 'blue',
+            result: { text: 'DOUBLE PLAY', goodForMe: true },
+            breakdown: { equation: '+ 8(IF)', total: 17, vs: 'vs SPD 15' },
+        });
+    });
+
+    it('describes a steal throw from the steal result, not a ground-ball one', () => {
+        const state = makeState({ lastRoll: 14, lastRollType: 'steal', pendingStealResult: caught });
+        expect(describeRoll(state, 'top', 'home')).toEqual({
+            side: 'home', label: 'CATCH', color: 'blue',
+            result: { text: 'CAUGHT STEALING', goodForMe: true },
+            breakdown: { equation: '+ 3(A) + 10(G)', total: 27, vs: 'vs SPD 15' },
+        });
+    });
+
+    it('describes an extra-base throw from the extra-base result', () => {
+        const state = makeState({ lastRoll: 12, lastRollType: 'extra_base', pendingExtraBaseResult: thrownOut });
+        expect(describeRoll(state, 'top', 'away')).toEqual({
+            side: 'home', label: 'THROW', color: 'blue',
+            result: { text: 'RUNNER OUT', goodForMe: false },
+            breakdown: { equation: '+ 6(OF)', total: 18, vs: 'vs SPD 20' },
+        });
+    });
+
+    it('puts a bunt roll in the batting box and tells a popup from a sacrifice', () => {
+        const sac = makeState({ lastRoll: 8, lastRollType: 'bunt', lastOutcome: 'SAC' });
+        expect(describeRoll(sac, 'top', 'home')).toEqual({
+            side: 'away', label: 'BUNT', color: 'green', result: { text: 'SAC BUNT', goodForMe: true },
+        });
+        const popup = makeState({ lastRoll: 1, lastRollType: 'bunt', lastOutcome: 'PU' });
+        expect(describeRoll(popup, 'top', 'home')?.result?.text).toBe('BUNT POPUP');
+    });
+
+    it('still shows a throw whose result the server did not keep', () => {
+        const state = makeState({ lastRoll: 6, lastRollType: 'steal' });
+        expect(describeRoll(state, 'top', 'home')).toEqual({ side: 'home', label: 'CATCH', color: 'blue', result: null });
+    });
+
+    it('returns null for a roll type it does not know', () => {
+        const state = makeState({ lastRoll: 6, lastRollType: 'coin_flip' as never });
+        expect(resolveRollType(state)).toBeNull();
+        expect(describeRoll(state, 'top', 'home')).toBeNull();
+    });
+
+    describe('with a server that stamps every throw as fielding', () => {
+        it('reads a steal throw as a steal even with a stale ground-ball result around', () => {
+            const state = makeState({
+                lastRoll: 14, lastRollType: 'fielding',
+                pendingDpResult: { ...dp, isDP: false }, pendingStealResult: caught,
+            });
+            expect(resolveRollType(state)).toBe('steal');
+            expect(describeRoll(state, 'top', 'home')).toMatchObject({
+                label: 'CATCH', result: { text: 'CAUGHT STEALING' },
+            });
+        });
+
+        it('reads an extra-base throw as an extra-base throw', () => {
+            const state = makeState({ lastRoll: 12, lastRollType: 'fielding', pendingExtraBaseResult: thrownOut });
+            expect(resolveRollType(state)).toBe('extra_base');
+        });
+
+        it('keeps a real ground-ball roll as fielding', () => {
+            const state = makeState({ lastRoll: 9, lastRollType: 'fielding', pendingDpResult: dp, pendingStealResult: caught });
+            expect(resolveRollType(state)).toBe('fielding');
+        });
     });
 });
