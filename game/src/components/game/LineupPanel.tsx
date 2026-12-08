@@ -130,7 +130,7 @@ export default function LineupPanel({
         return (
             <text x={xPos} y={yPos} fontSize="14" fontFamily="Arial" fontWeight="normal">
                 {items.map((item, i) => (
-                    <tspan key={i} fill={item.used ? '#4a3030' : '#d4a018'} textDecoration={item.used ? 'line-through' : 'none'}>{item.icon}{i < items.length - 1 ? ' ' : ''}</tspan>
+                    <tspan key={i} fill={item.used ? '#64748b' : '#d4a018'} textDecoration={item.used ? 'line-through' : 'none'}>{item.icon}{i < items.length - 1 ? ' ' : ''}</tspan>
                 ))}
             </text>
         );

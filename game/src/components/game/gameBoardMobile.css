@@ -812,7 +812,7 @@
     font-size: 8px;
     color: #d4a018;
     line-height: 1.1;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -821,8 +821,15 @@
     font-family: Arial, sans-serif;
 }
 
+/* A gap between icons, not between letters: "V V G SB S" instead of
+   "VVGSBS", where SB and S run together. */
+.gb-m-strip-icons span + span,
+.gb-m-sb-pitcher .icons span + span { margin-left: 1px; }
+
+/* Used icons: struck through in slate, still legible on the navy cell
+   (the old #4a3030 was ~1.5:1 and read as nothing at all). */
 .gb-m-strip-icons .used {
-    color: #4a3030;
+    color: #64748b;
     text-decoration: line-through;
 }
 
@@ -987,7 +994,7 @@
 .gb-m-sb-pitcher .icons {
     font: 8px/1.1 Arial, sans-serif;
     color: #d4a018;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -996,6 +1003,6 @@
 }
 
 .gb-m-sb-pitcher .icons .used {
-    color: #4a3030;
+    color: #64748b;
     text-decoration: line-through;
 }
