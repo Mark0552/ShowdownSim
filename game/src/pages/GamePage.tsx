@@ -192,10 +192,13 @@ export default function GamePage({ gameId, onBack }: Props) {
                     isOverRef.current = !!next.isOver;
                     setGameState(next);
                     setMyTurn(msg.turn);
-                    // Prefer the server-supplied movements when present, but
-                    // fall back to client-side diff so animations still fire
-                    // if the WS dropped that field (reconnect, race, etc).
-                    let movements = (msg.runnerMovements && msg.runnerMovements.length > 0)
+                    // A state an action produced carries runnerMovements, and
+                    // that list is the whole answer even when it is empty (a
+                    // pinch runner taking a base moves nobody). Only a state
+                    // sent on join or rejoin lacks the field; then diff it
+                    // against the last state shown, so a play made while
+                    // this client was away still animates.
+                    const movements = 'runnerMovements' in msg && Array.isArray(msg.runnerMovements)
                         ? msg.runnerMovements
                         : computeRunnerMovements(prev, next);
                     if (movements.length > 0) setPendingMovements(movements);

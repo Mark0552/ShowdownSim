@@ -13,6 +13,7 @@ vi.mock('../components/game/GameBoard', () => ({
             data-my-turn={String(props.isMyTurn)}
             data-series={JSON.stringify(props.seriesInfo ?? null)}
             data-my-ready={String(!!props.myReadyForNext)}
+            data-movements={JSON.stringify(props.pendingMovements ?? [])}
         >
             <button onClick={() => props.onAction({ type: 'ROLL_PITCH' })}>act</button>
             <button onClick={() => props.onToggleReadyForNext?.()}>ready</button>
@@ -20,7 +21,9 @@ vi.mock('../components/game/GameBoard', () => ({
     ),
 }));
 
-vi.mock('../engine/movements', () => ({ computeRunnerMovements: () => [] }));
+/** What the client-side diff returns, when the page falls back to it. */
+const diffResult = vi.hoisted(() => ({ movements: [] as unknown[] }));
+vi.mock('../engine/movements', () => ({ computeRunnerMovements: vi.fn(() => diffResult.movements) }));
 vi.mock('../lib/sounds', () => ({ playSound: vi.fn() }));
 vi.mock('../lib/stats', () => ({ saveGameStats: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
@@ -69,6 +72,7 @@ import GamePage from './GamePage';
 import { supabase } from '../lib/supabase';
 import { getGame } from '../lib/games';
 import { getSeries, ensureNextSeriesGame, syncSeriesWinsFromGames, finalizeSeriesGame } from '../lib/series';
+import { computeRunnerMovements } from '../engine/movements';
 
 // --- Fake socket -------------------------------------------------------------
 
@@ -183,6 +187,8 @@ beforeEach(() => {
     readyRow.home_ready_next = false;
     readyRow.away_ready_next = false;
     readyRow.failing = false;
+    diffResult.movements = [];
+    vi.mocked(computeRunnerMovements).mockClear();
     window.location.hash = '';
     vi.mocked(supabase.from).mockClear();
     vi.mocked(supabase.channel).mockClear();
@@ -333,6 +339,46 @@ describe('GamePage action sending', () => {
         fireEvent.click(screen.getByText('act'));
 
         expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+});
+
+describe('GamePage runner movements', () => {
+    const movements = () => JSON.parse(board().getAttribute('data-movements')!);
+    const steal = { cardId: 'h1', imagePath: '', fromBase: 'first', toBase: 'second', segments: 1 };
+
+    it('animates the list an action came with, without diffing', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.mocked(computeRunnerMovements).mockClear();
+
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'away', runnerMovements: [steal] }));
+
+        expect(movements()).toEqual([steal]);
+        expect(computeRunnerMovements).not.toHaveBeenCalled();
+    });
+
+    it('takes an empty list as "nobody moved" rather than diffing the states itself', async () => {
+        // A pinch runner replacing a runner: the client diff once showed it as
+        // an out; the server knows nobody ran.
+        const { ws } = await mountInGame(gameRow());
+        diffResult.movements = [{ ...steal, toBase: 'out', outTarget: 'second' }];
+        vi.mocked(computeRunnerMovements).mockClear();
+
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home', runnerMovements: [] }));
+
+        expect(movements()).toEqual([]);
+        expect(computeRunnerMovements).not.toHaveBeenCalled();
+    });
+
+    it('diffs against the last state shown when a rejoin state comes without a list', async () => {
+        const first = playState();
+        const { ws } = await mountInGame(gameRow(), first);
+        diffResult.movements = [steal];
+        const rejoin = playState({ phase: 'swing' });
+
+        act(() => ws.receive({ type: 'game_state', state: rejoin, turn: 'home' }));
+
+        expect(computeRunnerMovements).toHaveBeenLastCalledWith(first, rejoin);
+        expect(movements()).toEqual([steal]);
     });
 });
 
