@@ -7,7 +7,7 @@
  * Step 2: Download front images (via stealth Puppeteer + in-page fetch)
  *
  * Setup:
- *   npm install puppeteer puppeteer-extra puppeteer-extra-plugin-stealth
+ *   cd ../simulation && npm install
  *
  * Usage:
  *   node scrape_images.js              # Download all sets
@@ -15,13 +15,22 @@
  *   node scrape_images.js --list-only  # Just build card lists, skip images
  */
 
-const puppeteer = require('puppeteer-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const path = require('path');
+const { createRequire } = require('module');
+
+// tools/ has no package.json of its own; Puppeteer is declared in
+// simulation/package.json, so resolve it from there.
+const requireFromSimulation = createRequire(path.join(__dirname, '..', 'simulation', 'package.json'));
+const puppeteer = requireFromSimulation('puppeteer-extra');
+const StealthPlugin = requireFromSimulation('puppeteer-extra-plugin-stealth');
 puppeteer.use(StealthPlugin());
 
 const { execSync } = require('child_process');
 const fs = require('fs');
-const path = require('path');
+
+// The committed card images live in <repo>/cards/<set>/<cid>.jpg. Writing
+// anywhere else defeats the skip-existing check and re-downloads every image.
+const CARDS_DIR = path.join(__dirname, '..', 'cards');
 
 const SETS = [
     { sid: 8137, name: '2004-Base', slug: '2004-MLB-Showdown', pages: 4 },
@@ -89,7 +98,7 @@ function buildCardList(set) {
 // ============================================================================
 
 async function downloadSetImages(browser, set, cards) {
-    const outDir = path.join(__dirname, 'cards', set.name);
+    const outDir = path.join(CARDS_DIR, set.name);
     fs.mkdirSync(outDir, { recursive: true });
 
     // Save manifest
@@ -228,7 +237,7 @@ async function main() {
         totalFail += r.failed;
     }
     console.log(`\n  ${totalCards} cards | ${totalDl} downloaded | ${totalFail} failed`);
-    console.log(`  Images saved to ./cards/`);
+    console.log(`  Images saved to ${CARDS_DIR}`);
 }
 
 main().catch(err => {

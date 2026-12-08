@@ -3,15 +3,33 @@
  *
  * Scrapes strategy card data from showdowncards.com for 2004 and 2005.
  *
+ * Output goes to simulation/strategy_cards_scraped.json, never straight to
+ * simulation/strategy_cards.json: the committed file is what the app ships,
+ * and a partial run (--year) or a parsing regression must not replace it.
+ * Review the scraped file, then copy it over the committed one.
+ *
+ * Setup:
+ *   cd ../simulation && npm install
+ *
  * Usage:
  *   node scrape_strategy_cards.js              # All years/sets
  *   node scrape_strategy_cards.js --year 04    # Just 2004
  */
 
-const puppeteer = require('puppeteer-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const path = require('path');
+const { createRequire } = require('module');
+
+// tools/ has no package.json of its own; Puppeteer is declared in
+// simulation/package.json, so resolve it from there.
+const requireFromSimulation = createRequire(path.join(__dirname, '..', 'simulation', 'package.json'));
+const puppeteer = requireFromSimulation('puppeteer-extra');
+const StealthPlugin = requireFromSimulation('puppeteer-extra-plugin-stealth');
 puppeteer.use(StealthPlugin());
 const fs = require('fs');
+
+const SIMULATION_DIR = path.join(__dirname, '..', 'simulation');
+const COMMITTED_PATH = path.join(SIMULATION_DIR, 'strategy_cards.json');
+const OUT_PATH = path.join(SIMULATION_DIR, 'strategy_cards_scraped.json');
 
 const BASE_URL = 'https://www.showdowncards.com/mlb';
 const DELAY_MS = 2000;
@@ -85,6 +103,25 @@ function parseStrategyCard(block) {
         WhenPlayed: whenPlayed,
         Description: description,
     };
+}
+
+function cardKey(card) {
+    return `${card['#']}|${card['Yr.']}|${card.Name}|${card.expansion}`;
+}
+
+/**
+ * showdowncards.com has no image data; imagePath on the committed cards was
+ * matched to the TCDB downloads separately. Carry it over by card identity so
+ * the scraped file is a drop-in replacement instead of silently losing it.
+ */
+function carryOverImagePaths(scraped, committed) {
+    const imageByKey = new Map(
+        committed.filter(c => c.imagePath).map(c => [cardKey(c), c.imagePath])
+    );
+    return scraped.map(card => {
+        const imagePath = imageByKey.get(cardKey(card));
+        return imagePath ? { ...card, imagePath } : card;
+    });
 }
 
 async function scrapeAllPages(page, query) {
@@ -185,7 +222,7 @@ async function main() {
     // Deduplicate
     const seen = new Set();
     const unique = allCards.filter(c => {
-        const key = `${c['#']}|${c['Yr.']}|${c.Name}|${c.expansion}`;
+        const key = cardKey(c);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
@@ -193,13 +230,27 @@ async function main() {
 
     console.log(`Total unique: ${unique.length} strategy cards`);
 
-    // Save
-    const outPath = '../simulation/strategy_cards.json';
-    fs.writeFileSync(outPath, JSON.stringify(unique, null, 4));
-    console.log(`Saved to ${outPath}`);
+    const committed = fs.existsSync(COMMITTED_PATH)
+        ? JSON.parse(fs.readFileSync(COMMITTED_PATH, 'utf8'))
+        : [];
+    const output = carryOverImagePaths(unique, committed);
+    const missingImages = output.filter(c => !c.imagePath).length;
+    if (missingImages > 0) {
+        console.log(`${missingImages} cards have no imagePath (not in ${COMMITTED_PATH})`);
+    }
+
+    fs.writeFileSync(OUT_PATH, JSON.stringify(output, null, 4));
+    console.log(`Saved to ${OUT_PATH}`);
+    console.log(yearFilter
+        ? `Partial run (--year ${yearFilter}): do NOT copy it over ${COMMITTED_PATH}`
+        : `Review it, then copy it over ${COMMITTED_PATH}`);
 }
 
-main().catch(err => {
-    console.error('Fatal error:', err);
-    process.exit(1);
-});
+if (require.main === module) {
+    main().catch(err => {
+        console.error('Fatal error:', err);
+        process.exit(1);
+    });
+}
+
+module.exports = { parseStrategyCard, carryOverImagePaths };
