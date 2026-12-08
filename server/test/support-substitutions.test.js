@@ -107,3 +107,69 @@ test('a pinch run is refused for an empty base, an unknown base or an unknown be
     unchanged({ type: 'PINCH_RUN', base: 'home', benchCardId: sub.cardId });
     unchanged({ type: 'PINCH_RUN', base: 'second', benchCardId: 'nobody' });
 });
+
+// ---------------------------------------------------------------------------
+// No skip-only menu after a substitution
+// ---------------------------------------------------------------------------
+
+test('after the last bench player pinch-runs with nothing left to do, the defense is up', () => {
+    // Runner on 3rd cannot steal; the only bench player is the pinch runner.
+    let scene = atPreAtBat(late(withRunners(plainGame(), { third: 6 })));
+    const sub = battingTeam(scene).bench[0];
+    scene = { ...scene, awayTeam: { ...scene.awayTeam, bench: [sub] } };
+    const after = act(scene, { type: 'PINCH_RUN', base: 'third', benchCardId: sub.cardId });
+
+    assert.equal(after.bases.third, sub.cardId);
+    assert.equal(after.phase, 'defense_sub', 'the offense has no option left, so it is not asked');
+    assert.equal(whoseTurn(after), 'home');
+});
+
+test('after a pinch runner comes in with a steal available, the offense keeps its menu', () => {
+    let scene = atPreAtBat(late(withRunners(plainGame(), { first: 6 })));
+    const sub = battingTeam(scene).bench[0];
+    scene = { ...scene, awayTeam: { ...scene.awayTeam, bench: [sub] } };
+    const after = act(scene, { type: 'PINCH_RUN', base: 'first', benchCardId: sub.cardId });
+    assert.equal(after.phase, 'pre_atbat');
+    assert.equal(whoseTurn(after), 'away');
+});
+
+test('a pitching change with nothing for the offense to do goes back to the defense', () => {
+    // Empty bases and (before the 7th) no eligible bench: nothing but NO ACTION.
+    const scene = atDefenseSub({ ...plainGame(), inning: 5 });
+    const reliever = relieverOf(scene);
+    const after = act(scene, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+
+    assert.equal(fieldingTeam(after).pitcher.cardId, reliever.cardId);
+    assert.equal(after.phase, 'defense_sub');
+    assert.equal(whoseTurn(after), 'home');
+});
+
+test('a pitching change gives the offense its menu back when it has an option', () => {
+    const scene = atDefenseSub(late(plainGame()));
+    const reliever = relieverOf(scene);
+    const after = act(scene, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+    assert.equal(after.phase, 'pre_atbat', 'a pinch hitter is available against the new pitcher');
+    assert.equal(whoseTurn(after), 'away');
+    assert.equal(after.controlModifier, 0);
+});
+
+test('a pitching change clears the departing pitcher\'s RP bonus', () => {
+    let scene = atDefenseSub(late(plainGame()));
+    const starter = fieldingTeam(scene).pitcher;
+    scene = { ...scene, controlModifier: 3, rpActivePitcherId: starter.cardId };
+    const after = act(scene, { type: 'PITCHING_CHANGE', bullpenCardId: relieverOf(scene).cardId });
+    assert.equal(after.controlModifier, 0);
+    assert.equal(after.rpActivePitcherId, null);
+});
+
+test('a starter cannot be relieved before the 5th unless he has allowed 10 runs', () => {
+    const scene = atDefenseSub({ ...plainGame(), inning: 4 });
+    const starter = fieldingTeam(scene).pitcher;
+    const reliever = relieverOf(scene);
+    const refused = act(scene, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+    assert.equal(fieldingTeam(refused).pitcher.cardId, starter.cardId);
+
+    const blowout = { ...scene, score: { home: 0, away: 10 } };
+    const allowed = act(blowout, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+    assert.equal(fieldingTeam(allowed).pitcher.cardId, reliever.cardId);
+});

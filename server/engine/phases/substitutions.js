@@ -146,15 +146,16 @@ export function handlePitchingChange(state, action) {
     // Fix 3: If the departing pitcher had RP active, clear it
     const rpCleared = state.rpActivePitcherId && state.rpActivePitcherId === oldPitcher.cardId;
 
-    let newState = { ...state, [fieldingSide]: team };
-    newState.gameLog = [...state.gameLog, `${newPitcher.name} replaces ${oldPitcher.name} on the mound`];
-
-    if (state.subPhaseStep === 'defense') {
-        // Pitching change resets to pre_atbat — offense gets full options again
-        // (pinch hit, steal, sac bunt) since the pitcher changed
-        return { ...newState, phase: 'pre_atbat', subPhaseStep: 'offense_re', controlModifier: 0, rpActivePitcherId: rpCleared ? null : state.rpActivePitcherId };
-    }
-    return { ...newState, phase: 'ibb_decision', subPhaseStep: null, controlModifier: 0, rpActivePitcherId: rpCleared ? null : state.rpActivePitcherId };
+    // The pitcher changed, so the offense gets its options again (pinch hit,
+    // steal). enterPreAtBat hands the turn straight back to the defense when
+    // the offense has nothing to choose from.
+    return enterPreAtBat({
+        ...state,
+        [fieldingSide]: team,
+        controlModifier: 0,
+        rpActivePitcherId: rpCleared ? null : state.rpActivePitcherId,
+        gameLog: [...state.gameLog, `${newPitcher.name} replaces ${oldPitcher.name} on the mound`],
+    });
 }
 
 // ============================================================================
@@ -223,12 +224,14 @@ export function handlePinchRun(state, action) {
     team.catcherArm = catcherArm;
     syncAlignment(team);
 
-    return {
+    // Back through enterPreAtBat: the offense keeps its menu only while it
+    // still has something to choose (another sub, a steal).
+    return enterPreAtBat({
         ...state,
         [battingSide]: team,
         bases: newBases,
         gameLog: [...state.gameLog, `${newRunner.name} pinch-runs for ${oldPlayer.name} at ${base}`],
-    };
+    });
 }
 
 /** Defensive substitution: bring in a player from the bench to take a defensive
