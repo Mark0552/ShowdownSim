@@ -8,7 +8,7 @@ interface DiceRollsOverlayProps {
 }
 
 type Side = 'home' | 'away';
-interface ParsedRoll { roll: number; type: 'Pitch' | 'Swing' | 'Fielding'; side: Side; }
+interface ParsedRoll { roll: number; type: 'Pitch' | 'Swing' | 'Bunt' | 'Fielding'; side: Side; }
 
 /** Walk the game log and extract every d20 roll, tagging each with which
  *  side made it based on the current half-inning context.
@@ -16,7 +16,7 @@ interface ParsedRoll { roll: number; type: 'Pitch' | 'Swing' | 'Fielding'; side:
  *  The starting-pitcher roll is excluded — it's a one-time shared roll that
  *  doesn't belong to either user, so including it would skew both players'
  *  averages by the same opening-roll value. */
-function parseRolls(log: string[]): ParsedRoll[] {
+export function parseRolls(log: string[]): ParsedRoll[] {
     const rolls: ParsedRoll[] = [];
     let isBottom = false;
     for (const line of log) {
@@ -35,6 +35,10 @@ function parseRolls(log: string[]): ParsedRoll[] {
         // Pitch roll — defense
         const mPitch = line.match(/^Pitch:\s*(\d+)/);
         if (mPitch) { rolls.push({ roll: parseInt(mPitch[1], 10), type: 'Pitch', side: fielding }); continue; }
+
+        // Sacrifice bunt — the offense rolls it (on the pitcher's chart).
+        const mBunt = line.match(/sacrifice bunt \(roll: (\d+)\)/);
+        if (mBunt) { rolls.push({ roll: parseInt(mBunt[1], 10), type: 'Bunt', side: batting }); continue; }
 
         // Any d20(N) inside the line — fielding play (DP, steal defense, extra-base throw).
         // Use exec loop in case a line has multiple (rare but possible).
