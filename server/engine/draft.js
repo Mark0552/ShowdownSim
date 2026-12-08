@@ -15,8 +15,9 @@
  */
 
 import {
-    STARTER_HITTER_CAP, STARTER_PITCHER_CAP, FLEX_CAP, TOTAL_PICKS_PER_TEAM,
+    TOTAL_PICKS_PER_TEAM, HITTER_SLOTS,
     checkEligibility, simulatePick, buildAvailablePool,
+    hitterFitsSlot, assignHittersToSlots,
 } from './draftConstraints.js';
 
 const POINTS_CAP = 5000;
@@ -138,51 +139,11 @@ function collectDraftedIds(state) {
 // set-lineup screen lets each player override before submitting.
 // ---------------------------------------------------------------------------
 
-const HITTER_SLOTS = ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', '1B', 'DH'];
-// Order matters: try the strict-fit slots first (C, 2B, 3B, SS, OF, CF), then
-// fall back to 1B and DH which accept any hitter. This greedy assignment is
-// guaranteed to succeed because the constraint engine never lets a draft
-// reach completion in a state where bipartite matching would fail.
-
-function canPlayPosition(positions, target) {
-    if (!Array.isArray(positions)) return false;
-    if (target === 'LF-RF') return positions.some(p => p.position === 'LF' || p.position === 'RF');
-    return positions.some(p => p.position === target);
-}
-function hitterFitsSlot(card, slot) {
-    if (slot === '1B' || slot === 'DH') return true;
-    if (slot === 'LF-RF-1' || slot === 'LF-RF-2') return canPlayPosition(card.positions, 'LF-RF');
-    return canPlayPosition(card.positions, slot);
-}
-
-/** Greedy bipartite assignment via augmenting paths — same shape as the
- *  matching check in draftConstraints. Returns null if no full assignment
- *  exists (shouldn't happen for completed drafts; defensive). */
-function assignHittersToSlots(hitters) {
-    const slotAssigned = HITTER_SLOTS.map(() => null); // holds hitter index
-    function tryAssign(idx, visited) {
-        for (let s = 0; s < HITTER_SLOTS.length; s++) {
-            if (visited[s]) continue;
-            if (!hitterFitsSlot(hitters[idx], HITTER_SLOTS[s])) continue;
-            visited[s] = true;
-            const occupant = slotAssigned[s];
-            if (occupant === null || tryAssign(occupant, visited)) {
-                slotAssigned[s] = idx;
-                return true;
-            }
-        }
-        return false;
-    }
-    for (let h = 0; h < hitters.length; h++) {
-        if (!tryAssign(h, HITTER_SLOTS.map(() => false))) return null;
-    }
-    const result = {};
-    for (let s = 0; s < HITTER_SLOTS.length; s++) {
-        const hIdx = slotAssigned[s];
-        if (hIdx !== null) result[HITTER_SLOTS[s]] = hitters[hIdx].id;
-    }
-    return result;
-}
+// Seat preference for the default lineup: position-restricted slots first, so
+// each hitter lands at a natural position where possible and 1B / DH (which
+// accept anyone) take whoever is left. A seating always exists because the
+// constraint engine never lets a draft complete with an unseatable nine.
+const DEFAULT_SEAT_ORDER = ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', '1B', 'DH'];
 
 /**
  * Validate a player-submitted lineup for a drafted team. Returns the
@@ -200,10 +161,6 @@ function assignHittersToSlots(hitters) {
  *   - position eligibility: each starter hitter can play their assigned
  *     position (with the standard 1B/DH-accept-anything carve-out)
  */
-const STARTING_HITTER_SLOT_KEYS = new Set([
-    'C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH',
-]);
-
 export function validateSubmittedLineup(lineup, draftTeam, allCards) {
     if (!lineup || !Array.isArray(lineup.slots)) {
         throw new Error('Invalid lineup: missing slots');
@@ -255,7 +212,7 @@ export function validateSubmittedLineup(lineup, draftTeam, allCards) {
                 }
                 continue;
             }
-            if (!STARTING_HITTER_SLOT_KEYS.has(pos)) {
+            if (!HITTER_SLOTS.includes(pos)) {
                 throw new Error(`Hitter ${cardSrc.name} has invalid slot '${pos}'`);
             }
             if (usedHitterSlots.has(pos)) {
@@ -264,16 +221,8 @@ export function validateSubmittedLineup(lineup, draftTeam, allCards) {
             usedHitterSlots.add(pos);
             starterHitterCount++;
 
-            // Position eligibility (1B and DH accept any hitter)
-            if (pos !== '1B' && pos !== 'DH') {
-                const target = pos.replace(/-\d$/, ''); // 'LF-RF-1' -> 'LF-RF'
-                const eligible = (cardSrc.positions || []).some(p => {
-                    if (target === 'LF-RF') return p.position === 'LF' || p.position === 'RF';
-                    return p.position === target;
-                });
-                if (!eligible) {
-                    throw new Error(`${cardSrc.name} cannot play ${target}`);
-                }
+            if (!hitterFitsSlot(cardSrc, pos)) {
+                throw new Error(`${cardSrc.name} cannot play ${pos.replace(/-\d$/, '')}`);
             }
 
             if (typeof slot.battingOrder !== 'number' || slot.battingOrder < 1 || slot.battingOrder > 9) {
@@ -333,7 +282,7 @@ export function buildLineupFromDraftedTeam(team, allCards, defaultName = 'Drafte
     const sps                = team.starterPitchers.map(id => byId.get(id)).filter(Boolean);
     const rps                = team.reliefPitchers.map(id => byId.get(id)).filter(Boolean);
 
-    const positionAssignment = assignHittersToSlots(starterHitterCards) || {};
+    const positionAssignment = assignHittersToSlots(starterHitterCards, DEFAULT_SEAT_ORDER) || {};
 
     const slots = [];
 

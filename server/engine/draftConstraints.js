@@ -13,7 +13,7 @@ export const FLEX_CAP = 7;
 export const TOTAL_PICKS_PER_TEAM = STARTER_HITTER_CAP + STARTER_PITCHER_CAP + FLEX_CAP; // 20
 
 const BACKUP_COST_DIVISOR = 5;
-const HITTER_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
+export const HITTER_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
 
 // ---------------------------------------------------------------------------
 // Position parsing — server has its own parsed cards (see init.js). The
@@ -41,34 +41,72 @@ export function hitterFitsSlot(card, slot) {
 // Bipartite matching for the starting 9 hitter slate
 // ---------------------------------------------------------------------------
 
-export function hitterMatchingSize(hitters) {
-    const slotAssignedTo = HITTER_SLOTS.map(() => null);
-    let matched = 0;
+/**
+ * Incremental matching of hitters to starting slots (augmenting paths; at
+ * most 9 x 9, so nothing fancier is warranted). `slotOrder` only changes
+ * which seating is found, never whether one exists.
+ */
+class SlotMatcher {
+    constructor(slotOrder = HITTER_SLOTS) {
+        this.slotOrder = slotOrder;
+        this.hitters = [];
+        this.owner = slotOrder.map(() => -1); // slot index -> index into hitters
+    }
 
-    function tryAssign(hitterIdx, visited) {
-        const hitter = hitters[hitterIdx];
-        for (let s = 0; s < HITTER_SLOTS.length; s++) {
+    /**
+     * Seat one more hitter, moving earlier ones to other slots if needed.
+     * Returns false, leaving the seating untouched, when no seat can be freed.
+     */
+    add(card) {
+        this.hitters.push(card);
+        if (this.tryAssign(this.hitters.length - 1, this.slotOrder.map(() => false))) return true;
+        this.hitters.pop();
+        return false;
+    }
+
+    tryAssign(hitterIdx, visited) {
+        for (let s = 0; s < this.slotOrder.length; s++) {
             if (visited[s]) continue;
-            if (!hitterFitsSlot(hitter, HITTER_SLOTS[s])) continue;
+            if (!hitterFitsSlot(this.hitters[hitterIdx], this.slotOrder[s])) continue;
             visited[s] = true;
-            const occupant = slotAssignedTo[s];
-            if (occupant === null || tryAssign(occupant, visited)) {
-                slotAssignedTo[s] = hitterIdx;
+            const occupant = this.owner[s];
+            if (occupant === -1 || this.tryAssign(occupant, visited)) {
+                this.owner[s] = hitterIdx;
                 return true;
             }
         }
         return false;
     }
+}
 
-    for (let h = 0; h < hitters.length; h++) {
-        const visited = HITTER_SLOTS.map(() => false);
-        if (tryAssign(h, visited)) matched++;
+export function hitterMatchingSize(hitters) {
+    const matcher = new SlotMatcher();
+    let matched = 0;
+    for (const hitter of hitters) {
+        if (matcher.add(hitter)) matched++;
     }
     return matched;
 }
 
 export function hittersAreAssignable(hitters) {
     return hitterMatchingSize(hitters) === hitters.length;
+}
+
+/**
+ * Seat every hitter in a distinct slot it can play. Returns
+ * { [slotKey]: cardId }, or null when no such seating exists. Slots earlier
+ * in `slotOrder` are preferred.
+ */
+export function assignHittersToSlots(hitters, slotOrder = HITTER_SLOTS) {
+    const matcher = new SlotMatcher(slotOrder);
+    for (const hitter of hitters) {
+        if (!matcher.add(hitter)) return null;
+    }
+    const seats = {};
+    matcher.owner.forEach((hitterIdx, s) => {
+        if (hitterIdx !== -1) seats[slotOrder[s]] = matcher.hitters[hitterIdx].id;
+    });
+    return seats;
 }
 
 // ---------------------------------------------------------------------------

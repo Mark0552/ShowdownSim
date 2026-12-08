@@ -1,13 +1,12 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import type { Card, HitterCard, FieldPosition } from '../types/cards';
+import type { Card, HitterCard } from '../types/cards';
 import type { DraftState, DraftBucket } from '../types/draft';
 import type { GameRow, PlayerRole } from '../types/game';
 import type { Team, RosterSlot } from '../types/team';
 import { getGame, getMyRole } from '../lib/games';
 import { getUser } from '../lib/auth';
 import { loadCards } from '../data/cardData';
-import { canPlayPosition } from '../data/parsePosition';
-import { checkEligibility, buildAvailablePool } from '../logic/draftConstraints';
+import { checkEligibility, buildAvailablePool, hitterFitsSlot } from '../logic/draftConstraints';
 import { STARTER_HITTER_CAP, STARTER_PITCHER_CAP, FLEX_CAP } from '../types/draft';
 import { DEFAULT_FILTERS, getFilterOptions, filterCards, type FilterState } from '../data/filters';
 import FilterBar from '../components/catalog/FilterBar';
@@ -564,19 +563,6 @@ const HITTER_SLOTS_LABELS: { key: string; label: string }[] = [
 ];
 const SP_SLOT_KEYS = ['Starter-1', 'Starter-2', 'Starter-3', 'Starter-4'];
 
-function eligibleSlotsForHitter(card: HitterCard): string[] {
-    const out: string[] = [];
-    for (const { key } of HITTER_SLOTS_LABELS) {
-        if (key === '1B' || key === 'DH') { out.push(key); continue; }
-        if (key === 'LF-RF-1' || key === 'LF-RF-2') {
-            if (canPlayPosition(card.positions, 'LF-RF')) out.push(key);
-            continue;
-        }
-        if (canPlayPosition(card.positions, key as FieldPosition)) out.push(key);
-    }
-    return out;
-}
-
 interface SetLineupProps {
     lineup: Team;
     allCards: Card[];
@@ -693,9 +679,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
             posSeen.add(s.assignedPosition);
             if (s.card.type === 'hitter') {
                 const pos = s.assignedPosition;
-                const ok = pos === '1B' || pos === 'DH'
-                    || eligibleSlotsForHitter(s.card as HitterCard).includes(pos);
-                if (!ok) errors.push(`${s.card.name} cannot play ${pos.replace(/-\d$/, '')}`);
+                if (!hitterFitsSlot(s.card as HitterCard, pos)) {
+                    errors.push(`${s.card.name} cannot play ${pos.replace(/-\d$/, '')}`);
+                }
             }
         }
         const orderSeen = new Set<number>();
@@ -752,11 +738,8 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                                 pickedCard={pickedCard}
                                 onPick={(cardId) => setPickedCard({ kind: 'pos', cardId })}
                                 onTapPlace={(targetCardId) => placePicked('pos', targetCardId)}
-                                eligible={!occupant ? true
-                                    : occupant.card.type === 'hitter'
-                                        ? (key === '1B' || key === 'DH'
-                                            || eligibleSlotsForHitter(occupant.card as HitterCard).includes(key))
-                                        : true}
+                                eligible={!occupant || occupant.card.type !== 'hitter'
+                                    || hitterFitsSlot(occupant.card as HitterCard, key)}
                                 onDragStart={(cardId) => { dragRef.current = { kind: 'pos', cardId }; setDragging(true); }}
                                 onDragEnd={() => { dragRef.current = null; setDragging(false); }}
                                 onDrop={(droppedCardId) => {

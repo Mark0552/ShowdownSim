@@ -63,7 +63,7 @@ function openBuckets(card: Card, team: DraftTeamState): DraftBucket[] {
 // ============================================================================
 
 /** The 9 starting hitter slot keys (order-independent for matching). */
-const HITTER_SLOTS: readonly string[] = [
+export const HITTER_SLOTS: readonly string[] = [
     'C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH',
 ];
 
@@ -77,32 +77,53 @@ export function hitterFitsSlot(card: HitterCard, slot: string): boolean {
 }
 
 /**
- * Max bipartite matching size between a hitter set and the 9 hitter slots.
- * Hopcroft-Karp would be overkill — we have at most 9 hitters and 9 slots.
- * Simple Hungarian-flavoured DFS augmenting paths runs in microseconds here.
+ * Incremental matching of hitters to starting slots (augmenting paths; at
+ * most 9 x 9, so nothing fancier is warranted). `slotOrder` only changes
+ * which seating is found, never whether one exists.
  */
-export function hitterMatchingSize(hitters: HitterCard[]): number {
-    const slotAssignedTo: (number | null)[] = HITTER_SLOTS.map(() => null);
-    let matched = 0;
+class SlotMatcher {
+    readonly slotOrder: readonly string[];
+    readonly hitters: HitterCard[] = [];
+    /** slot index -> index into hitters (-1 = free) */
+    readonly owner: number[];
 
-    function tryAssign(hitterIdx: number, visited: boolean[]): boolean {
-        const hitter = hitters[hitterIdx];
-        for (let s = 0; s < HITTER_SLOTS.length; s++) {
+    constructor(slotOrder: readonly string[] = HITTER_SLOTS) {
+        this.slotOrder = slotOrder;
+        this.owner = slotOrder.map(() => -1);
+    }
+
+    /**
+     * Seat one more hitter, moving earlier ones to other slots if needed.
+     * Returns false, leaving the seating untouched, when no seat can be freed.
+     */
+    add(card: HitterCard): boolean {
+        this.hitters.push(card);
+        if (this.tryAssign(this.hitters.length - 1, this.slotOrder.map(() => false))) return true;
+        this.hitters.pop();
+        return false;
+    }
+
+    private tryAssign(hitterIdx: number, visited: boolean[]): boolean {
+        for (let s = 0; s < this.slotOrder.length; s++) {
             if (visited[s]) continue;
-            if (!hitterFitsSlot(hitter, HITTER_SLOTS[s])) continue;
+            if (!hitterFitsSlot(this.hitters[hitterIdx], this.slotOrder[s])) continue;
             visited[s] = true;
-            const occupant = slotAssignedTo[s];
-            if (occupant === null || tryAssign(occupant, visited)) {
-                slotAssignedTo[s] = hitterIdx;
+            const occupant = this.owner[s];
+            if (occupant === -1 || this.tryAssign(occupant, visited)) {
+                this.owner[s] = hitterIdx;
                 return true;
             }
         }
         return false;
     }
+}
 
-    for (let h = 0; h < hitters.length; h++) {
-        const visited = HITTER_SLOTS.map(() => false);
-        if (tryAssign(h, visited)) matched++;
+/** Max number of the given hitters that can be seated in distinct slots. */
+export function hitterMatchingSize(hitters: HitterCard[]): number {
+    const matcher = new SlotMatcher();
+    let matched = 0;
+    for (const hitter of hitters) {
+        if (matcher.add(hitter)) matched++;
     }
     return matched;
 }
@@ -114,6 +135,26 @@ export function hitterMatchingSize(hitters: HitterCard[]): number {
  */
 export function hittersAreAssignable(hitters: HitterCard[]): boolean {
     return hitterMatchingSize(hitters) === hitters.length;
+}
+
+/**
+ * Seat every hitter in a distinct slot it can play. Returns
+ * { [slotKey]: cardId }, or null when no such seating exists. Slots earlier
+ * in `slotOrder` are preferred.
+ */
+export function assignHittersToSlots(
+    hitters: HitterCard[],
+    slotOrder: readonly string[] = HITTER_SLOTS,
+): Record<string, string> | null {
+    const matcher = new SlotMatcher(slotOrder);
+    for (const hitter of hitters) {
+        if (!matcher.add(hitter)) return null;
+    }
+    const seats: Record<string, string> = {};
+    matcher.owner.forEach((hitterIdx, s) => {
+        if (hitterIdx !== -1) seats[slotOrder[s]] = matcher.hitters[hitterIdx].id;
+    });
+    return seats;
 }
 
 // ============================================================================

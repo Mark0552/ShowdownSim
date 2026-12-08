@@ -16,6 +16,7 @@ import {
     hitterMatchingSize,
     hittersAreAssignable,
     hitterFitsSlot,
+    assignHittersToSlots,
     effectiveCost,
     budgetLowerBound,
     buildAvailablePool,
@@ -137,6 +138,23 @@ test('1 of each natural position assigns all 9', () => {
         hitter([{ position: '2B', fielding: 1 }]),
     ];
     assert.equal(hitterMatchingSize(set), 9);
+});
+
+test('assignHittersToSlots seats each hitter where it can play, or returns null', () => {
+    const hitters = [C_ONLY(), C_ONLY(), SS_ONLY(), CF_ONLY()];
+    const seats = assignHittersToSlots(hitters);
+    assert.ok(seats);
+    assert.deepEqual(Object.values(seats).sort(), hitters.map(h => h.id).sort());
+    for (const [slot, id] of Object.entries(seats)) {
+        assert.ok(hitterFitsSlot(hitters.find(h => h.id === id)!, slot), `${id} at ${slot}`);
+    }
+    assert.equal(assignHittersToSlots([C_ONLY(), C_ONLY(), C_ONLY(), C_ONLY()]), null);
+});
+
+test('assignHittersToSlots prefers slots earlier in the given order', () => {
+    const ss = SS_ONLY();
+    assert.deepEqual(assignHittersToSlots([ss], ['1B', 'SS', 'DH']), { '1B': ss.id });
+    assert.deepEqual(assignHittersToSlots([ss], ['SS', '1B', 'DH']), { SS: ss.id });
 });
 
 // ---------------------------------------------------------------------------
