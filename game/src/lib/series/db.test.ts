@@ -4,12 +4,17 @@ import type { GameRow, SeriesRow } from '../../types/game';
 /**
  * Minimal stand-in for the Supabase query builder: every filter method
  * returns the same thenable, which resolves to whatever rows the test queued
- * for that table. Inserts are recorded so tests can assert none happened.
+ * for that table (filters are ignored — each test holds a single series).
+ * Inserts are recorded so tests can assert none happened. A delete empties
+ * the table and returns the removed rows, unless the table is listed in
+ * `deletesFiltered`, which mimics row-level security: no error, nothing
+ * removed.
  */
 const db = vi.hoisted(() => {
     const state = {
         rows: {} as Record<string, any[]>,
         inserts: [] as Array<{ table: string; values: any }>,
+        deletesFiltered: new Set<string>(),
     };
     function query(result: () => { data: any; error: any }) {
         const q: any = {};
@@ -32,7 +37,17 @@ const db = vi.hoisted(() => {
                     return query(() => ({ data: [{ id: 'new-game', ...values }], error: null }));
                 },
                 update: () => query(() => ({ data: [], error: null })),
-                delete: () => query(() => ({ data: [], error: null })),
+                delete: () => {
+                    let removed: any[] | null = null;
+                    return query(() => {
+                        if (state.deletesFiltered.has(table)) return { data: [], error: null };
+                        if (!removed) {
+                            removed = state.rows[table] ?? [];
+                            state.rows[table] = [];
+                        }
+                        return { data: removed, error: null };
+                    });
+                },
             };
         },
     };
@@ -41,7 +56,7 @@ const db = vi.hoisted(() => {
 
 vi.mock('../supabase', () => ({ supabase: db.supabase }));
 
-import { ensureNextSeriesGame, nextSeriesGameBlocker } from './db';
+import { ensureNextSeriesGame, nextSeriesGameBlocker, deleteSeries } from './db';
 
 const CREATOR = 'creator-id';
 const OPPONENT = 'opponent-id';
@@ -102,10 +117,38 @@ describe('nextSeriesGameBlocker', () => {
     });
 });
 
+describe('deleteSeries', () => {
+    beforeEach(() => {
+        db.state.rows = { games: [game(1)], series: [series(3)] };
+        db.state.inserts = [];
+        db.state.deletesFiltered = new Set();
+    });
+
+    it('deletes the games and the series row', async () => {
+        await expect(deleteSeries('s1')).resolves.toBeUndefined();
+        expect(db.state.rows.games).toEqual([]);
+        expect(db.state.rows.series).toEqual([]);
+    });
+
+    it('fails when the series row is still there after a delete that reported no error', async () => {
+        db.state.deletesFiltered.add('series');
+
+        await expect(deleteSeries('s1')).rejects.toThrow(/only the user who created the series/);
+    });
+
+    it('names the games as the reason when they could not be removed', async () => {
+        db.state.deletesFiltered.add('games');
+        db.state.deletesFiltered.add('series');
+
+        await expect(deleteSeries('s1')).rejects.toThrow(/1 game could not be removed/);
+    });
+});
+
 describe('ensureNextSeriesGame', () => {
     beforeEach(() => {
         db.state.rows = {};
         db.state.inserts = [];
+        db.state.deletesFiltered = new Set();
     });
 
     it('does not create game 3 of a best-of-3 that is already 2-0', async () => {

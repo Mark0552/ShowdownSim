@@ -216,11 +216,19 @@ export async function deleteGame(gameId: string): Promise<void> {
         .eq('id', gameId)
         .maybeSingle();
 
-    const { error } = await supabase
+    // .select() makes the delete return the rows it removed. A delete that
+    // row-level security filters out is not an error — it removes nothing
+    // and reports success — so the returned rows are the only evidence that
+    // it happened. A row that was already gone before we started is fine.
+    const { data: deleted, error } = await supabase
         .from('games')
         .delete()
-        .eq('id', gameId);
+        .eq('id', gameId)
+        .select('id');
     if (error) throw error;
+    if (row && (!deleted || deleted.length === 0)) {
+        throw new Error('This game could not be deleted. Only the player who created it can delete it.');
+    }
 
     const seriesId = row?.series_id;
     if (!seriesId) return;

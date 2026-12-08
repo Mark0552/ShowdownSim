@@ -46,7 +46,7 @@ vi.mock('./auth', () => ({
     getUsername: () => 'me',
 }));
 
-import { getMyGames } from './games';
+import { getMyGames, deleteGame } from './games';
 
 const queries = () => db.state.queries as RecordedQuery[];
 /** The arguments of the first `method` call chained onto a query. */
@@ -76,5 +76,47 @@ describe('getMyGames', () => {
         // Scoped to games I am part of, so other people's open games stay out.
         const active = queries().find(q => filtersOn(q, 'status').some(([m]) => m === 'in'))!;
         expect(arg(active, 'or')?.[0]).toBe('home_user_id.eq.me,away_user_id.eq.me');
+    });
+});
+
+describe('deleteGame', () => {
+    /** Respond as a table holding `row`, where the delete removes `deletedRows`. */
+    function tableWith(row: any, deletedRows: any[]) {
+        db.state.respond = (q: RecordedQuery) => {
+            if (q.table === 'games' && q.op === 'select' && q.payload === 'series_id') return { data: row, error: null };
+            if (q.table === 'games' && q.op === 'delete') return { data: deletedRows, error: null };
+            if (q.table === 'games' && q.op === 'select') return { data: null, error: null, count: 0 };
+            return { data: [], error: null };
+        };
+    }
+
+    it('fails when row-level security lets the delete through with nothing removed', async () => {
+        tableWith({ series_id: null }, []);
+
+        await expect(deleteGame('g1')).rejects.toThrow(/could not be deleted/);
+    });
+
+    it('asks the delete to return the removed rows', async () => {
+        tableWith({ series_id: null }, [{ id: 'g1' }]);
+
+        await expect(deleteGame('g1')).resolves.toBeUndefined();
+
+        const del = queries().find(q => q.op === 'delete')!;
+        expect(arg(del, 'select')).toEqual(['id']);
+    });
+
+    it('treats a game that is already gone as deleted', async () => {
+        tableWith(null, []);
+
+        await expect(deleteGame('g1')).resolves.toBeUndefined();
+    });
+
+    it('removes the series along with its last game', async () => {
+        tableWith({ series_id: 's1' }, [{ id: 'g1' }]);
+
+        await deleteGame('g1');
+
+        const seriesDelete = queries().find(q => q.table === 'series' && q.op === 'delete');
+        expect(seriesDelete && arg(seriesDelete, 'eq')).toEqual(['id', 's1']);
     });
 });

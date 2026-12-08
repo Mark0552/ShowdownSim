@@ -90,11 +90,13 @@ export async function updateSeries(seriesId: string, updates: Partial<SeriesRow>
  * fires an explicit series delete at the end for the mid-series case where
  * the orphan path's RLS filter (waiting-only) wouldn't fire.
  *
- * Errors are NOT swallowed. The Supabase JS client returns `{ data, error }`
- * — RLS denials and other failures come back via `.error` rather than
- * throwing — so we have to inspect it explicitly. Without this, an RLS
- * denial silently no-ops, the caller's optimistic UI clears the series,
- * and the row reappears on the next page load.
+ * Failures are NOT swallowed: the caller clears the series from its UI on
+ * success, and a row that was not really deleted would reappear on the
+ * next page load. Two kinds have to be looked for explicitly, because the
+ * Supabase client never throws:
+ *   - request errors come back in `.error`;
+ *   - a delete that row-level security filters out is not an error at all —
+ *     it succeeds having removed nothing.
  */
 export async function deleteSeries(seriesId: string): Promise<void> {
     const games = await getSeriesGames(seriesId);
@@ -103,15 +105,31 @@ export async function deleteSeries(seriesId: string): Promise<void> {
         try { await deleteGame(g.id); }
         catch (e: any) { gameFailures.push(e?.message || String(e)); }
     }
+    const gamesLeft = gameFailures.length > 0
+        ? `${gameFailures.length} game${gameFailures.length === 1 ? '' : 's'} could not be removed (${gameFailures[0]})`
+        : null;
     const { error } = await supabase.from('series').delete().eq('id', seriesId);
     if (error) {
-        const detail = error.code === '42501'
-            ? 'permission denied (RLS). Only the user who created the series can delete it.'
-            : (error.message || 'unknown error');
+        // With games left behind, the error here is just the foreign key
+        // refusing to orphan them; the games are the real reason.
+        const detail = gamesLeft
+            ?? (error.code === '42501'
+                ? 'permission denied (RLS). Only the user who created the series can delete it.'
+                : (error.message || 'unknown error'));
         throw new Error(`Failed to delete series: ${detail}`);
     }
-    if (gameFailures.length > 0) {
-        throw new Error(`Series row deleted, but ${gameFailures.length} game${gameFailures.length === 1 ? '' : 's'} could not be removed: ${gameFailures.join('; ')}`);
+    // Zero rows deleted is ambiguous here — deleteGame already removes a
+    // series along with its last game — so check what is left instead.
+    const { data: remaining } = await supabase
+        .from('series')
+        .select('id')
+        .eq('id', seriesId)
+        .maybeSingle();
+    if (remaining) {
+        throw new Error(`Failed to delete series: ${gamesLeft ?? 'only the user who created the series can delete it.'}`);
+    }
+    if (gamesLeft) {
+        throw new Error(`Series row deleted, but ${gamesLeft}`);
     }
 }
 

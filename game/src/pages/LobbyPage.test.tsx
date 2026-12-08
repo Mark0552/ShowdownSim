@@ -77,3 +77,48 @@ describe('LobbyPage: my own open game', () => {
         expect(screen.getByText('Waiting for another player to join...')).toBeTruthy();
     });
 });
+
+describe('LobbyPage: cancelling out of a game', () => {
+    it('removes the game from My Games when the creator cancels it', async () => {
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText(/Cancel/));
+
+        await screen.findByText('Game Lobby');
+        expect(deleteGame).toHaveBeenCalledWith('g1-0000-0000');
+        expect(screen.queryByText('Open game')).toBeNull();
+    });
+
+    it('tells the creator when the game could not be cancelled, and keeps it listed', async () => {
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        vi.mocked(deleteGame).mockRejectedValue(new Error('network down'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText(/Cancel/));
+
+        expect(await screen.findByText('network down')).toBeTruthy();
+        expect(screen.getByText('Open game')).toBeTruthy();
+    });
+
+    it('tells a joiner that the game is still there when their cancel deletes nothing', async () => {
+        const joined = game({
+            status: 'lineup_select',
+            home_user_id: 'host', home_username: 'Host',
+            away_user_id: 'me', away_username: 'me',
+        });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        vi.mocked(deleteGame).mockRejectedValue(
+            new Error('This game could not be deleted. Only the player who created it can delete it.'),
+        );
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText(/Cancel/));
+
+        expect(await screen.findByText(/Only the host can cancel this game/)).toBeTruthy();
+        expect(screen.getByText('@ Host')).toBeTruthy();
+    });
+});

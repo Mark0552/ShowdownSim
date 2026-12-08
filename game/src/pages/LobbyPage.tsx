@@ -236,10 +236,19 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
 
     const handleCancelGame = async () => {
         if (activeGame) {
+            const game = activeGame;
             selfDeletingRef.current = true;
             try {
-                await deleteGame(activeGame.id);
-            } catch (e) { /* ignore */ }
+                await deleteGame(game.id);
+                // Don't wait for the realtime DELETE to drop it from the list.
+                setMyGames(prev => prev.filter(g => g.id !== game.id));
+            } catch (err: any) {
+                // The game still exists, so don't leave the user believing
+                // it was cancelled. It stays reachable under My Games.
+                setError(game.home_user_id === userId
+                    ? (err?.message || 'Could not cancel the game.')
+                    : 'Only the host can cancel this game. It stays in My Games until they do.');
+            }
             // Clear shortly after — long enough for the realtime DELETE
             // handler to no-op, short enough not to swallow a truly
             // opponent-initiated cancel later in the session.
