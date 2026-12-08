@@ -163,6 +163,78 @@ describe.each(LAYOUTS)('extra-base throw G buttons (%s)', (layout) => {
     });
 });
 
+describe.each(LAYOUTS)('steal decisions (%s)', (layout) => {
+    const lead = { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'second', toBase: 'third', throwBonus: 5 };
+    const trailing = { runnerId: 'a2', runnerName: 'Hitter a2', runnerSpeed: 14, fromBase: 'first', toBase: 'second', throwBonus: 0 };
+    const steal = (targets: object[] | undefined) => ({
+        runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'second', toBase: 'third',
+        catcherArm: 3, stealThirdBonus: 5, catcherGPlayers: [],
+        ...(targets ? { targets } : {}),
+    }) as GameState['pendingSteal'];
+    const bases = { first: 'a2', second: 'a1', third: null };
+
+    it('asks about the SB icon for whichever runner is pending, with his throw math', () => {
+        const state = makeState({
+            phase: 'steal_sb', bases,
+            pendingSteal: steal([{ ...lead, outcome: 'sb' }, { ...trailing, outcome: 'pending-sb' }]),
+        });
+        const { container, find, onAction } = renderActions(state, layout, 'away');
+        expect(container.textContent).toContain('Hitter a2 (first → second) — Use SB icon for automatic safe?');
+        expect(find('NORMAL STEAL')?.text).toBe('NORMAL STEAL | Spd 14 vs d20+Arm(3)');
+        find('USE SB')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'STEAL_SB_DECISION', useSB: true });
+    });
+
+    it('shows the +5 to third for the lead runner', () => {
+        const state = makeState({ phase: 'steal_sb', bases, pendingSteal: steal([{ ...lead, outcome: 'pending-sb' }]) });
+        expect(renderActions(state, layout, 'away').find('NORMAL STEAL')?.text).toBe('NORMAL STEAL | Spd 18 vs d20+Arm(3)+5');
+    });
+
+    it('offers the trailing runner STEAL or STAY', () => {
+        const state = makeState({
+            phase: 'steal_trailing_decision', bases,
+            pendingSteal: steal([{ ...lead, outcome: 'steal' }, { ...trailing, outcome: 'pending-go' }]),
+        });
+        const { texts } = renderActions(state, layout, 'away');
+        expect(texts).toEqual(['ATTEMPT STEAL | Hitter a2 → second', 'STAY ON FIRST | Hitter a2 holds']);
+    });
+
+    it('lets the catcher throw only at runners who are actually stealing', () => {
+        const state = makeState({
+            phase: 'steal_resolve', bases,
+            pendingSteal: steal([{ ...lead, outcome: 'sb' }, { ...trailing, outcome: 'steal' }]),
+        });
+        const { texts, find, onAction } = renderActions(state, layout, 'home');
+        expect(texts).toHaveLength(1);
+        expect(texts[0]).toContain('THROW TO SECOND');
+        expect(texts[0]).toContain('d20+Arm(3) vs Spd 14');
+        find('THROW TO SECOND')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'STEAL_G_DECISION', targetRunnerId: 'a2' });
+    });
+
+    it('offers both targets on a double steal', () => {
+        const state = makeState({
+            phase: 'steal_resolve', bases,
+            pendingSteal: steal([{ ...lead, outcome: 'steal' }, { ...trailing, outcome: 'steal' }]),
+        });
+        const { texts, container } = renderActions(state, layout, 'home');
+        expect(container.textContent).toContain('Double steal! Catcher chooses throw target.');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['THROW TO THIRD', 'THROW TO SECOND']);
+        expect(texts[0]).toContain('d20+Arm(3)+5(third) vs Spd 18');
+    });
+
+    it('reads a steal that has no targets list from its own fields', () => {
+        const resolve = makeState({ phase: 'steal_resolve', bases, pendingSteal: steal(undefined) });
+        const throwBtn = renderActions(resolve, layout, 'home').texts;
+        expect(throwBtn).toHaveLength(1);
+        expect(throwBtn[0]).toContain('THROW TO THIRD');
+        expect(throwBtn[0]).toContain('d20+Arm(3)+5(third) vs Spd 18');
+
+        const sb = makeState({ phase: 'steal_sb', bases, pendingSteal: steal(undefined) });
+        expect(renderActions(sb, layout, 'away').find('NORMAL STEAL')?.text).toBe('NORMAL STEAL | Spd 18 vs d20+Arm(3)+5');
+    });
+});
+
 describe('desktop G-icon rows stay on the board', () => {
     // The action bar is y=770..948 of the 950-high board.
     const BAR_TOP = 770;

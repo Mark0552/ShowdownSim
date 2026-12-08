@@ -6,7 +6,7 @@
  *   Bottom bar: y=750..948 [Actions 0..820 (59%) | Dice 820..1180 (26%) | Result 1180..1400 (16%)]
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
-import type { GameState, GameAction, PlayerSlot, RollType } from '../../engine/gameEngine';
+import type { GameState, GameAction, PlayerSlot, RollType, TeamState } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import { playSound, playSoundDelayed, queueSound, preloadSounds } from '../../lib/sounds';
 import GameToast from './GameToast';
@@ -456,7 +456,7 @@ function MobileResultBox({ advLabel, advKind, result }: {
  *  and icons line. Highlights gold when this team's pitcher is currently
  *  on the mound (their team is fielding). */
 function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, onHover, onLeave }: {
-    team: import('../../engine/gameEngine').TeamState;
+    team: TeamState;
     isFielding: boolean;
     displayInning: number;
     displayIcon20Used: boolean;
@@ -845,9 +845,9 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     // Sound effects — all gated behind !diceAnimating so sounds play after dice settles
     const prevOutcomeRef = useRef(state.lastOutcome);
     // Use content-based keys to avoid re-triggering on new object references
-    const dpKey = (d: any) => d ? `${d.choice}-${d.roll}-${d.isDP}` : '';
-    const ebKey = (e: any) => e ? `${e.runnerId}-${e.roll}-${e.safe}` : '';
-    const stKey = (s: any) => s ? `${s.runnerId}-${s.roll}-${s.safe}` : '';
+    const dpKey = (d: GameState['pendingDpResult']) => d ? `${d.choice}-${d.roll}-${d.isDP}` : '';
+    const ebKey = (e: GameState['pendingExtraBaseResult']) => e ? `${e.runnerId}-${e.roll}-${e.safe}` : '';
+    const stKey = (s: GameState['pendingStealResult']) => s ? `${s.runnerId}-${s.roll}-${s.safe}` : '';
     const prevDpKeyRef = useRef(dpKey(state.pendingDpResult));
     const prevEbKeyRef = useRef(ebKey(state.pendingExtraBaseResult));
     const prevStealKeyRef = useRef(stKey(state.pendingStealResult));

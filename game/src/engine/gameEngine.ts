@@ -144,6 +144,7 @@ export interface TeamState {
     iconUsage: IconUsage;             // track icon uses per player per game
     inningsPitched: number;           // IP accumulated by current pitcher
     pitcherEntryInning: number;       // inning when current pitcher entered
+    outsRecordedByCurrentPitcher?: number; // outs this half-inning, credited to his IP when he leaves or it ends
     cyBonusInnings?: number;          // CY icon: extra effective IP from 1-2-3 innings
     totalInfieldFielding: number;     // sum of 1B+2B+3B+SS fielding (catchers have 0 fielding)
     totalOutfieldFielding: number;    // sum of LF+CF+RF fielding
@@ -235,13 +236,18 @@ export interface StealResult {
 // DP & EXTRA BASE RESULTS
 // ============================================================================
 
+/** How the defense plays a ground ball with runners on. 'dp' and 'hold'
+ *  roll; 'force_home' and 'advance' (take the out at first, runners move
+ *  up) do not. */
+export type GbChoice = 'dp' | 'hold' | 'force_home' | 'advance';
+
 export interface DpResult {
-    roll: number;
+    roll: number;             // 0 for the choices that do not roll
     defenseTotal: number;
     offenseSpeed: number;
     isDP: boolean;
     goldGloveUsed?: boolean;
-    choice?: string;          // 'dp' | 'hold' | 'force_home'
+    choice?: GbChoice;
 }
 
 export interface ExtraBaseCandidate {
@@ -311,6 +317,9 @@ export interface GameState {
     gbOptions: GbOptions | null;
     pendingSteal: StealAttempt | null;
     pendingStealResult: StealResult | null;
+    // True once the "batter vs pitcher" line has been logged for this at-bat,
+    // so re-entering pre_atbat (after a steal, a pinch runner) doesn't repeat it.
+    matchupLogged?: boolean;
     // One steal attempt per pre-at-bat (true after any steal resolves);
     // resets when the next batter comes up.
     stealUsedThisPreAtBat?: boolean;
@@ -339,7 +348,7 @@ export type GameAction =
     | { type: 'SEND_RUNNERS'; runnerIds: string[] }
     | { type: 'HOLD_RUNNERS' }
     | { type: 'EXTRA_BASE_THROW'; runnerId: string; goldGloveCardId?: string }
-    | { type: 'GB_DECISION'; choice: 'dp' | 'hold' | 'force_home'; goldGloveCardId?: string }
+    | { type: 'GB_DECISION'; choice: GbChoice; goldGloveCardId?: string }
     | { type: 'STEAL'; runnerId: string }
     | { type: 'STEAL_SB_DECISION'; useSB: boolean }
     | { type: 'STEAL_G_DECISION'; goldGloveCardId?: string; targetRunnerId?: string }

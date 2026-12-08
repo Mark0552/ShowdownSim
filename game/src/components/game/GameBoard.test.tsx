@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act } from '@testing-library/react';
-import type { GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
+import type { DpResult, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
 import { BASE_COORDS } from './Diamond';
 
@@ -419,7 +419,7 @@ describe('mobile sidebar after an icon decides the play', () => {
 
 describe('describeRoll', () => {
     // Top of the inning: away bats, home fields.
-    const dp = { roll: 9, defenseTotal: 17, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' };
+    const dp: DpResult = { roll: 9, defenseTotal: 17, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' };
     const caught = { runnerId: 'a1', runnerName: 'Hitter a1', roll: 14, defenseTotal: 27, runnerSpeed: 15, safe: false, goldGloveUsed: true };
     const thrownOut = { runnerId: 'a2', runnerName: 'Hitter a2', roll: 12, defenseTotal: 18, runnerSpeed: 20, safe: false, goldGloveUsed: false };
 

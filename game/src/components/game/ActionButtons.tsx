@@ -1,5 +1,8 @@
 import { Children } from 'react';
-import type { GameState, GameAction, TeamState, BaseState, ExtraBaseCandidate, GPlayerOption } from '../../engine/gameEngine';
+import type {
+    GameState, GameAction, TeamState, BaseState, ExtraBaseCandidate, GPlayerOption, GbChoice,
+    StealAttempt, StealThrowTarget,
+} from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import { normalizePosition, penaltyForAssignment } from '../../lib/fielding';
 import type { SubTab } from './SubstitutionModal';
@@ -100,6 +103,17 @@ function MainGrid({ children }: { children: React.ReactNode }) {
  *  can only go together with that runner — which SEND ALL covers. */
 function soloSendable(eligible: ExtraBaseCandidate[], bases: BaseState): ExtraBaseCandidate[] {
     return eligible.filter(r => r.toBase === 'home' || !bases[r.toBase as keyof BaseState]);
+}
+
+/** A steal's throw targets. A pendingSteal without `targets` (written before
+ *  multi-runner steals existed) describes its one runner in its own fields. */
+function stealTargets(ps: StealAttempt): StealThrowTarget[] {
+    if (ps.targets && ps.targets.length > 0) return ps.targets;
+    return [{
+        runnerId: ps.runnerId, runnerName: ps.runnerName, runnerSpeed: ps.runnerSpeed,
+        fromBase: ps.fromBase, toBase: ps.toBase, throwBonus: ps.stealThirdBonus || 0,
+        outcome: 'steal',
+    }];
 }
 
 const OUTFIELD_POSITIONS = ['LF', 'CF', 'RF', 'LF-RF'];
@@ -303,7 +317,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const has20 = !state.icon20UsedThisInning && fieldingTeam.pitcher.icons?.includes('20');
                 const bases = state.bases;
                 const canBunt = state.outs < 2 && (bases.first || bases.second) && !bases.third;
-                const skipAction = state.phase === 'defense_sub' ? 'SKIP_SUB' : 'SKIP_IBB';
+                const skipAction: GameAction = state.phase === 'defense_sub' ? { type: 'SKIP_SUB' } : { type: 'SKIP_IBB' };
                 return (
                     <div className="gb-m-actions">
                         <MainGrid>
@@ -319,7 +333,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                                 onClick={() => onAction({ type: 'INTENTIONAL_WALK' })}/>
                             {canBunt
                                 ? <MobileBtn label="READY TO PITCH" sub="Bunt option next" color="gray"
-                                    onClick={() => onAction({ type: skipAction as any })}/>
+                                    onClick={() => onAction(skipAction)}/>
                                 : <MobileBtn label="ROLL PITCH" sub={pitchMath} color="red"
                                     onClick={() => onAction({ type: 'ROLL_PITCH' })}/>}
                             {!canBunt && has20 && <MobileBtn label="USE 20 ICON" sub={pitch20Math} color="blue"
@@ -397,7 +411,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         <div className="gb-m-actions-label gb-m-actions-label-go">Send runners for extra bases?</div>
                         <MainGrid>
                             {soloSendable(runners, state.bases).map((r, i) => {
-                                const target = (r as any).targetWithBonuses ?? r.runnerSpeed;
+                                const target = r.targetWithBonuses ?? r.runnerSpeed;
                                 const homeBonus = r.toBase === 'home' ? 5 : 0;
                                 const twoOutBonus = target - r.runnerSpeed - homeBonus;
                                 const fb = r.fromBase === 'second' ? '2nd' : r.fromBase === 'third' ? '3rd' : '1st';
@@ -434,7 +448,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const rollVsG = `d20+IF(${ifField}+10) vs Spd ${batSpd}`;
                 const holdRollVs = `d20+IF(${ifField}) vs AvgSpd ${avgSpd}`;
                 const holdRollVsG = `d20+IF(${ifField}+10) vs AvgSpd ${avgSpd}`;
-                type Btn = { label: string; sub: string; choice: string; color: BtnColor; needsRoll: boolean; useHoldRoll?: boolean };
+                type Btn = { label: string; sub: string; choice: GbChoice; color: BtnColor; needsRoll: boolean; useHoldRoll?: boolean };
                 const btns: Btn[] = [];
                 // GB defensive choices: DP and HOLD both roll dice → red.
                 // FORCE HOME doesn't roll → purple (defensive non-roll).
@@ -455,7 +469,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         <MainGrid>
                             {btns.map((b, i) => (
                                 <MobileBtn key={`gb-${i}`} label={b.label} sub={b.sub} color={b.color}
-                                    onClick={() => onAction({ type: 'GB_DECISION', choice: b.choice as any })}/>
+                                    onClick={() => onAction({ type: 'GB_DECISION', choice: b.choice })}/>
                             ))}
                         </MainGrid>
                         {gPlayers.length > 0 && (
@@ -463,7 +477,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                                 {btns.filter(b => b.needsRoll).map((b, bi) => gPlayers.map((gp, gi) => (
                                     <MobileBtn key={`gbg-${bi}-${gi}`} label={`USE G: ${gp.name}`}
                                         sub={`(${gp.position}) ${b.useHoldRoll ? holdRollVsG : rollVsG} → ${b.label}`} color="blue"
-                                        onClick={() => onAction({ type: 'GB_DECISION', choice: b.choice as any, goldGloveCardId: gp.cardId })}/>
+                                        onClick={() => onAction({ type: 'GB_DECISION', choice: b.choice, goldGloveCardId: gp.cardId })}/>
                                 )))}
                             </div>
                         )}
@@ -473,9 +487,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
 
             case 'steal_sb': {
                 if (!state.pendingSteal) return null;
-                const ps: any = state.pendingSteal;
-                const targets: any[] = ps.targets || [];
-                const t = targets.find(x => x.outcome === 'pending-sb') || targets[0] || ps;
+                const ps = state.pendingSteal;
+                const targets = stealTargets(ps);
+                const t = targets.find(x => x.outcome === 'pending-sb') || targets[0];
                 const arm = ps.catcherArm || 0;
                 const bonus = t.throwBonus ?? ps.stealThirdBonus ?? 0;
                 return (
@@ -495,8 +509,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
 
             case 'steal_trailing_decision': {
                 if (!state.pendingSteal) return null;
-                const ps: any = state.pendingSteal;
-                const t = (ps.targets || []).find((x: any) => x.outcome === 'pending-go');
+                const t = (state.pendingSteal.targets || []).find(x => x.outcome === 'pending-go');
                 if (!t) return null;
                 return (
                     <div className="gb-m-actions">
@@ -515,14 +528,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
 
             case 'steal_resolve': {
                 if (!state.pendingSteal) return null;
-                const ps: any = state.pendingSteal;
+                const ps = state.pendingSteal;
                 const arm = ps.catcherArm || 0;
-                const allTargets = (ps.targets && ps.targets.length > 0)
-                    ? ps.targets
-                    : [{ runnerId: ps.runnerId, runnerName: ps.runnerName, runnerSpeed: ps.runnerSpeed,
-                         fromBase: ps.fromBase, toBase: ps.toBase, throwBonus: ps.stealThirdBonus || 0,
-                         outcome: 'steal' }];
-                const targets = allTargets.filter((t: any) => !t.outcome || t.outcome === 'steal');
+                const targets = stealTargets(ps).filter(t => !t.outcome || t.outcome === 'steal');
                 if (targets.length === 0) return null;
                 const catchers = ps.catcherGPlayers || [];
                 const hasG = catchers.length > 0;
@@ -533,7 +541,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                             {isMulti ? 'Double steal! Catcher chooses throw target.' : `${targets[0].runnerName} stealing ${targets[0].toBase} — defense throws.`}
                         </div>
                         <MainGrid>
-                            {targets.map((t: any, i: number) => {
+                            {targets.map((t, i) => {
                                 const def = `d20+Arm(${arm})${t.throwBonus ? `+${t.throwBonus}(${t.toBase})` : ''} vs Spd ${t.runnerSpeed}`;
                                 return (
                                     <MobileBtn key={`thr-${i}`} label={`THROW TO ${String(t.toBase).toUpperCase()}`}
@@ -544,7 +552,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         </MainGrid>
                         {hasG && (
                             <div className="gb-m-actions-sub">
-                                {targets.map((t: any, i: number) => {
+                                {targets.map((t, i) => {
                                     const def = `d20+Arm(${arm}+10)${t.throwBonus ? `+${t.throwBonus}(${t.toBase})` : ''} vs Spd ${t.runnerSpeed}`;
                                     return (
                                         <MobileBtn key={`gt-${i}`} label={`USE G + THROW TO ${String(t.toBase).toUpperCase()}`}
@@ -571,7 +579,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         </div>
                         <MainGrid>
                             {runners.map((r, i) => {
-                                const target = (r as any).targetWithBonuses ?? r.runnerSpeed;
+                                const target = r.targetWithBonuses ?? r.runnerSpeed;
                                 return (
                                     <MobileBtn key={`eb-${i}`} label={`THROW: ${truncate(r.runnerName, 14)}`}
                                         sub={`${r.fromBase}→${r.toBase} | d20+OF(${ofField}) vs ${target}`} color="red"
@@ -581,8 +589,8 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         </MainGrid>
                         {gPlayers.length > 0 && (
                             <div className="gb-m-actions-sub">
-                                {runners.map((r, i) => gPlayers.map((gp: any, gi: number) => {
-                                    const target = (r as any).targetWithBonuses ?? r.runnerSpeed;
+                                {runners.map((r, i) => gPlayers.map((gp, gi) => {
+                                    const target = r.targetWithBonuses ?? r.runnerSpeed;
                                     return (
                                         <MobileBtn key={`ebg-${i}-${gi}`} label={`USE G: ${gp.name}`}
                                             sub={`(${gp.position}) d20+OF(${ofField}+10) vs ${target}`} color="blue"
@@ -648,10 +656,10 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                     }
                 }
                 // Collect all buttons, then center them
-                const items: { type: string; width: number; data?: any }[] = [];
+                const items: { type: string; width: number; sb?: typeof sbRunners[number] }[] = [];
                 if (eligibleBench.length > 0) items.push({ type: 'ph', width: 180 });
                 if (eligibleBench.length > 0 && hasRunners) items.push({ type: 'pr', width: 180 });
-                sbRunners.forEach(sb => items.push({ type: 'sb', width: 190, data: sb }));
+                sbRunners.forEach(sb => items.push({ type: 'sb', width: 190, sb }));
                 if (canStealFromFirst) items.push({ type: 'steal2', width: 200 });
                 if (canStealFromSecond) items.push({ type: 'steal3', width: 200 });
                 items.push({ type: 'skip', width: 130 });
@@ -677,8 +685,8 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                                 <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="13" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Sub a baserunner</text>
                             </g>
                         );
-                        if (item.type === 'sb') {
-                            const sb = item.data;
+                        if (item.sb) {
+                            const sb = item.sb;
                             return (
                                 <g key={`sb-${idx}`} className="roll-button" onClick={() => onAction({ type: 'USE_ICON', cardId: sb.cardId, icon: 'SB' })} cursor="pointer">
                                     <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
@@ -1025,7 +1033,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         const runnerBtns = sendable.map((runner, i) => {
                             const x = bx;
                             bx += btnW + gap;
-                            const target = (runner as any).targetWithBonuses ?? runner.runnerSpeed;
+                            const target = runner.targetWithBonuses ?? runner.runnerSpeed;
                             const homeBonus = runner.toBase === 'home' ? 5 : 0;
                             // Derive 2-out bonus from server's target (which uses outsBeforeSwing correctly)
                             const twoOutBonus = target - runner.runnerSpeed - homeBonus;
@@ -1081,7 +1089,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const rollVsG = `d20+IF(${ifField}+10) vs Spd ${batSpd}`;
                 const holdRollVs = `d20+IF(${ifField}) vs AvgSpd ${avgSpd}`;
                 const holdRollVsG = `d20+IF(${ifField}+10) vs AvgSpd ${avgSpd}`;
-                const buttons: { label: string; sub: string; choice: string; color: string; needsRoll: boolean; useHoldRoll?: boolean }[] = [];
+                const buttons: { label: string; sub: string; choice: GbChoice; color: string; needsRoll: boolean; useHoldRoll?: boolean }[] = [];
                 if (state.gbOptions.canDP) buttons.push({ label: 'DOUBLE PLAY', sub: rollVs, choice: 'dp', color: '#e94560', needsRoll: true });
                 if (state.gbOptions.canForceHome) buttons.push({ label: 'FORCE HOME', sub: 'Out at home, batter to 1st', choice: 'force_home', color: '#8b5cf6', needsRoll: false });
                 if (state.gbOptions.canHoldThird) buttons.push({ label: 'HOLD RUNNER', sub: holdRollVs, choice: 'hold', color: '#d4a018', needsRoll: true, useHoldRoll: true });
@@ -1102,7 +1110,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         </text>
                         {buttons.map((btn, i) => (
                             <g key={`gb-${i}`}>
-                                <g className="roll-button" onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice as any })} cursor="pointer">
+                                <g className="roll-button" onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice })} cursor="pointer">
                                     <rect x={startX + i * (bw + gap)} y={rows.mainY} width={bw} height={ROW1_H} rx="6" fill={btn.color} stroke="rgba(255,255,255,0.3)" strokeWidth="1.5"/>
                                     <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 32} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact">{btn.label}</text>
                                     <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{btn.sub}</text>
@@ -1112,7 +1120,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                                         x={startX + i * (bw + gap)} y={rows.gY + gi * rows.gPitch} w={bw} h={rows.gH}
                                         title={`USE G: ${gp.name} (${gp.position})`}
                                         math={btn.useHoldRoll ? holdRollVsG : rollVsG}
-                                        onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice as any, goldGloveCardId: gp.cardId })}/>
+                                        onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice, goldGloveCardId: gp.cardId })}/>
                                 ))}
                             </g>
                         ))}
@@ -1124,9 +1132,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
             {!state.isOver && isMyTurn && state.phase === 'steal_sb' && state.pendingSteal && (() => {
                 // Could be the lead runner OR a trailing runner — find whoever
                 // is currently 'pending-sb'. Show their name + target base.
-                const ps: any = state.pendingSteal;
-                const targets: any[] = ps.targets || [];
-                const t = targets.find(x => x.outcome === 'pending-sb') || targets[0] || ps;
+                const ps = state.pendingSteal;
+                const targets = stealTargets(ps);
+                const t = targets.find(x => x.outcome === 'pending-sb') || targets[0];
                 const arm = ps.catcherArm || 0;
                 const bonus = t.throwBonus ?? ps.stealThirdBonus ?? 0;
                 return (
@@ -1150,9 +1158,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
 
             {/* Trailing runner: STEAL or STAY decision */}
             {!state.isOver && isMyTurn && state.phase === 'steal_trailing_decision' && state.pendingSteal && (() => {
-                const ps: any = state.pendingSteal;
-                const targets: any[] = ps.targets || [];
-                const t = targets.find(x => x.outcome === 'pending-go');
+                const t = (state.pendingSteal.targets || []).find(x => x.outcome === 'pending-go');
                 if (!t) return null;
                 return (
                     <g>
@@ -1175,7 +1181,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
 
             {/* Steal resolve phase: defense decides whether to use G */}
             {!state.isOver && isMyTurn && state.phase === 'steal_resolve' && state.pendingSteal && (() => {
-                const ps: any = state.pendingSteal;
+                const ps = state.pendingSteal;
                 const arm = ps.catcherArm || 0;
                 // Multi-target: defense picks which runner to throw at. For
                 // single-target steals there's just one. For the auto-advance-
@@ -1183,14 +1189,8 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 // catcher can throw at the lead stealer OR the trailing runner.
                 // Only show throw buttons for runners who actually have
                 // outcome 'steal' (an SB-iconed runner is auto-safe and not
-                // throw-eligible). Fall back to legacy single-target shape
-                // when targets[] is missing.
-                const allTargets = (ps.targets && ps.targets.length > 0)
-                    ? ps.targets
-                    : [{ runnerId: ps.runnerId, runnerName: ps.runnerName, runnerSpeed: ps.runnerSpeed,
-                         fromBase: ps.fromBase, toBase: ps.toBase, throwBonus: ps.stealThirdBonus || 0,
-                         outcome: 'steal' }];
-                const targets = allTargets.filter((t: any) => !t.outcome || t.outcome === 'steal');
+                // throw-eligible).
+                const targets = stealTargets(ps).filter(t => !t.outcome || t.outcome === 'steal');
                 if (targets.length === 0) return null;
                 const catchers = ps.catcherGPlayers || [];
                 const hasG = catchers.length > 0;
@@ -1215,7 +1215,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                             {headerText}
                         </text>
                         {/* Plain throw — one button per target */}
-                        {targets.map((t: any, i: number) => {
+                        {targets.map((t, i) => {
                             const def = `d20+Arm(${arm})${t.throwBonus ? `+${t.throwBonus}(${t.toBase})` : ''} vs Spd ${t.runnerSpeed}`;
                             const x = bx1;
                             bx1 += btnW + gap;
@@ -1234,7 +1234,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                             );
                         })}
                         {/* Optional G row: the same throw targets with the catcher's G */}
-                        {hasG && targets.map((t: any, i: number) => {
+                        {hasG && targets.map((t, i) => {
                             const def = `d20+Arm(${arm}+10)${t.throwBonus ? `+${t.throwBonus}(${t.toBase})` : ''} vs Spd ${t.runnerSpeed}`;
                             const x = bx2;
                             bx2 += btnW + gap;
@@ -1268,7 +1268,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         {runners.map((runner, i) => {
                             const x = bx;
                             bx += btnW + gap;
-                            const target = (runner as any).targetWithBonuses ?? runner.runnerSpeed;
+                            const target = runner.targetWithBonuses ?? runner.runnerSpeed;
                             return (
                                 <g key={`eb-${i}`}>
                                     <g className="roll-button" onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: runner.runnerId })} cursor="pointer">
