@@ -53,8 +53,9 @@ export function handlePinchHit(state, action) {
     const newState = {
         ...state,
         [battingSide]: team,
-        // Re-log the matchup now that the pinch hitter is the batter.
-        matchupLogged: false,
+        // Re-log the matchup when the pinch hitter is the batter. A sub for
+        // someone further down the order leaves the matchup as it was.
+        matchupLogged: idx === team.currentBatterIndex ? false : state.matchupLogged,
         gameLog: [...state.gameLog, `${newPlayer.name} pinch-hits for ${oldPlayer.name}`],
     };
     // Stay in pre_atbat so the offense can also pinch-run, steal, or use an

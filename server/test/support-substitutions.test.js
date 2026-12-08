@@ -48,6 +48,20 @@ test('a pinch hitter without a lineupIndex bats for the current batter', () => {
     assert.equal(battingTeam(after).lineup[4].cardId, sub.cardId);
 });
 
+test('the matchup is logged again only when the pinch hitter is the batter', () => {
+    const scene = { ...atPreAtBat(late(plainGame())), matchupLogged: true };
+    const [first, second] = battingTeam(scene).bench;
+    const pitcher = fieldingTeam(scene).pitcher;
+
+    const forBatter = act(scene, { type: 'PINCH_HIT', benchCardId: first.cardId, lineupIndex: 0 });
+    assert.deepEqual(forBatter.gameLog.slice(scene.gameLog.length),
+        [`${first.name} pinch-hits for ${currentBatter(scene).name}`, `${first.name} vs ${pitcher.name}`]);
+
+    const downTheOrder = act(scene, { type: 'PINCH_HIT', benchCardId: second.cardId, lineupIndex: 6 });
+    assert.deepEqual(downTheOrder.gameLog.slice(scene.gameLog.length),
+        [`${second.name} pinch-hits for ${battingTeam(scene).lineup[6].name}`]);
+});
+
 test('a pinch hit with a lineupIndex that is not a lineup spot is refused', () => {
     const scene = atPreAtBat(late(plainGame()));
     const sub = battingTeam(scene).bench[0];
