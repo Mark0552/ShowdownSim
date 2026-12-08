@@ -54,6 +54,20 @@ describe('PricingPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('keeps the card popup open when the pointer moves from the cell onto the backdrop', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        const nameCell = document.querySelector('td.name-cell')!;
+        fireEvent.mouseEnter(nameCell);
+        await waitFor(() => expect(document.querySelector('.ct-backdrop')).not.toBeNull());
+        // On a narrow screen the backdrop covers the cell the moment it appears.
+        fireEvent.mouseLeave(nameCell, { relatedTarget: document.querySelector('.ct-backdrop') });
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+        // Leaving for anything else still closes it, as hover does on desktop.
+        fireEvent.mouseLeave(nameCell, { relatedTarget: document.querySelector('.pricing-table thead') });
+        expect(document.querySelector('.card-tooltip')).toBeNull();
+    });
+
     test('reports a failed card download with its status and recovers on Retry', async () => {
         const fetchMock = vi.fn(async (url: string) => cardFetch(url));
         fetchMock.mockImplementationOnce(async () => ({ ok: false, status: 503, json: async () => { throw new SyntaxError('Unexpected token <'); } }) as any);

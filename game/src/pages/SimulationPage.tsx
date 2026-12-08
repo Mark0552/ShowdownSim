@@ -275,6 +275,15 @@ export default function SimulationPage({ onBack }: Props) {
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         setHoverCard(null);
     };
+    // On narrow screens the popup comes with a full-screen backdrop, which
+    // appears under a pointer that is still on the name cell. Leaving the cell
+    // into the popup must not close it, or it would shut as soon as it opened;
+    // from there the backdrop and the popup's close button dismiss it.
+    const leaveNameCell = (e: React.MouseEvent) => {
+        const to = e.relatedTarget;
+        if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
+        hidePopup();
+    };
 
     // Hide the popup if the active tab (mode / kind / position / role) changes,
     // so it doesn't linger when the hovered row scrolls out of view.
@@ -413,7 +422,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 key={c.key}
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showHitterPopup(p) : undefined}
-                                                                onMouseLeave={isName ? hidePopup : undefined}
+                                                                onMouseLeave={isName ? leaveNameCell : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>
@@ -464,7 +473,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 key={c.key}
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showPitcherPopup(p) : undefined}
-                                                                onMouseLeave={isName ? hidePopup : undefined}
+                                                                onMouseLeave={isName ? leaveNameCell : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>

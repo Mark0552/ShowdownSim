@@ -132,6 +132,19 @@ describe('SimulationPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('keeps the card popup open when the pointer moves from the cell onto the backdrop', async () => {
+        await runToResults();
+        const nameCell = document.querySelector('td.sim-name-cell')!;
+        fireEvent.mouseEnter(nameCell);
+        await waitFor(() => expect(document.querySelector('.ct-backdrop')).not.toBeNull());
+        // On a narrow screen the backdrop covers the cell the moment it appears.
+        fireEvent.mouseLeave(nameCell, { relatedTarget: document.querySelector('.ct-backdrop') });
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+        // Leaving for anything else still closes it, as hover does on desktop.
+        fireEvent.mouseLeave(nameCell, { relatedTarget: document.querySelector('.sim-table thead') });
+        expect(document.querySelector('.card-tooltip')).toBeNull();
+    });
+
     test('Cancel terminates the worker and returns to the idle state', async () => {
         render(<SimulationPage onBack={() => {}} />);
         const runButton = await screen.findByRole('button', { name: 'Run Simulation' });

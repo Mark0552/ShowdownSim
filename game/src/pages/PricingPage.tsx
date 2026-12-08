@@ -143,6 +143,15 @@ export default function PricingPage({ onBack }: Props) {
         }, 200);
     };
     const hidePopup = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoverCard(null); };
+    // On narrow screens the popup comes with a full-screen backdrop, which
+    // appears under a pointer that is still on the name cell. Leaving the cell
+    // into the popup must not close it, or it would shut as soon as it opened;
+    // from there the backdrop and the popup's close button dismiss it.
+    const leaveNameCell = (e: React.MouseEvent) => {
+        const to = e.relatedTarget;
+        if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
+        hidePopup();
+    };
 
     // Coefficient display: sort descending by absolute value so the most
     // influential features float to the top.
@@ -254,7 +263,7 @@ export default function PricingPage({ onBack }: Props) {
                                                 <tr key={r.name}>
                                                     <td className="name-cell"
                                                         onMouseEnter={() => showCardPopup(r)}
-                                                        onMouseLeave={hidePopup}>
+                                                        onMouseLeave={leaveNameCell}>
                                                         {r.name}
                                                     </td>
                                                     <td>{r.onBaseOrControl}</td>
