@@ -732,6 +732,8 @@ export default function GamePage({ gameId, onBack }: Props) {
                     color: '#fff', padding: '10px 16px', borderRadius: 6,
                     fontFamily: 'Arial, sans-serif', fontSize: 13, fontWeight: 600,
                     boxShadow: '0 6px 16px rgba(0,0,0,0.5)',
+                    // It sits over the action bar on phones: never swallow a tap.
+                    maxWidth: 'calc(100vw - 32px)', pointerEvents: 'none',
                 }}>
                     {toast.text}
                 </div>
