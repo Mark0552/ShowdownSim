@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import type { GameRow } from '../types/game';
 
 const channel = vi.hoisted(() => ({ unsubscribe: () => {} }));
@@ -34,7 +34,7 @@ vi.mock('../lib/supabase', () => {
 });
 
 import LobbyPage from './LobbyPage';
-import { getMyGames, deleteGame } from '../lib/games';
+import { getMyGames, deleteGame, subscribeToGame } from '../lib/games';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -59,6 +59,7 @@ function game(overrides: Partial<GameRow> = {}): GameRow {
 beforeEach(() => {
     vi.mocked(getMyGames).mockReset().mockResolvedValue([]);
     vi.mocked(deleteGame).mockReset().mockResolvedValue(undefined);
+    vi.mocked(subscribeToGame).mockClear();
 });
 
 afterEach(() => {
@@ -120,5 +121,30 @@ describe('LobbyPage: cancelling out of a game', () => {
 
         expect(await screen.findByText(/Only the host can cancel this game/)).toBeTruthy();
         expect(screen.getByText('@ Host')).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: watching the game being set up', () => {
+    it('keeps one subscription across parent re-renders and starts the game through the latest callback', async () => {
+        const joined = game({
+            status: 'lineup_select',
+            away_user_id: 'them', away_username: 'Them',
+        });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        const first = vi.fn();
+        const { rerender } = render(<LobbyPage onBack={vi.fn()} onGameStart={first} />);
+        fireEvent.click(await screen.findByText('Continue'));
+        expect(subscribeToGame).toHaveBeenCalledTimes(1);
+
+        // App passes a new function on every render of the shell.
+        const latest = vi.fn();
+        rerender(<LobbyPage onBack={vi.fn()} onGameStart={latest} />);
+        expect(subscribeToGame).toHaveBeenCalledTimes(1);
+
+        const onUpdate = vi.mocked(subscribeToGame).mock.calls[0][1];
+        act(() => { onUpdate({ ...joined, home_ready: true, away_ready: true }); });
+
+        expect(latest).toHaveBeenCalledWith('g1-0000-0000', 'game');
+        expect(first).not.toHaveBeenCalled();
     });
 });

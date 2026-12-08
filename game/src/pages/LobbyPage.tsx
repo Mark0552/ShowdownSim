@@ -126,9 +126,16 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         };
     }, []);
 
+    // The parent passes a new onGameStart on every render. Reading it through
+    // a ref keeps the subscription below tied to the game alone, so it is
+    // not torn down and rebuilt each time the app shell re-renders.
+    const onGameStartRef = useRef(onGameStart);
+    useEffect(() => { onGameStartRef.current = onGameStart; });
+
     // Subscribe to active game for lineup select + poll as fallback
+    const activeGameId = activeGame?.id ?? null;
     useEffect(() => {
-        if (!activeGame) return;
+        if (!activeGameId) return;
 
         const handleGameGone = () => {
             if (selfDeletingRef.current) return; // we initiated the cancel
@@ -138,22 +145,22 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         };
 
         // Realtime subscription — updates on UPDATE, kicks out on DELETE
-        const channel = subscribeToGame(activeGame.id, (updated) => {
+        const channel = subscribeToGame(activeGameId, (updated) => {
             setActiveGame(updated);
             if (updated.home_ready && updated.away_ready && updated.status === 'lineup_select') {
-                onGameStart(updated.id, targetForGame(updated));
+                onGameStartRef.current(updated.id, targetForGame(updated));
             }
         }, handleGameGone);
 
         // Polling fallback every 3 seconds (Realtime can be unreliable)
         const poll = setInterval(async () => {
             try {
-                const { data, error } = await supabase.from('games').select('*').eq('id', activeGame.id).maybeSingle();
+                const { data, error } = await supabase.from('games').select('*').eq('id', activeGameId).maybeSingle();
                 if (error) return; // transient
                 if (!data) { handleGameGone(); return; }
                 setActiveGame(data);
                 if (data.home_ready && data.away_ready && data.status === 'lineup_select') {
-                    onGameStart(data.id, targetForGame(data));
+                    onGameStartRef.current(data.id, targetForGame(data));
                 }
             } catch (e) { /* ignore */ }
         }, 3000);
@@ -162,7 +169,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             channel.unsubscribe();
             clearInterval(poll);
         };
-    }, [activeGame?.id]);
+    }, [activeGameId]);
 
     const [selectedLineup, setSelectedLineup] = useState<SavedLineup | null>(null);
     const [showCreateModal, setShowCreateModal] = useState(false);
