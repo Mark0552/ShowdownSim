@@ -60,42 +60,63 @@ export async function getMyGames(): Promise<GameRow[]> {
     // isn't decided yet and no later game_number exists. These render in
     // My Games as a Ready-Up entry so both players can meet back up and
     // toggle ready for the next series game after exiting the end-screen.
+    //
+    // Every finished series game I have ever played matches this query, and
+    // each row's `state` holds the whole game (lineups, stats, log), so the
+    // scan reads three small columns and the full rows are fetched only for
+    // the few games that turn out to be awaiting a next game.
     const { data: finished, error: e2 } = await supabase
         .from('games')
-        .select('*')
+        .select('id, series_id, game_number')
         .or(`home_user_id.eq.${user.id},away_user_id.eq.${user.id}`)
         .eq('status', 'finished')
-        .not('series_id', 'is', null)
-        .order('game_number', { ascending: false });
+        .not('series_id', 'is', null);
     if (e2) throw e2;
-
-    // Group all my series games (active + finished) by series so we can
-    // pick "latest game in its series" without a separate query per row.
-    const allBySeries: Record<string, GameRow[]> = {};
-    for (const g of [...(active || []), ...(finished || [])]) {
-        if (!g.series_id) continue;
-        (allBySeries[g.series_id] ??= []).push(g);
-    }
 
     // Load each series's status (so we can skip decided series)
     const seriesIds = Array.from(new Set((finished || []).map(f => f.series_id).filter(Boolean) as string[]));
-    const seriesStatus = new Map<string, string>();
+    const decidedSeries = new Set<string>();
     if (seriesIds.length > 0) {
         const { data: rows } = await supabase.from('series').select('id,status').in('id', seriesIds);
-        for (const r of (rows || []) as Array<{ id: string; status: string }>) seriesStatus.set(r.id, r.status);
+        for (const r of (rows || []) as Array<{ id: string; status: string }>) {
+            if (r.status === 'finished') decidedSeries.add(r.id);
+        }
     }
 
-    const awaitingNext: GameRow[] = [];
-    for (const f of finished || []) {
-        if (!f.series_id) continue;
-        if (seriesStatus.get(f.series_id) === 'finished') continue; // series decided
-        const games = allBySeries[f.series_id] || [];
-        const maxNum = Math.max(...games.map(g => g.game_number || 0));
-        if ((f.game_number || 0) !== maxNum) continue; // not the latest; a newer game exists
-        awaitingNext.push(f);
+    const awaitingIds = pickAwaitingNextGameIds(finished || [], active || [], decidedSeries);
+    let awaitingNext: GameRow[] = [];
+    if (awaitingIds.length > 0) {
+        const { data: rows, error: e3 } = await supabase
+            .from('games')
+            .select('*')
+            .in('id', awaitingIds);
+        if (e3) throw e3;
+        awaitingNext = rows || [];
     }
 
     return [...(active || []), ...awaitingNext];
+}
+
+/**
+ * Of a player's finished series games, the ids of those still waiting for
+ * the series' next game: the series is undecided and the game is the latest
+ * one in it (no active or later finished game exists).
+ */
+export function pickAwaitingNextGameIds(
+    finished: Array<{ id: string; series_id: string | null; game_number: number | null }>,
+    active: Array<{ series_id: string | null; game_number: number | null }>,
+    decidedSeries: Set<string>,
+): string[] {
+    const latestInSeries = new Map<string, number>();
+    for (const g of [...active, ...finished]) {
+        if (!g.series_id) continue;
+        latestInSeries.set(g.series_id, Math.max(latestInSeries.get(g.series_id) ?? 0, g.game_number || 0));
+    }
+    return finished
+        .filter(f => !!f.series_id
+            && !decidedSeries.has(f.series_id)
+            && (f.game_number || 0) === latestInSeries.get(f.series_id))
+        .map(f => f.id);
 }
 
 export async function joinGame(gameId: string): Promise<GameRow> {

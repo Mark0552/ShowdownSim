@@ -20,7 +20,7 @@ vi.mock('../lib/games', () => ({
 }));
 vi.mock('../lib/series', () => ({
     createSeries: vi.fn(),
-    getSeries: vi.fn(),
+    getSeriesByIds: vi.fn().mockResolvedValue([]),
     deleteSeries: vi.fn(),
 }));
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));

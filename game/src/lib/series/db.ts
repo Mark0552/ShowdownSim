@@ -65,10 +65,41 @@ export async function getSeries(seriesId: string): Promise<SeriesRow> {
     return data;
 }
 
+/** Several series rows in one request (for lists that show many series). */
+export async function getSeriesByIds(seriesIds: string[]): Promise<SeriesRow[]> {
+    if (seriesIds.length === 0) return [];
+    const { data, error } = await supabase
+        .from('series')
+        .select('*')
+        .in('id', seriesIds);
+    if (error) throw error;
+    return data || [];
+}
+
+/**
+ * Every game of a series, WITH its `state` JSON — the full play state of
+ * each game, box score and log included. Only for callers that read lineups
+ * or pitcher usage out of the states; otherwise use getSeriesGameSummaries.
+ */
 export async function getSeriesGames(seriesId: string): Promise<GameRow[]> {
     const { data, error } = await supabase
         .from('games')
         .select('*')
+        .eq('series_id', seriesId)
+        .order('game_number', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}
+
+/** What a series game looks like without its `state`. */
+export type SeriesGameSummary = Pick<GameRow,
+    'id' | 'status' | 'game_number' | 'home_user_id' | 'away_user_id' | 'winner_user_id'>;
+
+/** Every game of a series without `state`: enough to count wins or list ids. */
+export async function getSeriesGameSummaries(seriesId: string): Promise<SeriesGameSummary[]> {
+    const { data, error } = await supabase
+        .from('games')
+        .select('id, status, game_number, home_user_id, away_user_id, winner_user_id')
         .eq('series_id', seriesId)
         .order('game_number', { ascending: true });
     if (error) throw error;
@@ -99,7 +130,7 @@ export async function updateSeries(seriesId: string, updates: Partial<SeriesRow>
  *     it succeeds having removed nothing.
  */
 export async function deleteSeries(seriesId: string): Promise<void> {
-    const games = await getSeriesGames(seriesId);
+    const games = await getSeriesGameSummaries(seriesId);
     const gameFailures: string[] = [];
     for (const g of games) {
         try { await deleteGame(g.id); }
@@ -288,8 +319,12 @@ export async function ensureNextSeriesGame(seriesId: string, gameNumber: number)
         // (RLS, FK, network) is a real failure and must bubble up.
         const isUniqueViolation = e?.code === '23505' || /duplicate key|unique/i.test(e?.message || '');
         if (!isUniqueViolation) throw e;
-        const refetched = await getSeriesGames(seriesId);
-        const found = refetched.find(g => g.game_number === gameNumber);
+        const { data: found } = await supabase
+            .from('games')
+            .select('*')
+            .eq('series_id', seriesId)
+            .eq('game_number', gameNumber)
+            .maybeSingle();
         if (found) return found;
         throw e;
     }

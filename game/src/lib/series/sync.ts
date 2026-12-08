@@ -1,16 +1,36 @@
 /**
  * Idempotent sync helpers that re-derive series-level aggregates from the
  * actual completed-game rows. Safe to re-run — each one diffs the stored
- * value and writes only when changed (except wins, which always returns
- * the latest series row for the caller's UI).
+ * value and writes only when changed, and returns the fields it wrote.
  *
  * Called individually by the game-over UI and en-masse by finalizeSeriesGame
- * before auto-advance creates the next game.
+ * before auto-advance creates the next game. Each takes an optional
+ * snapshot of the rows it works from: the series' games include every
+ * game's full state, so a caller running several syncs loads them once.
  */
 
-import { getSeries, getSeriesGames, updateSeries } from './db';
+import { getSeries, getSeriesGames, getSeriesGameSummaries, updateSeries } from './db';
+import type { SeriesGameSummary } from './db';
 import { tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
-import type { SeriesRow } from '../../types/game';
+import type { GameRow, SeriesRow } from '../../types/game';
+
+/** A series row plus all of its games (with state), read at one moment. */
+export interface SeriesSnapshot {
+    series: SeriesRow;
+    games: GameRow[];
+}
+
+type RelieverHistory = { creator: Record<string, number[]>; opponent: Record<string, number[]> };
+
+function sameRelieverBucket(a: Record<string, number[]> = {}, b: Record<string, number[]> = {}): boolean {
+    const keys = Object.keys(a);
+    if (keys.length !== Object.keys(b).length) return false;
+    return keys.every(k => {
+        const x = a[k];
+        const y = b[k];
+        return Array.isArray(y) && x.length === y.length && x.every((n, i) => n === y[i]);
+    });
+}
 
 /**
  * Find the Starter-N number that actually pitched first in game 1. The
@@ -52,15 +72,17 @@ export function findGame1StarterNumber(state: any): number | null {
  * offset, so this determines which SP pitches each game of the series.
  * Only writes when the value differs.
  */
-export async function syncSeriesStarterOffsetFromGames(seriesId: string): Promise<void> {
-    const games = await getSeriesGames(seriesId);
+export async function syncSeriesStarterOffsetFromGames(seriesId: string, loaded?: SeriesSnapshot): Promise<Partial<SeriesRow>> {
+    const games = loaded?.games ?? await getSeriesGames(seriesId);
     const game1 = games.find(g => g.game_number === 1);
-    if (!game1?.state) return;
+    if (!game1?.state) return {};
     const offset = findGame1StarterNumber(game1.state);
-    if (!offset) return;
-    const series = await getSeries(seriesId);
-    if (series.starter_offset === offset) return;
-    await updateSeries(seriesId, { starter_offset: offset } as Partial<SeriesRow>);
+    if (!offset) return {};
+    const series = loaded?.series ?? await getSeries(seriesId);
+    if (series.starter_offset === offset) return {};
+    const updates: Partial<SeriesRow> = { starter_offset: offset };
+    await updateSeries(seriesId, updates);
+    return updates;
 }
 
 /**
@@ -73,12 +95,12 @@ export async function syncSeriesStarterOffsetFromGames(seriesId: string): Promis
  * (which swaps per MLB schedule). Server's initializeGame maps each bucket
  * to the right team based on each game's home_user_id vs series.home_user_id.
  */
-export async function syncSeriesRelieverHistoryFromGames(seriesId: string): Promise<void> {
-    const games = await getSeriesGames(seriesId);
+export async function syncSeriesRelieverHistoryFromGames(seriesId: string, loaded?: SeriesSnapshot): Promise<Partial<SeriesRow>> {
+    const games = loaded?.games ?? await getSeriesGames(seriesId);
     const finished = games.filter(g => g.status === 'finished' && g.state).sort((a, b) => a.game_number - b.game_number);
-    const series = await getSeries(seriesId);
+    const series = loaded?.series ?? await getSeries(seriesId);
     const creatorUserId = series.home_user_id;
-    const history: { creator: Record<string, number[]>; opponent: Record<string, number[]> } = { creator: {}, opponent: {} };
+    const history: RelieverHistory = { creator: {}, opponent: {} };
 
     for (const game of finished) {
         for (const side of ['home', 'away'] as const) {
@@ -106,7 +128,13 @@ export async function syncSeriesRelieverHistoryFromGames(seriesId: string): Prom
         }
     }
 
-    await updateSeries(seriesId, { reliever_history: history } as Partial<SeriesRow>);
+    const stored: Partial<RelieverHistory> = series.reliever_history || {};
+    if (sameRelieverBucket(stored.creator, history.creator) && sameRelieverBucket(stored.opponent, history.opponent)) {
+        return {};
+    }
+    const updates: Partial<SeriesRow> = { reliever_history: history };
+    await updateSeries(seriesId, updates);
+    return updates;
 }
 
 /**
@@ -114,10 +142,13 @@ export async function syncSeriesRelieverHistoryFromGames(seriesId: string): Prom
  * from the actual completed-game rows. Safe to call any number of times — uses
  * games as the source of truth so page revisits / reloads don't double-count.
  * Returns the latest series row so the caller can update its UI immediately.
+ *
+ * Counting wins does not need the games' states, so on its own this reads
+ * the lightweight summaries.
  */
-export async function syncSeriesWinsFromGames(seriesId: string): Promise<SeriesRow> {
-    const games = await getSeriesGames(seriesId);
-    const series = await getSeries(seriesId);
+export async function syncSeriesWinsFromGames(seriesId: string, loaded?: SeriesSnapshot): Promise<SeriesRow> {
+    const games: SeriesGameSummary[] = loaded?.games ?? await getSeriesGameSummaries(seriesId);
+    const series = loaded?.series ?? await getSeries(seriesId);
     const { creatorWins, opponentWins } = tallySeriesWins(games, series.home_user_id);
     const decided = isSeriesDecided(series.best_of, creatorWins, opponentWins);
     const updates: Partial<SeriesRow> = { home_wins: creatorWins, away_wins: opponentWins };

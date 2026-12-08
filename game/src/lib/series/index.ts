@@ -6,7 +6,9 @@
 export {
     createSeries,
     getSeries,
+    getSeriesByIds,
     getSeriesGames,
+    getSeriesGameSummaries,
     updateSeries,
     deleteSeries,
     ensureNextSeriesGame,

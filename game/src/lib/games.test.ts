@@ -46,7 +46,7 @@ vi.mock('./auth', () => ({
     getUsername: () => 'me',
 }));
 
-import { getMyGames, deleteGame, selectLineup } from './games';
+import { getMyGames, deleteGame, selectLineup, pickAwaitingNextGameIds } from './games';
 
 const queries = () => db.state.queries as RecordedQuery[];
 /** The arguments of the first `method` call chained onto a query. */
@@ -76,6 +76,70 @@ describe('getMyGames', () => {
         // Scoped to games I am part of, so other people's open games stay out.
         const active = queries().find(q => filtersOn(q, 'status').some(([m]) => m === 'in'))!;
         expect(arg(active, 'or')?.[0]).toBe('home_user_id.eq.me,away_user_id.eq.me');
+    });
+});
+
+describe('getMyGames: finished series games', () => {
+    it('scans finished games without their state and loads only the awaiting-next rows in full', async () => {
+        const fullG2 = { id: 's1-g2', status: 'finished', series_id: 's1', game_number: 2, state: { big: true } };
+        db.state.respond = (q: RecordedQuery) => {
+            if (q.table === 'series') return { data: [{ id: 's1', status: 'waiting' }, { id: 's2', status: 'finished' }], error: null };
+            if (q.table !== 'games') return { data: [], error: null };
+            if (filtersOn(q, 'status').some(([m, a]) => m === 'eq' && a[1] === 'finished')) {
+                return {
+                    data: [
+                        { id: 's1-g1', series_id: 's1', game_number: 1 },
+                        { id: 's1-g2', series_id: 's1', game_number: 2 },
+                        { id: 's2-g1', series_id: 's2', game_number: 1 },
+                        { id: 's2-g2', series_id: 's2', game_number: 2 },
+                    ],
+                    error: null,
+                };
+            }
+            if (filtersOn(q, 'id').some(([m]) => m === 'in')) return { data: [fullG2], error: null };
+            return { data: [], error: null };
+        };
+
+        const mine = await getMyGames();
+
+        expect(mine).toEqual([fullG2]);
+        const scan = queries().find(q => filtersOn(q, 'status').some(([m, a]) => m === 'eq' && a[1] === 'finished'))!;
+        expect(scan.payload).toBe('id, series_id, game_number');
+        const detail = queries().find(q => q.table === 'games' && filtersOn(q, 'id').some(([m]) => m === 'in'))!;
+        expect(detail.payload).toBe('*');
+        expect(arg(detail, 'in')).toEqual(['id', ['s1-g2']]);
+    });
+
+    it('makes no detail request when nothing is awaiting a next game', async () => {
+        await getMyGames();
+
+        expect(queries().some(q => q.table === 'games' && filtersOn(q, 'id').some(([m]) => m === 'in'))).toBe(false);
+    });
+});
+
+describe('pickAwaitingNextGameIds', () => {
+    const none = new Set<string>();
+
+    it('picks the latest finished game of an undecided series', () => {
+        const finished = [
+            { id: 'a', series_id: 's1', game_number: 1 },
+            { id: 'b', series_id: 's1', game_number: 2 },
+        ];
+        expect(pickAwaitingNextGameIds(finished, [], none)).toEqual(['b']);
+    });
+
+    it('picks nothing when a later game of the series is already under way', () => {
+        const finished = [{ id: 'a', series_id: 's1', game_number: 1 }];
+        const active = [{ series_id: 's1', game_number: 2 }];
+        expect(pickAwaitingNextGameIds(finished, active, none)).toEqual([]);
+    });
+
+    it('skips decided series and keeps series separate', () => {
+        const finished = [
+            { id: 'a', series_id: 's1', game_number: 3 },
+            { id: 'b', series_id: 's2', game_number: 1 },
+        ];
+        expect(pickAwaitingNextGameIds(finished, [], new Set(['s1']))).toEqual(['b']);
     });
 });
 

@@ -1,9 +1,11 @@
 import type { SeriesRow } from '../../types/game';
+import { getSeries, getSeriesGames } from './db';
 import {
     syncSeriesStarterOffsetFromGames,
     syncSeriesRelieverHistoryFromGames,
     syncSeriesWinsFromGames,
 } from './sync';
+import type { SeriesSnapshot } from './sync';
 
 /**
  * Run every series-level aggregation sync against a single series and
@@ -21,6 +23,9 @@ import {
  * All three syncs are idempotent, so this function is safe to call
  * multiple times (e.g. on game-over AND before advance).
  *
+ * The series' games carry every game's full play state, so they are read
+ * once here and shared by the three syncs rather than fetched by each.
+ *
  * Sequence matters only weakly: starter_offset comes from game 1's state
  * (not the just-finished game), reliever_history scans every finished
  * game, and wins scans every finished game with winner_user_id set.
@@ -28,7 +33,10 @@ import {
  * up immediately.
  */
 export async function finalizeSeriesGame(seriesId: string): Promise<SeriesRow> {
-    await syncSeriesStarterOffsetFromGames(seriesId);
-    await syncSeriesRelieverHistoryFromGames(seriesId);
-    return syncSeriesWinsFromGames(seriesId);
+    const [games, series] = await Promise.all([getSeriesGames(seriesId), getSeries(seriesId)]);
+    const snapshot: SeriesSnapshot = { games, series };
+    const starter = await syncSeriesStarterOffsetFromGames(seriesId, snapshot);
+    const relievers = await syncSeriesRelieverHistoryFromGames(seriesId, snapshot);
+    const withWins = await syncSeriesWinsFromGames(seriesId, snapshot);
+    return { ...withWins, ...starter, ...relievers };
 }

@@ -4,11 +4,13 @@ import type { GameRow, SeriesRow } from '../../types/game';
 vi.mock('./db', () => ({
     getSeries: vi.fn(),
     getSeriesGames: vi.fn(),
+    getSeriesGameSummaries: vi.fn(),
     updateSeries: vi.fn(),
 }));
 
-import { getSeries, getSeriesGames, updateSeries } from './db';
+import { getSeries, getSeriesGames, getSeriesGameSummaries, updateSeries } from './db';
 import { syncSeriesWinsFromGames } from './sync';
+import { finalizeSeriesGame } from './finalize';
 import { isCreatorHomeInGame, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 
 const CREATOR = 'creator-id';
@@ -84,16 +86,26 @@ describe('isSeriesDecided', () => {
     });
 });
 
+beforeEach(() => {
+    vi.mocked(getSeries).mockReset();
+    vi.mocked(getSeriesGames).mockReset();
+    vi.mocked(getSeriesGameSummaries).mockReset();
+    vi.mocked(updateSeries).mockReset().mockResolvedValue(undefined);
+});
+
 describe('syncSeriesWinsFromGames', () => {
-    beforeEach(() => {
-        vi.mocked(getSeries).mockReset();
-        vi.mocked(getSeriesGames).mockReset();
-        vi.mocked(updateSeries).mockReset().mockResolvedValue(undefined);
+    it('counts wins from the stateless game summaries', async () => {
+        vi.mocked(getSeries).mockResolvedValue(seriesRow(3));
+        vi.mocked(getSeriesGameSummaries).mockResolvedValue([finishedGame(3, 1, CREATOR)]);
+
+        await syncSeriesWinsFromGames('s1');
+
+        expect(getSeriesGames).not.toHaveBeenCalled();
     });
 
     it('finishes a best-of-5 when the creator wins games 1-3', async () => {
         vi.mocked(getSeries).mockResolvedValue(seriesRow(5));
-        vi.mocked(getSeriesGames).mockResolvedValue([1, 2, 3].map(n => finishedGame(5, n, CREATOR)));
+        vi.mocked(getSeriesGameSummaries).mockResolvedValue([1, 2, 3].map(n => finishedGame(5, n, CREATOR)));
 
         const result = await syncSeriesWinsFromGames('s1');
 
@@ -109,7 +121,7 @@ describe('syncSeriesWinsFromGames', () => {
 
     it('keeps a best-of-7 open at 2-2 when the home side won every game', async () => {
         vi.mocked(getSeries).mockResolvedValue(seriesRow(7));
-        vi.mocked(getSeriesGames).mockResolvedValue([
+        vi.mocked(getSeriesGameSummaries).mockResolvedValue([
             finishedGame(7, 1, CREATOR),
             finishedGame(7, 2, CREATOR),
             finishedGame(7, 3, OPPONENT),
@@ -126,7 +138,7 @@ describe('syncSeriesWinsFromGames', () => {
     it('names the opponent as winner when they take the series on the road', async () => {
         vi.mocked(getSeries).mockResolvedValue(seriesRow(3));
         // Best-of-3 is played entirely at the creator's park.
-        vi.mocked(getSeriesGames).mockResolvedValue([
+        vi.mocked(getSeriesGameSummaries).mockResolvedValue([
             finishedGame(3, 1, OPPONENT),
             finishedGame(3, 2, OPPONENT),
         ]);
@@ -143,9 +155,64 @@ describe('syncSeriesWinsFromGames', () => {
 
     it('does not write when the stored tally is already correct', async () => {
         vi.mocked(getSeries).mockResolvedValue(seriesRow(3, { home_wins: 1, away_wins: 0 }));
-        vi.mocked(getSeriesGames).mockResolvedValue([finishedGame(3, 1, CREATOR)]);
+        vi.mocked(getSeriesGameSummaries).mockResolvedValue([finishedGame(3, 1, CREATOR)]);
 
         await syncSeriesWinsFromGames('s1');
+
+        expect(updateSeries).not.toHaveBeenCalled();
+    });
+});
+
+describe('finalizeSeriesGame', () => {
+    /** Game 1, won by the creator at home: Starter-3 started, reliever R1 came in. */
+    function playedGame1(): GameRow {
+        const starter = { cardId: 'sp3', role: 'Starter', assignedPosition: 'Starter-3', type: 'pitcher' };
+        const reliever = { cardId: 'r1', role: 'Reliever', assignedPosition: 'Reliever', type: 'pitcher' };
+        return {
+            ...finishedGame(3, 1, CREATOR),
+            state: {
+                homeTeam: {
+                    pitcher: reliever,
+                    bullpen: [],
+                    archivedPlayers: { sp3: starter },
+                    pitcherStats: { sp3: { bf: 20 }, r1: { bf: 4 } },
+                },
+                awayTeam: {
+                    pitcher: { cardId: 'osp', role: 'Starter', assignedPosition: 'Starter-3', type: 'pitcher' },
+                    bullpen: [],
+                    pitcherStats: { osp: { bf: 30 } },
+                },
+            },
+        } as GameRow;
+    }
+
+    it('loads the series and its games once for all three syncs', async () => {
+        vi.mocked(getSeries).mockResolvedValue(seriesRow(3));
+        vi.mocked(getSeriesGames).mockResolvedValue([playedGame1()]);
+
+        const result = await finalizeSeriesGame('s1');
+
+        expect(getSeriesGames).toHaveBeenCalledTimes(1);
+        expect(getSeries).toHaveBeenCalledTimes(1);
+        expect(getSeriesGameSummaries).not.toHaveBeenCalled();
+        // The returned row reflects everything the syncs wrote.
+        expect(result).toMatchObject({
+            starter_offset: 3,
+            reliever_history: { creator: { r1: [1] }, opponent: {} },
+            home_wins: 1,
+            away_wins: 0,
+        });
+    });
+
+    it('writes nothing when the stored aggregates already match the games', async () => {
+        vi.mocked(getSeries).mockResolvedValue(seriesRow(3, {
+            starter_offset: 3,
+            reliever_history: { opponent: {}, creator: { r1: [1] } },
+            home_wins: 1,
+        }));
+        vi.mocked(getSeriesGames).mockResolvedValue([playedGame1()]);
+
+        await finalizeSeriesGame('s1');
 
         expect(updateSeries).not.toHaveBeenCalled();
     });
