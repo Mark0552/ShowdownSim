@@ -67,7 +67,7 @@ describe('LoginPage password reset', () => {
     it('verifies the code again when it was rejected the first time', async () => {
         const onLogin = await reachNewPasswordScreen();
         vi.mocked(verifyRecoveryOtp)
-            .mockRejectedValueOnce(new Error('Invalid code. Check the code and try again.'))
+            .mockRejectedValueOnce(new Error('That code is wrong or has expired. Check it, or use "Resend code" for a new one.'))
             .mockResolvedValue({} as any);
         vi.mocked(updatePassword).mockResolvedValue(undefined);
 
@@ -75,7 +75,7 @@ describe('LoginPage password reset', () => {
         type('New password (min 8 characters)', 'brandnewpass');
         type('Confirm new password', 'brandnewpass');
         submit('Verification code');
-        expect(await screen.findByText(/Invalid code/)).toBeTruthy();
+        expect(await screen.findByText(/wrong or has expired/)).toBeTruthy();
 
         type('Verification code', '123456');
         submit('Verification code');

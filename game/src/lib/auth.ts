@@ -129,16 +129,23 @@ export async function verifyOtp(email: string, code: string) {
         token: code.trim(),
         type: 'signup',
     });
-    if (error) {
-        if (error.message.toLowerCase().includes('expired')) {
-            throw new Error('That code expired. Tap "Resend code" to get a new one.');
-        }
-        if (error.message.toLowerCase().includes('invalid')) {
-            throw new Error('Invalid code. Check the code and try again.');
-        }
-        throw error;
-    }
+    if (error) throw describeOtpError(error);
     return data;
+}
+
+const BAD_CODE_MESSAGE = 'That code is wrong or has expired. Check it, or use "Resend code" for a new one.';
+
+/**
+ * Turn a rejected code into something the player can act on. The auth
+ * server answers a mistyped code and an expired one with the same error
+ * ("Token has expired or is invalid"), so one message covers both.
+ */
+export function describeOtpError(error: { message: string }): Error {
+    const message = error.message.toLowerCase();
+    if (message.includes('expired') || message.includes('invalid')) {
+        return new Error(BAD_CODE_MESSAGE);
+    }
+    return error instanceof Error ? error : new Error(error.message);
 }
 
 export async function resendSignupOtp(email: string) {
@@ -170,15 +177,7 @@ export async function verifyRecoveryOtp(email: string, code: string) {
         token: code.trim(),
         type: 'recovery',
     });
-    if (error) {
-        if (error.message.toLowerCase().includes('expired')) {
-            throw new Error('That code expired. Request a new password reset.');
-        }
-        if (error.message.toLowerCase().includes('invalid')) {
-            throw new Error('Invalid code. Check the code and try again.');
-        }
-        throw error;
-    }
+    if (error) throw describeOtpError(error);
     return data;
 }
 
