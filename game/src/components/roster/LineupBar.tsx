@@ -4,8 +4,10 @@ import type { DragStore } from '../../store/dragStore';
 import type { SlotSelection } from './RosterPanel';
 import type { RosterSlot } from '../../types/team';
 import { LINEUP_SLOT_DEFS } from '../../types/team';
+import type { FieldPosition } from '../../types/cards';
 import CardTooltip from '../cards/CardTooltip';
 import { fieldingPenalty } from '../../lib/fielding';
+import { canPlayPosition } from '../../data/parsePosition';
 import './LineupBar.css';
 
 interface Props {
@@ -130,6 +132,12 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                     // Badge the 1B slot when the assigned hitter isn't native (legal
                     // per rulebook, but user should see the -1 / -2 fielding penalty).
                     const penalty = slot ? fieldingPenalty(slot.card, filterPos).penalty : 0;
+                    // Anywhere else but DH a hitter must have the position on his
+                    // card, or the saved lineup cannot be played (teamRules), so
+                    // that is not a penalty but a problem to fix here.
+                    const illegal = !!slot && slot.card.type === 'hitter'
+                        && filterPos !== '1B' && filterPos !== 'DH'
+                        && !canPlayPosition(slot.card.positions, filterPos as FieldPosition);
                     return (
                         <div
                             key={key}
@@ -150,7 +158,14 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                                     <img src={slot.card.imagePath} alt="" className="lineup-img" draggable={false} />
                                     <span className="lineup-name">{slot.card.name}</span>
                                     <span className="lineup-pts">{slot.card.points}pt</span>
-                                    {penalty < 0 && (
+                                    {illegal ? (
+                                        <span
+                                            className="lineup-penalty illegal"
+                                            title={`${slot.card.name} cannot play ${filterPos}: the lineup can't be played until he moves`}
+                                        >
+                                            ILLEGAL
+                                        </span>
+                                    ) : penalty < 0 && (
                                         <span className="lineup-penalty" title={`Out of position at ${filterPos} — ${penalty} fielding`}>
                                             OOP {penalty}
                                         </span>

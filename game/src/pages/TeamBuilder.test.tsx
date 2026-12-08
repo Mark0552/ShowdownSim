@@ -175,6 +175,30 @@ describe('lineup status', () => {
     });
 });
 
+describe('header and slot status', () => {
+    test('an unfinished roster count is amber, not an error', () => {
+        const { all } = renderBuilder([add(SS_A, 'SS')]);
+        const [players] = all('.header-stat');
+        expect(players.textContent).toBe('1 / 20 players');
+        expect(players.className).toContain('incomplete');
+        expect(players.className).not.toContain('over-cap');
+    });
+
+    test('over the cap, the points say by how much', () => {
+        const { all } = renderBuilder([add(hitter('Big Contract', 'SS', 5120), 'SS')]);
+        const points = all('.header-stat')[1];
+        expect(points.className).toContain('over-cap');
+        expect(points.textContent).toBe('5,120 / 5,000 pts (120 over)');
+    });
+
+    test('a hitter who cannot play the slot is marked illegal, not as a penalty', () => {
+        const { lineupSlot } = renderBuilder([add(hitter('Catcher Only', 'C'), 'SS')]);
+        const badge = lineupSlot('SS').querySelector('.lineup-penalty')!;
+        expect(badge.textContent).toBe('ILLEGAL');
+        expect(badge.className).toContain('illegal');
+    });
+});
+
 describe('saving', () => {
     test('a hitter tapped into a filled lineup slot is saved with that batting spot', async () => {
         const newShortstop = hitter('New Shortstop', 'SS');

@@ -77,6 +77,7 @@
 }
 
 .header-stat.over-cap { color: var(--error); }
+.header-stat.incomplete { color: var(--warning); }
 .tb-header-stats .divider { color: var(--text-muted); }
 
 .header-btn {
@@ -320,6 +321,8 @@
     /* The stats row is already full at phone widths; a longer Save label
        would push Clear onto a second line. */
     .save-draft-word { display: none; }
+    /* Same reason: the issue list says by how much. */
+    .tb-over-amount { display: none; }
     .tb-issues { padding: 8px 12px 8px 30px; font-size: 12px; }
 
     /* Body: 2-column / 2-row grid identical in shape to desktop, just

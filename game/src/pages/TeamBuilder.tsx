@@ -249,6 +249,8 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     // Why the lineup can't be played yet, so problems are fixed here rather
     // than discovered in the lobby. Collapsed to a count until asked for.
     const { validation } = teamStore;
+    const playerCount = teamStore.team.slots.length;
+    const pointsOver = teamStore.totalPoints - 5000;
     const [issuesOpen, setIssuesOpen] = useState(false);
 
     // The roster lives only in memory, so leaving the builder drops whatever
@@ -357,12 +359,15 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                     )}
                 </div>
                 <div className="tb-header-stats">
-                    <span className={`header-stat ${teamStore.team.slots.length !== 20 ? 'over-cap' : ''}`}>
-                        {teamStore.team.slots.length} / 20 players
+                    {/* A roster still being filled is not an error: amber until
+                        20, red only for a real problem. */}
+                    <span className={`header-stat ${playerCount < 20 ? 'incomplete' : playerCount > 20 ? 'over-cap' : ''}`}>
+                        {playerCount} / 20 players
                     </span>
                     <span className="divider">|</span>
-                    <span className={`header-stat ${teamStore.totalPoints > 5000 ? 'over-cap' : ''}`}>
+                    <span className={`header-stat ${pointsOver > 0 ? 'over-cap' : ''}`}>
                         {teamStore.totalPoints.toLocaleString()} / 5,000 pts
+                        {pointsOver > 0 && <span className="tb-over-amount"> ({pointsOver.toLocaleString()} over)</span>}
                     </span>
                     <span className="divider">|</span>
                     <button className="header-btn save-btn" onClick={handleSave} disabled={saving}>

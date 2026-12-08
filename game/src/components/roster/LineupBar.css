@@ -105,18 +105,26 @@
     color: var(--text-dim);
 }
 
+/* A legal out-of-position first baseman: a fielding penalty, amber.
+   Sits on the image's top corner so it never covers the position label. */
 .lineup-penalty {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    background: #dc2626;
-    color: white;
+    top: 24px;
+    right: 7px;
+    background: var(--warning);
+    color: #1a1a1a;
     padding: 2px 5px;
     border-radius: 3px;
     font-size: 9px;
     font-weight: 700;
     letter-spacing: 0.5px;
     z-index: 1;
+}
+
+/* A hitter who may not play the slot at all: the lineup is not legal. */
+.lineup-penalty.illegal {
+    background: #dc2626;
+    color: white;
 }
 
 /* Mobile-only controls (←/→ reorder arrows + ✕ remove). Hidden on
