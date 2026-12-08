@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import type { DpResult, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
+import { playSound } from '../../lib/sounds';
 import { BASE_COORDS } from './Diamond';
 
 vi.mock('../../lib/sounds', () => ({
@@ -303,6 +304,29 @@ describe('inning-ending defensive plays on mobile', () => {
         const outcome = container.querySelector('.gb-m-sb-result .outcome');
         expect(outcome?.textContent).toBe('DOUBLE PLAY');
         expect(outcome?.classList.contains('good')).toBe(true);
+    });
+
+    it('plays the double play\'s sound once, after the dice, though its result outlives the half', () => {
+        setViewport(true);
+        const { rerender } = render(<GameBoard {...boardProps(before)} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        vi.mocked(playSound).mockClear();
+        const outs = () => vi.mocked(playSound).mock.calls.filter(([name]) => name === 'out').length;
+
+        const doublePlay = makeState({
+            halfInning: 'bottom', outs: 0, phase: 'defense_setup', lastRoll: 11, lastRollType: 'fielding', lastOutcome: 'GB',
+            rollSequence: 2, awayTeam: team('a', { currentBatterIndex: 2 }),
+            pendingDpResult: { roll: 11, defenseTotal: 19, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' },
+        });
+        rerender(<GameBoard {...boardProps(doublePlay)} />);
+        expect(outs()).toBe(0);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(outs()).toBe(1);
+
+        // The new half goes on with the result still in the state.
+        rerender(<GameBoard {...boardProps({ ...doublePlay, phase: 'pre_atbat' })} />);
+        rerender(<GameBoard {...boardProps({ ...doublePlay, phase: 'pitch' })} />);
+        expect(outs()).toBe(1);
     });
 
     it('shows a caught stealing that ended the half', () => {
