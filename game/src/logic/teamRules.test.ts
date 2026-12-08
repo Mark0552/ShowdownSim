@@ -78,6 +78,12 @@ describe('batting order', () => {
         expect(result.errors).toEqual([expect.stringContaining('Batting order 1 is used twice')]);
     });
 
+    test('a lineup with no batting orders at all stays valid: the game bats the starters in roster order', () => {
+        const team = validTeam();
+        const unnumbered: Team = { ...team, slots: team.slots.map(s => ({ ...s, battingOrder: null })) };
+        expect(validateTeam(unnumbered)).toMatchObject({ valid: true, errors: [] });
+    });
+
     test('a bench hitter carrying a batting order makes the team invalid', () => {
         const result = validateTeam(withSlot(validTeam(), 'bench-1', { battingOrder: 4 }));
         expect(result.valid).toBe(false);

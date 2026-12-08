@@ -65,13 +65,15 @@ export function validateTeam(team: Team): TeamValidation {
         }
     }
 
-    // The game builds its batting lineup from the hitters that carry a
-    // battingOrder, so every starter needs a number of his own and nobody
-    // off the field may have one. A starter without a number would be left
-    // out of the game and another hitter would bat twice in his place.
+    // The game bats the hitters that carry a battingOrder, and only when
+    // none does falls back to every starter in roster order. So once any
+    // hitter is numbered, every starter needs a number of his own and nobody
+    // off the field may have one: an unnumbered starter is left out of the
+    // game and another hitter bats twice in his place.
+    const hitters = slots.filter(s => s.card.type === 'hitter');
+    const anyNumbered = hitters.some(s => s.battingOrder != null);
     const usedOrders = new Set<number>();
-    for (const slot of slots) {
-        if (slot.card.type !== 'hitter') continue;
+    for (const slot of anyNumbered ? hitters : []) {
         if (!LINEUP_SLOT_KEYS.has(slot.assignedPosition)) {
             if (slot.battingOrder != null) {
                 errors.push(`${slot.card.name} has a batting order but is not in the lineup`);
