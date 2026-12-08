@@ -137,7 +137,9 @@ export default function SeriesCard({ series, games, userId, onResumeSeries, onDe
         }
     }
 
-    const recordStr = `${series.home_wins || 0}–${series.away_wins || 0}`;
+    // In the order the header names the players: opponent, then creator.
+    // home_wins / away_wins on a series are the creator's / the opponent's.
+    const recordStr = `${series.away_wins || 0}–${series.home_wins || 0}`;
     const seriesWinnerSide = series.status === 'finished'
         ? (series.winner_user_id === series.home_user_id ? 'home' : 'away')
         : null;
