@@ -19,6 +19,18 @@ interface Props {
 }
 
 type Tab = 'history' | 'career';
+
+/** "Derek Jeter ('05 UL #221)" → the name and the card details, so a phone
+ *  can set the details on a second, smaller line. */
+function splitCardName(full: string): [string, string] {
+    const m = /^(.*\S)\s+(\([^()]*\))$/.exec(full || '');
+    return m ? [m[1], m[2]] : [full, ''];
+}
+
+function CardName({ full }: { full: string }) {
+    const [name, details] = splitCardName(full);
+    return <>{name}{details && <span className="career-card-details"> {details}</span>}</>;
+}
 type CareerTab = 'hitters' | 'pitchers';
 type SortDir = 'asc' | 'desc';
 
@@ -334,7 +346,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                                                     <td className="stats-player-name stats-card-hover"
                                                         onMouseEnter={() => showCard(s.card_id)}
                                                         onMouseLeave={leaveCard}
-                                                        onClick={() => showCard(s.card_id)}>{s.card_name}</td>
+                                                        onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
                                                     <td>{s.games}</td>
                                                     <td>{s.pa}</td>
                                                     <td>{s.ab}</td>
@@ -390,7 +402,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                                                     <td className="stats-player-name stats-card-hover"
                                                         onMouseEnter={() => showCard(s.card_id)}
                                                         onMouseLeave={leaveCard}
-                                                        onClick={() => showCard(s.card_id)}>{s.card_name}</td>
+                                                        onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
                                                     <td>{s.games}</td>
                                                     <td>{s.wins}</td>
                                                     <td>{s.losses}</td>

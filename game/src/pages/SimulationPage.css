@@ -445,7 +445,22 @@
 
     /* Tables: keep horizontal scroll, don't reflow rows (column count
        is too high to make stacked-card layout legible). */
-    .sim-table-wrap { max-height: 60vh; }
+    .sim-table-wrap { max-height: 60vh; background: var(--bg-primary); }
+
+    /* The Name column stays put while the numbers scroll sideways under
+       it (Val slides beneath it); long names end in an ellipsis (a tap
+       shows the card). */
+    .sim-table th:nth-child(2) {
+        left: 0;
+        z-index: 2;
+    }
+    .sim-table tbody tr td:nth-child(2) {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        max-width: 140px;
+        background: var(--bg-primary);
+    }
     .sim-legend summary { min-height: 40px; display: flex; align-items: center; }
     .sim-legend summary::before { content: '\25B8'; margin-right: 6px; }
     .sim-legend[open] summary::before { content: '\25BE'; }

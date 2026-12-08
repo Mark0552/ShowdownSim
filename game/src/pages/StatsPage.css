@@ -502,6 +502,23 @@
     .career-table th { padding: 8px 8px; font-size: 10px; }
     .career-table td { padding: 8px 8px; }
 
+    /* The player column stays put while the numbers scroll sideways under
+       it; the card details drop to a smaller second line so the column
+       stays narrow. */
+    .career-table-wrap { background: var(--bg-primary); }
+    .career-table th:first-child,
+    .career-table td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--bg-primary);
+    }
+    .career-card-details {
+        display: block;
+        font-size: 10px;
+        color: var(--text-dim);
+    }
+
     /* Game-detail modal: full-viewport on phone (matches the rest of
        the in-game modal pattern). */
     .stats-game-modal { padding: 0; }
@@ -568,5 +585,18 @@
     .stats-game-modal-body .stats-table td { padding: 8px; }
     .stats-game-modal-body .stats-table th,
     .stats-game-modal-body .stats-table td { white-space: nowrap; }
+    /* Each table scrolls sideways on its own (the section label above it
+       stays put), with the player column pinned. */
+    .stats-game-modal-body .stats-table {
+        display: block;
+        overflow-x: auto;
+    }
+    .stats-game-modal-body .stats-table th:first-child,
+    .stats-game-modal-body .stats-table td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--bg-primary);
+    }
 }
 

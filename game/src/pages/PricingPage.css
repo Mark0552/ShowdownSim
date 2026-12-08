@@ -324,7 +324,21 @@
     }
     .pricing-row-count { font-size: 11px; }
 
-    .pricing-table-wrap { max-height: 60vh; }
+    .pricing-table-wrap { max-height: 60vh; background: var(--bg-primary); }
+
+    /* The Name column stays put while the numbers scroll sideways under
+       it; long names end in an ellipsis (a tap shows the card). */
+    .pricing-table th:first-child {
+        left: 0;
+        z-index: 2;
+    }
+    .pricing-table tbody tr td.name-cell {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        max-width: 140px;
+        background: var(--bg-primary);
+    }
     .pricing-table { font-size: 10px; }
     .pricing-table th { padding: 5px 6px; font-size: 9px; }
     .pricing-table td { padding: 3px 6px; }

@@ -113,7 +113,11 @@ describe('StatsPage career tables', () => {
         await screen.findByText('W 5-2');
 
         fireEvent.click(screen.getByText('Career Stats'));
-        fireEvent.click(await screen.findByText("Derek Jeter ('05 UL #221)"));
+        // The card details are a separate span (a second line on a phone).
+        const nameCell = await screen.findByText('Derek Jeter');
+        expect(nameCell.textContent).toBe("Derek Jeter ('05 UL #221)");
+        expect(nameCell.querySelector('.career-card-details')!.textContent).toBe(" ('05 UL #221)");
+        fireEvent.click(nameCell);
         const sorted = [...document.querySelectorAll('.career-table th[aria-sort]')];
         expect(sorted.map(th => [th.textContent, th.getAttribute('aria-sort')])).toEqual([['H ▼', 'descending']]);
 
