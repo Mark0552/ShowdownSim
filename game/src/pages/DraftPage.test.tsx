@@ -603,6 +603,32 @@ describe('connection', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
+    test('a refused action is a brief notice that clears itself, and the draft carries on', async () => {
+        const { socket } = await mountPicking();
+        vi.useFakeTimers();
+        socket.receive({ type: 'action_rejected', message: 'Not your pick — waiting for away' });
+
+        expect(screen.getByRole('alert')).toHaveTextContent('Not your pick — waiting for away');
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Back to Lobby' })).not.toBeInTheDocument();
+
+        act(() => { vi.advanceTimersByTime(6000); });
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+    });
+
+    test('a later notice is not cut short by an earlier refusal', async () => {
+        const { socket } = await mountPicking();
+        vi.useFakeTimers();
+        socket.receive({ type: 'action_rejected', message: 'Not your pick — waiting for away' });
+        act(() => { vi.advanceTimersByTime(3000); });
+        socket.receive({ type: 'error', message: 'Could not start the game from the submitted lineups.' });
+
+        act(() => { vi.advanceTimersByTime(10_000); });
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not start the game');
+    });
+
     test('a notice goes away by itself once the draft moves on', async () => {
         const { socket } = await mountPicking();
         socket.receive({ type: 'error', message: 'Pick rejected: budget' });

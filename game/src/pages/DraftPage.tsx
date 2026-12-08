@@ -16,6 +16,8 @@ import './DraftPage.css';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000;
 const HOVER_DELAY_MS = 400;
+/** How long a refused action stays on screen before the notice clears itself. */
+const REJECTION_NOTICE_MS = 5000;
 /** Where the app switches to its phone layout (and CardTooltip to an overlay). */
 const PHONE_LAYOUT = '(max-width: 899px)';
 
@@ -36,6 +38,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const [error, setError] = useState('');
     /** Something the server refused or that could not be sent. The draft carries on. */
     const [notice, setNotice] = useState('');
+    const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     /** What the connection is doing, for the loading screen and the reconnect banner. */
     const [status, setStatus] = useState('Connecting…');
     /** The server has confirmed our join on the current socket. */
@@ -76,6 +79,23 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
             setError('Could not load the card data. Check your connection and try again.');
         });
     }, []);
+
+    /**
+     * Show a notice, or clear it with ''. With a lifetime it clears itself;
+     * without one it stays until dismissed or until the draft moves on.
+     */
+    const showNotice = useCallback((message: string, lifetimeMs?: number) => {
+        if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = null;
+        setNotice(message);
+        if (message && lifetimeMs) {
+            noticeTimerRef.current = setTimeout(() => {
+                noticeTimerRef.current = null;
+                setNotice('');
+            }, lifetimeMs);
+        }
+    }, []);
+    useEffect(() => () => { if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current); }, []);
 
     // ----- WebSocket -----
 
@@ -152,7 +172,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     lastPickIndexRef.current = msg.state.pickIndex;
                     setDraftState(msg.state);
                     setTurn(msg.turn);
-                    setNotice('');
+                    showNotice('');
                     break;
                 case 'draft_complete':
                     setDraftState(msg.state.draft);
@@ -162,7 +182,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                         homeSubmitted: msg.state.homeSubmitted,
                         awaySubmitted: msg.state.awaySubmitted,
                     });
-                    setNotice('');
+                    showNotice('');
                     break;
                 case 'set_lineup_update':
                     setOpponentDisconnected(false);
@@ -182,10 +202,17 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 case 'player_joined':
                     if (msg.userId !== userId) setOpponentDisconnected(false);
                     break;
+                case 'action_rejected':
+                    // One action was refused ("Not your pick", "Draft is
+                    // paused", a double-clicked submit). Nothing changed, so
+                    // say why briefly and carry on.
+                    showNotice(msg.message, REJECTION_NOTICE_MS);
+                    break;
                 case 'error':
-                    // A refusal ("Not your pick", "Draft is paused", a rejected
-                    // lineup) leaves the draft exactly where it was.
-                    setNotice(msg.message);
+                    // Shown over the draft rather than instead of it: whatever
+                    // went wrong, the state on screen is still the last one
+                    // the server sent, and Leave is always there.
+                    showNotice(msg.message);
                     break;
             }
         };
@@ -208,7 +235,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         };
 
         ws.onerror = () => { /* onclose handles */ };
-    }, [gameId, sendAction]);
+    }, [gameId, sendAction, showNotice]);
 
     /** Start over after the automatic attempts have run out. */
     const reconnectNow = () => {
@@ -288,7 +315,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     // ----- Pick action -----
     const sendPick = (cardId: string, bucket: DraftBucket) => {
         if (!sendAction({ type: 'DRAFT_PICK', cardId, bucket })) {
-            setNotice('Not connected — your pick was not sent.');
+            showNotice('Not connected — your pick was not sent.');
         }
         setPendingCard(null);
     };
@@ -317,7 +344,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const noticeBanner = notice && (
         <div className="draft-notice-banner" role="alert">
             <span>{notice}</span>
-            <button className="draft-banner-btn" onClick={() => setNotice('')} aria-label="Dismiss">✕</button>
+            <button className="draft-banner-btn" onClick={() => showNotice('')} aria-label="Dismiss">✕</button>
         </div>
     );
 
@@ -378,7 +405,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 banners={banners}
                 onSubmit={(edited) => {
                     if (!sendAction({ type: 'SUBMIT_LINEUP', lineup: edited })) {
-                        setNotice('Not connected — your lineup was not sent.');
+                        showNotice('Not connected — your lineup was not sent.');
                     }
                 }}
                 onLeave={onBack}
