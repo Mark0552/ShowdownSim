@@ -551,7 +551,7 @@ function isLineupShaped(data) {
 
 async function handleJoinGame(conn, msg) {
     const { ws } = conn;
-    const { gameId, userId, role, lineupData, seriesContext } = msg;
+    const { gameId, userId, role, lineupData } = msg;
 
     if (!isId(gameId) || !isId(userId) || !ROLES.has(role)) {
         send(ws, { type: 'error', message: 'Missing or invalid gameId, userId, or role' });
@@ -573,7 +573,7 @@ async function handleJoinGame(conn, msg) {
     conn.joining = true;
     room.pendingJoins++;
     try {
-        await room.exclusive(() => joinRoom(conn, room, { userId, role, lineupData, seriesContext }));
+        await room.exclusive(() => joinRoom(conn, room, { userId, role, lineupData }));
     } catch (err) {
         // Nothing was restored or initialised. The player has to come back
         // in, so they must not be left looking seated to their opponent.
@@ -593,7 +593,7 @@ async function handleJoinGame(conn, msg) {
  * initialise the game, or the slower one overwrites whatever happened after
  * the faster one finished.
  */
-async function joinRoom(conn, room, { userId, role, lineupData, seriesContext }) {
+async function joinRoom(conn, room, { userId, role, lineupData }) {
     const { ws } = conn;
 
     // The games row matters only while the room holds no state. Once it
@@ -635,13 +635,10 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
     }
     send(ws, { type: 'joined', gameId: room.gameId, role, players: room.players.size });
 
-    // Lineups (and series context) only feed initializeGame.
-    if (!room.state) {
-        if (isLineupShaped(lineupData)) {
-            if (role === 'home') room.homeLineup = lineupData;
-            if (role === 'away') room.awayLineup = lineupData;
-        }
-        if (seriesContext) room.seriesContext = seriesContext;
+    // Lineups only feed initializeGame.
+    if (!room.state && isLineupShaped(lineupData)) {
+        if (role === 'home') room.homeLineup = lineupData;
+        if (role === 'away') room.awayLineup = lineupData;
     }
 
     // True when this join is the one that produced the state, in which case
@@ -802,7 +799,9 @@ function restoreDraftState(room, row) {
 async function initializeIfReady(room, row) {
     if (!room.homeUserId || !room.awayUserId || !room.homeLineup || !room.awayLineup) return false;
 
-    const seriesContext = (row && await buildSeriesContext(row)) || room.seriesContext;
+    // Never taken from a join message: it picks each side's starter and
+    // sets reliever fatigue, so it comes from the database or not at all.
+    const seriesContext = row ? await buildSeriesContext(row) : null;
     if (room.state) return false;
 
     let state;

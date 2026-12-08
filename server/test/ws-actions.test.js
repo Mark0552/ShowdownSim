@@ -25,6 +25,27 @@ async function startGame() {
     return game;
 }
 
+describe('client-supplied game setup', () => {
+    test('a series context sent by a client does not shape the game', async () => {
+        const gameId = uuid();
+        // Claiming to be game 2 of a series would skip the starting-pitcher
+        // roll, pick each side's starter and tire the opponent's bullpen.
+        const seriesContext = {
+            gameNumber: 2,
+            homeStarterOffset: 1,
+            awayStarterOffset: 4,
+            relieverHistory: { creator: {}, opponent: {} },
+        };
+        const home = await join(server, { gameId, userId: uuid(), role: 'home', lineupData: buildLineup(), seriesContext });
+        const away = await join(server, { gameId, userId: uuid(), role: 'away', lineupData: buildLineup({ offset: 12 }), seriesContext });
+        const started = (await away.next('game_state')).state;
+        assert.equal(started.phase, 'sp_roll');
+        assert.ok(!started.gameLog.some(line => /Series Game/.test(line)));
+        home.close();
+        away.close();
+    });
+});
+
 describe('mistimed actions', () => {
     test('acting out of turn is refused without an error', async () => {
         const { home, away } = await startGame();

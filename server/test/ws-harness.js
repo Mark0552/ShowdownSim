@@ -141,10 +141,13 @@ export async function connect(server, wsOptions) {
     return client;
 }
 
-/** Connect and join a game; resolves after the server's `joined` reply. */
-export async function join(server, { gameId, userId, role, lineupData }, wsOptions) {
+/**
+ * Connect and join a game; resolves after the server's `joined` reply.
+ * `fields` are the join_game fields (gameId, userId, role, lineupData, ...).
+ */
+export async function join(server, fields, wsOptions) {
     const client = await connect(server, wsOptions);
-    client.send({ type: 'join_game', gameId, userId, role, lineupData });
+    client.send({ type: 'join_game', ...fields });
     await client.next('joined');
     return client;
 }
