@@ -1,0 +1,131 @@
+/**
+ * Pre-pitch icons: SB (offense, pre-at-bat), RP and 20 (defense).
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { act, skipToPitch, fieldingTeam, battingTeam } from './helpers.js';
+import { plainGame, withRunners, batterAt, giveIcon } from './atbat-fixtures.js';
+
+const pitcherOf = (state) => fieldingTeam(state).pitcher;
+
+/** Offense's pre-at-bat menu with the given runners on base. */
+function preAtBat(runners, prepare) {
+    let state = withRunners(plainGame(), runners);
+    if (prepare) state = prepare(state);
+    return { ...state, phase: 'pre_atbat', subPhaseStep: 'offense_first' };
+}
+
+/** Defense's pre-pitch menu in the given inning, optionally with runners on. */
+function defenseSub({ inning = 7, runners = {}, pitcherIcons = [] } = {}) {
+    let state = { ...withRunners(plainGame(), runners), inning };
+    for (const icon of pitcherIcons) state = giveIcon(state, pitcherOf(state).cardId, icon);
+    assert.equal(state.phase, 'defense_sub');
+    return state;
+}
+
+// ---------------------------------------------------------------------------
+// 20 icon
+// ---------------------------------------------------------------------------
+
+test('USE_ICON 20 is not a way to add control: the 20 icon goes through ROLL_PITCH', () => {
+    let state = skipToPitch(defenseSub({ pitcherIcons: ['20'] }));
+    const cardId = pitcherOf(state).cardId;
+    for (let i = 0; i < 4; i++) {
+        const after = act(state, { type: 'USE_ICON', cardId, icon: '20' });
+        assert.equal(after, state);
+    }
+    assert.equal(state.controlModifier, 0);
+});
+
+// ---------------------------------------------------------------------------
+// RP icon
+// ---------------------------------------------------------------------------
+
+test('RP is ignored when the pitcher does not have the icon', () => {
+    const state = defenseSub();
+    const after = act(state, { type: 'USE_ICON', cardId: pitcherOf(state).cardId, icon: 'RP' });
+    assert.equal(after, state);
+});
+
+test('RP must name the current pitcher and cannot be stacked with other card ids', () => {
+    const state = skipToPitch(defenseSub({ pitcherIcons: ['RP'] }));
+    for (const cardId of ['bogus-1', 'bogus-2', fieldingTeam(state).lineup[0].cardId, undefined]) {
+        assert.equal(act(state, { type: 'USE_ICON', cardId, icon: 'RP' }), state);
+    }
+    const used = act(state, { type: 'USE_ICON', cardId: pitcherOf(state).cardId, icon: 'RP' });
+    assert.equal(used.controlModifier, 3);
+    assert.equal(used.rpActivePitcherId, pitcherOf(state).cardId);
+    const again = act(used, { type: 'USE_ICON', cardId: pitcherOf(state).cardId, icon: 'RP' });
+    assert.equal(again, used, 'RP is once per pitcher per game');
+});
+
+test('RP is not available before the 7th inning', () => {
+    const state = defenseSub({ inning: 6, pitcherIcons: ['RP'] });
+    assert.equal(act(state, { type: 'USE_ICON', cardId: pitcherOf(state).cardId, icon: 'RP' }), state);
+});
+
+test("the offense cannot trigger the defense's RP icon on its own turn", () => {
+    const base = defenseSub({ pitcherIcons: ['RP'] });
+    const state = { ...base, phase: 'pre_atbat', subPhaseStep: 'offense_first' };
+    assert.equal(act(state, { type: 'USE_ICON', cardId: pitcherOf(state).cardId, icon: 'RP' }), state);
+});
+
+// ---------------------------------------------------------------------------
+// SB icon
+// ---------------------------------------------------------------------------
+
+test('SB is ignored for a runner who does not have the icon', () => {
+    const state = preAtBat({ first: 5 });
+    const runner = batterAt(state, 5);
+    assert.equal(act(state, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), state);
+});
+
+test('SB moves the named runner up one base and spends his icon', () => {
+    const state = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    const runner = batterAt(state, 5);
+    const after = act(state, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' });
+    assert.deepEqual(after.bases, { first: null, second: runner.cardId, third: null });
+    assert.equal(battingTeam(after).iconUsage[runner.cardId].SB, 1);
+    assert.equal(battingTeam(after).batterStats[runner.cardId].sb, 1);
+});
+
+test('SB is ignored when the named card is not a runner who can advance', () => {
+    // Runner 6 holds the icon but is not on base; runner 5 is on base without it.
+    const notOnBase = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 6).cardId, 'SB'));
+    assert.equal(act(notOnBase, { type: 'USE_ICON', cardId: batterAt(notOnBase, 6).cardId, icon: 'SB' }), notOnBase);
+
+    // The base ahead is occupied.
+    const blocked = preAtBat({ first: 5, second: 6 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    assert.equal(act(blocked, { type: 'USE_ICON', cardId: batterAt(blocked, 5).cardId, icon: 'SB' }), blocked);
+
+    // An unknown card id never falls back to some other SB runner.
+    const other = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    assert.equal(act(other, { type: 'USE_ICON', cardId: 'bogus', icon: 'SB' }), other);
+});
+
+test('a spent SB icon cannot be used again', () => {
+    const state = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    const runner = batterAt(state, 5);
+    const once = act(state, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' });
+    const later = { ...once, phase: 'pre_atbat', subPhaseStep: 'offense_first', stealUsedThisPreAtBat: false, runnersAlreadyStole: [] };
+    assert.equal(act(later, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), later);
+});
+
+test("the defense cannot burn the offense's SB icon on its own turn", () => {
+    const pre = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    const runner = batterAt(pre, 5);
+    for (const phase of ['defense_sub', 'pitch']) {
+        const state = { ...pre, phase };
+        assert.equal(act(state, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), state, phase);
+    }
+});
+
+test('SB respects the steal caps: one steal per pre-at-bat, one per trip to the bases', () => {
+    const pre = preAtBat({ first: 5 }, (s) => giveIcon(s, batterAt(s, 5).cardId, 'SB'));
+    const runner = batterAt(pre, 5);
+    const usedThisAtBat = { ...pre, stealUsedThisPreAtBat: true };
+    assert.equal(act(usedThisAtBat, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), usedThisAtBat);
+    const alreadyStole = { ...pre, runnersAlreadyStole: [runner.cardId] };
+    assert.equal(act(alreadyStole, { type: 'USE_ICON', cardId: runner.cardId, icon: 'SB' }), alreadyStole);
+});
