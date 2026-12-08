@@ -4,7 +4,6 @@
 
 import { rollD20 } from './dice.js';
 import { getFieldingFromSlot, computeFieldingTotals, buildFieldingAt, buildRoster } from './fielding.js';
-import { enterPreAtBat } from './phases/substitutions.js';
 import { enterDefenseSetupOrPreAtBat } from './phases/defenseSetup.js';
 
 /**
@@ -24,7 +23,6 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
 
     const logs = [];
     let startPhase = 'sp_roll'; // default: wait for SP roll button
-    let spRollResult = null;
 
     const gameNumber = Number.isInteger(seriesContext?.gameNumber) ? seriesContext.gameNumber : 1;
     if (gameNumber > 1) {
@@ -92,7 +90,7 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
         stealUsedThisPreAtBat: false,
         runnersAlreadyStole: [],
         outsBeforeSwing: 0,
-        spRoll: spRollResult,
+        spRoll: null,
         lastRoll: null,
         lastRollType: null,
         rollSequence: 0,
@@ -317,7 +315,7 @@ function buildTeam(data, userId) {
         userId, lineup, pitcher, bullpen, bench,
         currentBatterIndex: 0, runsPerInning: [0], hits: 0,
         usedPlayers: [], iconUsage: {},
-        inningsPitched: 0, pitcherEntryInning: 1,
+        pitcherEntryInning: 1,
         totalInfieldFielding, totalOutfieldFielding, catcherArm,
         batterStats, pitcherStats,
         // Archive of players who've been substituted out — preserves their

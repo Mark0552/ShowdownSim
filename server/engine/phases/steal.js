@@ -21,21 +21,13 @@ export function handleSteal(state, action) {
     const fieldingTeam = state[fieldingSide];
     const bases = state.bases;
 
-    // Find the runner
+    // Find the runner. He needs an open base ahead of him: with runners on
+    // 1st and 2nd only the lead runner can start a steal (the runner on 1st
+    // is then asked whether he goes too).
     const runnerId = action.runnerId;
     let fromBase = null, toBase = null;
     if (bases.second === runnerId && !bases.third) { fromBase = 'second'; toBase = 'third'; }
     else if (bases.first === runnerId && !bases.second) { fromBase = 'first'; toBase = 'second'; }
-    // Special: if runners on 1st and 2nd, and 2nd steals 3rd, 1st auto-advances
-    else if (bases.first === runnerId && bases.second && !bases.third) {
-        // Runner on 1st can't steal 2nd directly if 2nd is occupied
-        // But if 2nd base runner is stealing 3rd... check if the action targets 2nd base runner
-        return state;
-    }
-    else if (bases.second === runnerId && bases.first && !bases.third) {
-        fromBase = 'second'; toBase = 'third';
-        // Runner on 1st will auto-advance to 2nd if steal succeeds
-    }
 
     if (!fromBase) return state;
 
@@ -88,7 +80,8 @@ export function handleSteal(state, action) {
     }
 
     const pendingSteal = {
-        // Primary stealer fields kept for legacy code paths.
+        // Primary stealer fields: part of the client's StealAttempt shape.
+        // The engine itself resolves from `targets` only.
         runnerId, runnerName: runner.name, runnerSpeed: runner.speed,
         fromBase, toBase, catcherArm: catcherArmVal, stealThirdBonus,
         catcherGPlayers, sbAvailable: leadSbAvailable,
@@ -190,11 +183,7 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const steal = state.pendingSteal;
     if (!steal) return state;
 
-    const targets = steal.targets && steal.targets.length > 0 ? steal.targets : [{
-        runnerId: steal.runnerId, runnerName: steal.runnerName, runnerSpeed: steal.runnerSpeed,
-        fromBase: steal.fromBase, toBase: steal.toBase, throwBonus: steal.stealThirdBonus,
-        outcome: 'steal', sbAvailable: false,
-    }];
+    const targets = steal.targets || [];
     // Categorize targets by their resolved outcome.
     const sbTargets = targets.filter(t => t.outcome === 'sb');
     const stealTargets = targets.filter(t => t.outcome === 'steal');

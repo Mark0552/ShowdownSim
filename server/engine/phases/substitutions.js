@@ -3,7 +3,6 @@
  */
 
 import { computeFieldingTotals, getFieldingFromSlot, buildFieldingAt, buildRoster } from '../fielding.js';
-import { playerHasIcon, canUseIcon } from '../icons.js';
 import { addPitcherStat } from '../stats.js';
 
 /** Phase 1: keep fieldingAt + roster in sync after any substitution. Mutates `team` in place. */
@@ -137,7 +136,6 @@ export function handlePitchingChange(state, action) {
     team.bullpen = bullpen;
     team.usedPlayers = [...team.usedPlayers, oldPitcher.cardId];
     archivePlayer(team, oldPitcher);
-    team.inningsPitched = 0;
     team.pitcherEntryInning = state.inning;
     team.outsRecordedByCurrentPitcher = 0;
     team.cyBonusInnings = 0; // new pitcher doesn't inherit CY bonuses
@@ -390,39 +388,20 @@ export function enterPreAtBat(state) {
     const eligibleBench = state[offSide].bench.filter(p => !p.isBackup || backupAllowed);
     const hasBench = eligibleBench.length > 0;
 
-    // Relievers only (not starters) — and only if starter can be removed
-    const fieldingTeam = state[defSide];
-    const hasRelieversInBullpen = fieldingTeam.bullpen.some(p => p.role !== 'Starter');
-    const isStarter = fieldingTeam.pitcher.role === 'Starter' && fieldingTeam.pitcherEntryInning === 1;
-    const battingSideKey = state.halfInning === 'top' ? 'away' : 'home';
-    const canRemoveStarter = !isStarter || state.inning >= 5 || state.score[battingSideKey] >= 10;
-    const hasRelievers = hasRelieversInBullpen && canRemoveStarter;
     const bases = state.bases;
 
     // Check steal eligibility. A runner is eligible if their target base is
     // open AND they haven't already used their one steal (via prior success
-    // or via S+ auto-advance). Also gate on the per-pre-at-bat cap.
+    // or via S+ auto-advance). Also gate on the per-pre-at-bat cap. This
+    // covers the SB icon too: it is only usable by a runner who could steal.
     const alreadyStole = new Set(state.runnersAlreadyStole || []);
     const firstCanSteal = !!bases.first && !bases.second && !alreadyStole.has(bases.first);
     const secondCanSteal = !!bases.second && !bases.third && !alreadyStole.has(bases.second);
     const canSteal = !state.stealUsedThisPreAtBat && (firstCanSteal || secondCanSteal);
 
-    // Check SB icon — only for runners on stealable bases who are still eligible.
-    const battingTeam = state[offSide];
-    let hasSBOption = false;
-    if (firstCanSteal) {
-        const runner = battingTeam.lineup.find(p => p.cardId === bases.first);
-        if (runner && playerHasIcon(runner, 'SB') && canUseIcon(battingTeam, runner.cardId, 'SB')) hasSBOption = true;
-    }
-    if (secondCanSteal) {
-        const runner = battingTeam.lineup.find(p => p.cardId === bases.second);
-        if (runner && playerHasIcon(runner, 'SB') && canUseIcon(battingTeam, runner.cardId, 'SB')) hasSBOption = true;
-    }
-    if (state.stealUsedThisPreAtBat) hasSBOption = false;
-
     // Bunt is now in bunt_decision phase (after IBB), not pre_atbat
 
-    if (hasBench || hasSBOption || canSteal) {
+    if (hasBench || canSteal) {
         return { ...state, phase: 'pre_atbat', subPhaseStep: 'offense_first' };
     }
 

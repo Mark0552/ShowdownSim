@@ -23,11 +23,6 @@ export function playerHasIcon(player, iconName) {
     return player.icons && player.icons.includes(iconName);
 }
 
-// Find any player on team with unused G icon
-export function findGPlayer(team) {
-    return team.lineup.find(p => playerHasIcon(p, 'G') && canUseIcon(team, p.cardId, 'G'));
-}
-
 // Find ALL fielders on team with an unused G icon (for player choice),
 // optionally only those at the given positions. A Gold Glove needs a glove
 // in the field at the player's own position: the DH has none, and a player
