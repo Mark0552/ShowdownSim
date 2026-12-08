@@ -324,11 +324,21 @@
         flex: 1;
         overflow: hidden;
     }
+    /* The catalog column scrolls as one: slot banner (sticky), filters,
+       then the cards. With the filter bar pinned and the cards scrolling
+       on their own, an opened "More filters" left no room for a single
+       result and pushed its own rules under the lineup bar out of reach.
+       Now the filters scroll away with the list and back with it. */
     .tb-catalog {
         grid-column: 1;
         grid-row: 1;
         border-right: 1px solid var(--border);
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
     }
+    .tb-catalog .filter-bar { position: static; }
+    .tb-catalog .card-catalog { flex: none; overflow: visible; }
     .tb-sidebar {
         grid-column: 2;
         grid-row: 1 / 3;
