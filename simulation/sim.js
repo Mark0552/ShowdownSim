@@ -661,11 +661,15 @@ function calculateRegressions(players, xField, yFields) {
     });
 }
 
-function calculatePercentiles(players, fields) {
+/**
+ * Percentile rank within the group, where 100 is always the best player.
+ * Pass lowerIsBetter for stats such as WHIP, whose smallest value is the best.
+ */
+function calculatePercentiles(players, fields, lowerIsBetter = false) {
     if (!players || players.length === 0) return;
 
     fields.forEach(field => {
-        const sorted = [...players].sort((a, b) => a[field] - b[field]);
+        const sorted = [...players].sort((a, b) => lowerIsBetter ? b[field] - a[field] : a[field] - b[field]);
         const n = sorted.length;
         sorted.forEach((player, index) => {
             player[`${field}Percentile`] = Math.round((index / (n - 1 || 1)) * 100);
@@ -1019,7 +1023,7 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
             { value: 'whip', deviation: 'whipDeviation' },
             { value: 'mWHIP', deviation: 'mWHIPDeviation' }
         ]);
-        calculatePercentiles(pitchers, ['whip', 'mWHIP']);
+        calculatePercentiles(pitchers, ['whip', 'mWHIP'], true);
         calculatePitcherValueScore(pitchers);
         pitchers.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
 
@@ -1446,5 +1450,5 @@ module.exports = {
     runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
     updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
-    groupPitchersByRole, simulateBothModes
+    calculatePercentiles, groupPitchersByRole, simulateBothModes
 };

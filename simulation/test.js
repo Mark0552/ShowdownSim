@@ -11,7 +11,7 @@ const {
     parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
     updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
-    groupPitchersByRole, simulateBothModes
+    calculatePercentiles, groupPitchersByRole, simulateBothModes
 } = require('./sim');
 
 let passed = 0;
@@ -580,6 +580,19 @@ test('the reported seed reproduces the run', () => {
 // ============================================================================
 
 console.log('\nReport grouping:');
+
+test('percentiles give 100 to the highest value by default', () => {
+    const hitters = [{ ops: 0.700 }, { ops: 0.900 }, { ops: 0.800 }];
+    calculatePercentiles(hitters, ['ops']);
+    assert.deepStrictEqual(hitters.map(h => h.opsPercentile), [0, 100, 50]);
+});
+
+test('WHIP percentiles give 100 to the lowest WHIP', () => {
+    const pitchers = [{ whip: 1.50, mWHIP: 1.10 }, { whip: 1.00, mWHIP: 1.40 }, { whip: 1.20, mWHIP: 1.25 }];
+    calculatePercentiles(pitchers, ['whip', 'mWHIP'], true);
+    assert.deepStrictEqual(pitchers.map(p => p.whipPercentile), [0, 100, 50]);
+    assert.deepStrictEqual(pitchers.map(p => p.mWHIPPercentile), [100, 0, 50]);
+});
 
 test('every real pitcher lands in a role group, including "Closer+0"', () => {
     const groups = groupPitchersByRole(PITCHERS);
