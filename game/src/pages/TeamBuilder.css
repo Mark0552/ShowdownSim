@@ -426,6 +426,15 @@
         min-height: 0;
         padding-bottom: 4px;
     }
+    /* Without the image the name sits right under the position label;
+       a smaller order badge tucked in the corner keeps clear of both. */
+    .team-builder.picking .lineup-order {
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        font-size: 9px;
+    }
 
     /* Slot banner sticks to the top of the catalog view so the user
        always sees what they're picking for as they scroll the card list. */
