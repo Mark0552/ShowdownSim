@@ -94,21 +94,21 @@
 }
 
 .rules-toc {
-    /* On desktop, sticks in the sidebar column. top must clear the
-       .rules-stickytop wrapper (~140px tall on desktop: 24px page pad +
-       32px h1 + 24px header margin + ~38px tabs + 2px border + 24px tab
-       margin-bottom). Adding 8px so the TOC isn't flush against the
-       stickytop's bottom edge. z-index keeps it above the content but
-       below the stickytop's z-index: 10. */
+    /* On desktop, sticks in the sidebar column. top clears the
+       .rules-stickytop wrapper, whose measured height RulesPage.tsx
+       publishes as --rules-sticky-h (the fallback is its usual desktop
+       height), plus 8px so the TOC isn't flush against its bottom edge.
+       z-index keeps it above the content but below the stickytop's
+       z-index: 10. */
     position: sticky;
-    top: 148px;
+    top: calc(var(--rules-sticky-h, 140px) + 8px);
     z-index: 9;
     background: var(--bg-primary);
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding: 16px 0;
-    max-height: calc(100vh - 168px);
+    max-height: calc(100vh - var(--rules-sticky-h, 140px) - 28px);
     overflow-y: auto;
 }
 
@@ -131,6 +131,12 @@
     border-left-color: var(--accent);
 }
 
+/* The section currently being read. */
+.rules-toc-link.active {
+    color: var(--text);
+    border-left-color: var(--accent);
+}
+
 .rules-content {
     min-width: 0;
     max-width: 880px;
@@ -142,6 +148,8 @@
 .rules-content section {
     padding: 24px 0;
     border-bottom: 1px solid var(--border);
+    /* A jump to a section stops below the pinned header, not under it. */
+    scroll-margin-top: var(--rules-sticky-h, 140px);
 }
 
 .rules-content section:last-child {
@@ -347,18 +355,18 @@
         justify-self: start;
     }
 
-    /* Top-level rules tabs scroll horizontally instead of wrapping. */
+    /* The three top-level tabs share the width equally, so none is cut
+       off at the screen edge. */
     .rules-tabs {
         margin-bottom: 0;
-        overflow-x: auto;
-        flex-wrap: nowrap;
-        scrollbar-width: none;
     }
-    .rules-tabs::-webkit-scrollbar { display: none; }
     .rules-tab {
-        padding: 10px 14px;
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 10px 4px;
         font-size: 13px;
-        flex-shrink: 0;
+        letter-spacing: 0;
+        text-align: center;
         min-height: 44px;
     }
 
@@ -368,32 +376,42 @@
         gap: 12px;
     }
 
-    /* TOC sticks below the .rules-stickytop wrapper. Approximate height of
-       the wrapper on mobile: 12px page pad + 40px back-btn / h1 row + 12px
-       header margin + 44px tab min-height + 2px tabs border ≈ 110px. Add
-       a small buffer so the TOC isn't flush against the tabs' bottom edge.
-       Background + bottom border give it a defined edge once stuck so the
-       scrolling content below has a clear visual separator. */
+    /* The contents is one sideways-scrolling row pinned right under the
+       .rules-stickytop wrapper (its measured height, --rules-sticky-h), so
+       the pinned area stays small while reading. Background + bottom border
+       give it a defined edge once stuck so the scrolling content below has
+       a clear visual separator. */
     .rules-toc {
         position: sticky;
-        top: 110px;
+        top: var(--rules-sticky-h, 108px);
         z-index: 9;
         background: var(--bg-primary);
         flex-direction: row;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
         gap: 4px;
         border-bottom: 1px solid var(--border);
-        padding: 8px 0;
+        padding: 6px 0;
         max-height: none;
-        overflow-y: visible;
     }
+    .rules-toc::-webkit-scrollbar { display: none; }
     .rules-toc-link {
         padding: 6px 10px;
-        font-size: 12px;
+        font-size: 13px;
+        white-space: nowrap;
         border-left: none;
         border-bottom: 2px solid transparent;
+        border-radius: 4px 4px 0 0;
         flex: 0 0 auto;
-        min-height: 36px;
+        min-height: 40px;
+    }
+    .rules-toc-link.active { border-bottom-color: var(--accent); }
+
+    /* A jump lands below the pinned header and the pinned contents row. */
+    .rules-content section {
+        scroll-margin-top: calc(var(--rules-sticky-h, 108px) + var(--rules-toc-h, 53px));
     }
 
     .rules-content {
