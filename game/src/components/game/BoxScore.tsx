@@ -87,6 +87,9 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         return (
             <>
                 <div className="stats-section-label">{label} BATTING</div>
+                {/* Each table scrolls sideways on its own, so on a phone
+                    the section heading and the other tables stay put. */}
+                <div className="stats-table-scroll">
                 <table className="stats-table">
                     <thead>
                         <tr>
@@ -122,6 +125,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
                         </tr>
                     </tbody>
                 </table>
+                </div>
             </>
         );
     };
@@ -142,6 +146,9 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         return (
             <>
                 <div className="stats-section-label">{label} PITCHING</div>
+                {/* Each table scrolls sideways on its own, so on a phone
+                    the section heading and the other tables stay put. */}
+                <div className="stats-table-scroll">
                 <table className="stats-table">
                     <thead>
                         <tr>
@@ -171,6 +178,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
                         })}
                     </tbody>
                 </table>
+                </div>
             </>
         );
     };

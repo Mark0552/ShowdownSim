@@ -254,6 +254,9 @@
 
 .stats-table tr:hover td { background: rgba(255,255,255,0.03); }
 
+/* One per table (BoxScore): a table wider than the screen scrolls on its own. */
+.stats-table-scroll { overflow-x: auto; }
+
 .stats-section-label {
     font-size: 12px;
     font-weight: normal;
@@ -375,14 +378,28 @@
         line-height: 1;
     }
 
-    .stats-table { font-size: 9px; }
+    /* One line per row: the table scrolls sideways instead of wrapping
+       names onto two lines. */
+    .stats-table { font-size: 11px; }
+    .stats-table th,
+    .stats-table td { white-space: nowrap; }
     .stats-table th {
-        padding: 3px 4px;
-        font-size: 8px;
+        padding: 3px 5px;
+        font-size: 10px;
         letter-spacing: 0;
     }
-    .stats-table th:first-child { min-width: 70px; }
-    .stats-table td { padding: 2px 4px; }
+    .stats-table th:first-child { min-width: 0; }
+    .stats-table td { padding: 3px 5px; }
+    /* The board's box score keeps the names in view while a table is
+       scrolled across to AVG / OBP / SLG / OPS. The background is the
+       panel's. (The Stats page's game view pins them its own way.) */
+    .overlay-panel .stats-table-scroll .stats-table th:first-child,
+    .overlay-panel .stats-table-scroll .stats-table td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: #0a1628;
+    }
     .stats-section-label { font-size: 11px; letter-spacing: 1px; margin: 10px 0 4px; }
 
     .game-log-entries { font-size: 10px; }
