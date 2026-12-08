@@ -109,6 +109,27 @@ export default function AlignmentEditor({
     const nativePossible = useMemo(() => validPossible(nativePool), [nativePool]);
 
     const pickedCard = pickedCardId ? byId.get(pickedCardId) : null;
+    /** The lineup slot the picked card holds, or undefined when it was
+     *  picked from the bench. */
+    const pickedSlot = pickedCardId
+        ? (Object.keys(alignment).find(k => alignment[k] === pickedCardId) as SlotKey | undefined)
+        : undefined;
+
+    /** Would tapping this cell with the picked card stage a problem? A swap
+     *  moves two cards, so both moves count: the picked card into the
+     *  target, and the target's card into the picked card's old slot (a
+     *  card going to the bench is never a problem). A backup who may not
+     *  enter yet is a problem wherever he would end up on the field. */
+    const swapIsBad = (targetSlot: SlotKey | null, targetCard: PlayerSlot | undefined): boolean => {
+        if (!pickedCard) return false;
+        const cannotEnter = (c: PlayerSlot) => origBenchIds.has(c.cardId) && !!c.isBackup && !backupsAllowed;
+        if (targetSlot) {
+            if (penaltyForAssignment(pickedCard.positions, targetSlot) < 0 || cannotEnter(pickedCard)) return true;
+            return !!pickedSlot && !!targetCard && penaltyForAssignment(targetCard.positions, pickedSlot) < 0;
+        }
+        if (!pickedSlot || !targetCard) return false;
+        return penaltyForAssignment(targetCard.positions, pickedSlot) < 0 || cannotEnter(targetCard);
+    };
 
     // Where each card will bat once the change is accepted. A substitute
     // does not take the field position's spot: the server gives him the
@@ -308,9 +329,7 @@ export default function AlignmentEditor({
                             onMouseEnter={(id) => !pickedCardId && queueHover(id)}
                             onMouseLeave={() => queueHover(null)}
                             dropHighlight={pickedCardId !== null && pickedCardId !== cardId}
-                            dragPenalty={pickedCard && pickedCardId !== cardId
-                                ? penaltyForAssignment(pickedCard.positions, slot)
-                                : 0}
+                            dropBad={pickedCardId !== cardId && swapIsBad(slot, card)}
                         />
                     );
                 })}
@@ -335,7 +354,11 @@ export default function AlignmentEditor({
                                 onClick={() => handleCellClick(null, card.cardId)}
                                 onMouseEnter={(id) => !pickedCardId && queueHover(id)}
                                 onMouseLeave={() => queueHover(null)}
-                                dropHighlight={pickedCardId !== null && pickedCardId !== card.cardId}
+                                // Bench-to-bench is not a swap (it re-picks),
+                                // so bench cells are targets only for a card
+                                // picked from the field.
+                                dropHighlight={pickedSlot !== undefined}
+                                dropBad={pickedSlot !== undefined && swapIsBad(null, card)}
                             />
                         );
                     })
@@ -376,7 +399,7 @@ const ORDINAL_SUFFIX = ['TH', 'ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH', 'TH', 'T
 
 function SlotCell({
     slot, card, displaced, blocked, isPicked, battingSpot,
-    dropHighlight, dragPenalty = 0,
+    dropHighlight, dropBad,
     onClick, onMouseEnter, onMouseLeave,
 }: {
     slot: SlotKey | null;
@@ -386,8 +409,10 @@ function SlotCell({
     isPicked?: boolean;
     /** For a substitute coming off the bench: the spot (1-9) he will bat in. */
     battingSpot?: number;
+    /** A card is picked and tapping this cell would swap with it. */
     dropHighlight?: boolean;
-    dragPenalty?: number;
+    /** ...and that swap would put someone out of position (or a backup in too early). */
+    dropBad?: boolean;
     onClick: () => void;
     onMouseEnter?: (cardId: string) => void;
     onMouseLeave?: () => void;
@@ -409,8 +434,8 @@ function SlotCell({
         displaced ? 'ae-cell-displaced' : '',
         blocked ? 'ae-cell-blocked' : '',
         isPicked ? 'ae-cell-picked' : '',
-        dropHighlight && !isPicked ? 'ae-cell-droptarget' : '',
-        dragPenalty < 0 && !isPicked ? 'ae-cell-dropbad' : '',
+        dropHighlight && !dropBad && !isPicked ? 'ae-cell-droptarget' : '',
+        dropHighlight && dropBad && !isPicked ? 'ae-cell-dropbad' : '',
     ].filter(Boolean).join(' ');
 
     return (

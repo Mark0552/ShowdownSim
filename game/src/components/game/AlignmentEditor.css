@@ -115,8 +115,9 @@
     cursor: pointer;
 }
 
+/* Gold, not red: in this editor red only ever means a problem. */
 .ae-cell:hover {
-    border-color: var(--accent);
+    border-color: #d4a018;
 }
 
 .ae-cell-slot {
@@ -142,9 +143,11 @@
     background: rgba(100, 40, 40, 0.2);
 }
 
+/* While a card is picked: green = tapping here makes a clean swap,
+   red = the swap would put someone out of position. */
 .ae-cell-droptarget {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 2px var(--accent) inset;
+    border-color: var(--success);
+    box-shadow: 0 0 0 2px var(--success) inset;
 }
 
 .ae-cell-dropbad {
@@ -176,7 +179,7 @@
 }
 
 .ae-cell-slot-label {
-    color: var(--accent);
+    color: #d4a018;
 }
 
 .ae-cell-oop .ae-cell-slot-label,
@@ -266,7 +269,7 @@
 
 /* A substitute's place in the batting order. */
 .ae-cell-bats {
-    color: var(--accent);
+    color: #d4a018;
     font-size: 10px;
     font-weight: 700;
     margin-top: 2px;
