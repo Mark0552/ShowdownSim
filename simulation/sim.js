@@ -1377,4 +1377,8 @@ if (require.main === module) {
     runSimulation(config);
 }
 
-module.exports = { runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData };
+module.exports = {
+    runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
+    precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
+    updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats
+};

@@ -5,7 +5,13 @@
  */
 
 const assert = require('assert');
-const { parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData } = require('./sim');
+const seedrandom = require('seedrandom');
+const config = require('./config');
+const {
+    parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
+    precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
+    updateHitterStats, updatePitcherStats
+} = require('./sim');
 
 let passed = 0;
 let failed = 0;
@@ -289,27 +295,79 @@ test('invalid range format is caught', () => {
 });
 
 // ============================================================================
-// Snapshot test with known seed
+// simulateAtBat against real cards
 // ============================================================================
 
-console.log('\nSnapshot (seeded simulation):');
+const HITTERS = require('./hitters.json');
+const PITCHERS = require('./pitchers.json');
 
-test('small simulation produces deterministic results', () => {
-    const seedrandom = require('seedrandom');
-    const rng = seedrandom('test-seed');
-    const rollDie = () => Math.floor(rng() * 20) + 1;
+/** One real card by name, year and card number, with chart ranges precomputed on a copy. */
+function realCard(cards, fields, name, year, num) {
+    const raw = cards.find(c => c.Name === name && c['Yr.'] === year && c['#'] === num);
+    if (!raw) throw new Error(`card not found: ${name} ${year} #${num}`);
+    const card = { ...raw };
+    precomputeRanges([card], fields);
+    return card;
+}
+const realHitter = (name, year, num) =>
+    realCard(HITTERS, ['SO', 'GB', 'FB', 'W', 'S', 'SPlus', 'DB', 'TR', 'HR'], name, year, num);
+const realPitcher = (name, year, num) =>
+    realCard(PITCHERS, ['PU', 'SO', 'GB', 'FB', 'W', 'S', 'DB', 'HR'], name, year, num);
 
-    // Roll 10 dice with known seed and verify deterministic
-    const rolls = [];
-    for (let i = 0; i < 10; i++) rolls.push(rollDie());
+/** Seeded d20. */
+function seededDie(seed) {
+    const rng = seedrandom(seed);
+    return () => Math.floor(rng() * 20) + 1;
+}
 
-    // These values are deterministic given the seed
-    const rng2 = seedrandom('test-seed');
-    const rollDie2 = () => Math.floor(rng2() * 20) + 1;
-    const rolls2 = [];
-    for (let i = 0; i < 10; i++) rolls2.push(rollDie2());
+/** Simulate one hitter against one pitcher the way runSingleSim does. */
+function runMatchup(hitter, pitcher, { atBats, seed, iconsEnabled = true }) {
+    const rollDie = seededDie(seed);
+    const stats = createHitterStats(hitter);
+    const pitcherState = initializePitcher(pitcher);
+    const outcomes = [];
+    for (let i = 0; i < atBats; i++) {
+        const outcome = simulateAtBat(hitter, pitcherState, stats, rollDie, iconsEnabled);
+        updateHitterStats(stats, outcome);
+        updatePitcherStats(pitcherState, outcome, config.WEIGHTS);
+        outcomes.push(outcome);
+    }
+    return { stats, pitcher: pitcherState, outcomes };
+}
 
-    assert.deepStrictEqual(rolls, rolls2);
+console.log('\nsimulateAtBat (seeded, real cards):');
+
+test('same seed reproduces the same outcomes, a different seed does not', () => {
+    const hitter = realHitter('Albert Pujols', "'05", 311);
+    const pitcher = realPitcher('Roy Halladay', "'04", 341);
+    const a = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'test-seed' });
+    const b = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'test-seed' });
+    const c = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'other-seed' });
+    assert.deepStrictEqual(a.outcomes, b.outcomes);
+    assert.notDeepStrictEqual(a.outcomes, c.outcomes);
+});
+
+test('hitter and pitcher tallies agree for a matchup', () => {
+    const hitter = realHitter('Albert Pujols', "'05", 311);
+    const pitcher = realPitcher('Roy Halladay', "'04", 341);
+    const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 5000, seed: 'tally' });
+    const pitcherHits = p.singles + p.singlepluses + p.doubles + p.triples + p.homeruns;
+    const hitterOuts = stats.strikeouts + stats.groundballs + stats.flyballs + stats.popups;
+    assert.strictEqual(stats.atBats, 5000);
+    assert.strictEqual(p.battersFaced, 5000);
+    assert.strictEqual(stats.hits, pitcherHits);
+    assert.strictEqual(stats.walks, p.walks);
+    assert.strictEqual(stats.strikeouts, p.strikeouts);
+    assert.strictEqual(hitterOuts, p.outs);
+    assert.strictEqual(stats.hits + stats.walks + hitterOuts, 5000);
+});
+
+test('icons off never spends an icon', () => {
+    const hitter = realHitter('Albert Pujols', "'05", 311);
+    const pitcher = realPitcher('Roy Halladay', "'04", 341);
+    const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'no-icons', iconsEnabled: false });
+    assert.strictEqual(stats.Vused + stats.Sused + stats.HRused, 0);
+    assert.strictEqual(p.kused + p.twentyUsed + p.RPused, 0);
 });
 
 // ============================================================================
