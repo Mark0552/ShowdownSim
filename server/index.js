@@ -38,6 +38,11 @@ const PORT = process.env.PORT || 3001;
 const ROOM_IDLE_MS = Number(process.env.ROOM_IDLE_MS) || 60000;
 // Interval between liveness pings; a silent connection is dropped after two.
 const HEARTBEAT_MS = Number(process.env.WS_HEARTBEAT_MS) || 30000;
+// The largest legitimate message is a join_game or SUBMIT_LINEUP carrying one
+// 20-card lineup, about 10 KB. ws's default limit is 100 MiB.
+const MAX_PAYLOAD_BYTES = 256 * 1024;
+// A player sends one message per click; anything near this rate is a flood.
+const MAX_MESSAGES_PER_SECOND = Number(process.env.WS_MAX_MESSAGES_PER_SECOND) || 50;
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://jdvgjiklswargnqrqiet.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 
@@ -201,7 +206,7 @@ class Room {
 // WEBSOCKET
 // ============================================================================
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: MAX_PAYLOAD_BYTES });
 
 // With `{ server }`, ws re-emits the HTTP server's errors here; an 'error'
 // event nobody listens for is thrown.
@@ -233,7 +238,7 @@ wss.on('close', () => clearInterval(heartbeat));
 
 wss.on('connection', (ws) => {
     // What this socket has joined; filled in by handleJoinGame.
-    const conn = { ws, userId: null, room: null };
+    const conn = { ws, userId: null, room: null, windowStart: 0, messagesInWindow: 0 };
 
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
@@ -246,6 +251,18 @@ wss.on('connection', (ws) => {
     });
 
     ws.on('message', (raw) => {
+        // Fixed one-second window per socket. Once over the limit the socket
+        // is closed and whatever it still sends is dropped unparsed.
+        const now = Date.now();
+        if (now - conn.windowStart >= 1000) {
+            conn.windowStart = now;
+            conn.messagesInWindow = 0;
+        }
+        if (++conn.messagesInWindow > MAX_MESSAGES_PER_SECOND) {
+            ws.close(1008, 'Too many messages');
+            return;
+        }
+
         let msg;
         try {
             msg = JSON.parse(raw.toString());
@@ -321,19 +338,29 @@ function getOrCreateRoom(gameId) {
 }
 
 /**
- * Drop a room once it has stood empty for ROOM_IDLE_MS. One timer per room,
- * cancelled by the next join, and it only ever removes the room it was armed
- * for: a timer left over from an earlier disconnect must not delete a room
- * the players have since come back to.
+ * Drop an empty room: at once when it holds no game (lineups and ready flags
+ * are sent again on the next join, so there is nothing to keep), otherwise
+ * after ROOM_IDLE_MS so a quick reconnect finds its state still in memory.
+ * One timer per room, cancelled by the next join, and it only ever removes
+ * the room it was armed for: a timer left over from an earlier disconnect
+ * must not delete a room the players have since come back to.
  */
 function scheduleRoomCleanup(room) {
     if (room.players.size > 0) return;
     clearTimeout(room.cleanupTimer);
-    room.cleanupTimer = setTimeout(() => {
-        room.cleanupTimer = null;
+    room.cleanupTimer = null;
+    const drop = () => {
         if (room.players.size === 0 && rooms.get(room.gameId) === room) {
             rooms.delete(room.gameId);
         }
+    };
+    if (!room.state) {
+        drop();
+        return;
+    }
+    room.cleanupTimer = setTimeout(() => {
+        room.cleanupTimer = null;
+        drop();
     }, ROOM_IDLE_MS);
 }
 

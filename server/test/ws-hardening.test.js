@@ -144,7 +144,9 @@ function legalAction(state) {
 
 describe('hostile action payloads', () => {
     let server;
-    before(async () => { server = await startServer(); });
+    // The bot sends hundreds of messages per phase; the per-socket limit is
+    // covered separately below.
+    before(async () => { server = await startServer({ WS_MAX_MESSAGES_PER_SECOND: '1000000' }); });
     after(async () => { await server.stop(); });
 
     test('wrong-shaped payloads in every phase a game reaches never stop the server or the game', async () => {
@@ -213,5 +215,44 @@ describe('protocol-level abuse', () => {
         assert.equal(server.isRunning(), true, server.output());
         await bystander.sync();
         bystander.close();
+    });
+
+    test('an oversized message closes only the sender', async () => {
+        const bystander = await connect(server);
+        const attacker = await connect(server);
+        attacker.send({ type: 'join_game', gameId: uuid(), userId: uuid(), role: 'home', lineupData: 'x'.repeat(300 * 1024) });
+        assert.equal((await attacker.closed).code, 1009);
+
+        assert.equal(server.isRunning(), true, server.output());
+        await bystander.sync();
+        bystander.close();
+    });
+
+    test('a message flood closes only the sender', async () => {
+        const bystander = await connect(server);
+        const attacker = await connect(server);
+        const roomsBefore = (await server.health()).rooms;
+        for (let i = 0; i < 400; i++) {
+            attacker.send({ type: 'join_game', gameId: uuid(), userId: uuid(), role: 'home' });
+        }
+        assert.equal((await attacker.closed).code, 1008);
+
+        await bystander.sync();
+        const { rooms } = await server.health();
+        assert.ok(rooms - roomsBefore <= 1, `flood left ${rooms - roomsBefore} rooms behind`);
+        bystander.close();
+    });
+
+    test('a normal game stays well under the message limit', async () => {
+        const gameId = uuid();
+        const home = await join(server, { gameId, userId: uuid(), role: 'home', lineupData: buildLineup() });
+        const away = await join(server, { gameId, userId: uuid(), role: 'away', lineupData: buildLineup({ offset: 12 }) });
+        await home.next('game_state');
+        // A burst of clicks far faster than a person manages.
+        for (let i = 0; i < 20; i++) home.action({ type: 'ROLL_STARTERS' });
+        await home.sync();
+        assert.notEqual(home.latestState().state.phase, 'sp_roll');
+        home.close();
+        away.close();
     });
 });
