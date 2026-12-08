@@ -114,6 +114,8 @@ describe('StatsPage career tables', () => {
 
         fireEvent.click(screen.getByText('Career Stats'));
         fireEvent.click(await screen.findByText("Derek Jeter ('05 UL #221)"));
+        const sorted = [...document.querySelectorAll('.career-table th[aria-sort]')];
+        expect(sorted.map(th => [th.textContent, th.getAttribute('aria-sort')])).toEqual([['H ▼', 'descending']]);
 
         expect((await screen.findByTestId('card-preview')).textContent).toContain('Derek Jeter');
         fireEvent.click(screen.getByText('Close preview'));

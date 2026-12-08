@@ -44,6 +44,23 @@ function sortRows<T extends Record<string, any>>(rows: T[], key: keyof T, dir: '
     return copy;
 }
 
+/** What each column means, for screens where the header tooltips (title) never show. */
+function ColumnGuide({ columns }: { columns: { key: string; label: string; desc?: string }[] }) {
+    return (
+        <details className="sim-legend">
+            <summary>Column guide</summary>
+            <dl>
+                {columns.filter(c => c.desc).map(c => (
+                    <div key={c.key}>
+                        <dt>{c.label}</dt>
+                        <dd>{c.desc}</dd>
+                    </div>
+                ))}
+            </dl>
+        </details>
+    );
+}
+
 function formatCell(val: unknown, decimals?: number): string {
     if (val === null || val === undefined) return '';
     if (typeof val === 'number') return decimals !== undefined ? val.toFixed(decimals) : String(val);
@@ -408,6 +425,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                         key={c.key}
                                                         title={c.desc}
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
+                                                        aria-sort={active ? (hitterSortShown.dir === 'desc' ? 'descending' : 'ascending') : undefined}
                                                         onClick={() => handleHitterSort(c.key)}
                                                     >
                                                         {c.label}{sortArrow(active, hitterSortShown.dir)}
@@ -438,6 +456,7 @@ export default function SimulationPage({ onBack }: Props) {
                                         </tbody>
                                     </table>
                                 </div>
+                                <ColumnGuide columns={HITTER_COLUMNS} />
                             </>
                         )}
 
@@ -460,6 +479,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                         key={c.key}
                                                         title={c.desc}
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
+                                                        aria-sort={active ? (pitcherSortShown.dir === 'desc' ? 'descending' : 'ascending') : undefined}
                                                         onClick={() => handlePitcherSort(c.key)}
                                                     >
                                                         {c.label}{sortArrow(active, pitcherSortShown.dir)}
@@ -490,6 +510,7 @@ export default function SimulationPage({ onBack }: Props) {
                                         </tbody>
                                     </table>
                                 </div>
+                                <ColumnGuide columns={PITCHER_COLUMNS} />
                             </>
                         )}
                     </div>

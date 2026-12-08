@@ -339,6 +339,37 @@
     text-align: left;
 }
 
+/* Column guide under the table: the header tooltips never show on touch. */
+.sim-legend {
+    margin-top: 8px;
+    color: var(--text-dim);
+    font-size: 12px;
+}
+
+.sim-legend summary {
+    cursor: pointer;
+    padding: 8px 0;
+    font-weight: 600;
+}
+
+.sim-legend dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 4px 12px;
+    margin: 4px 0 8px;
+    max-width: 900px;
+}
+
+.sim-legend dl > div { display: contents; }
+
+.sim-legend dt {
+    color: var(--accent);
+    font-family: 'Consolas', monospace;
+    font-weight: 600;
+}
+
+.sim-legend dd { margin: 0; line-height: 1.45; }
+
 .sim-val-good { color: var(--success, #4ade80); }
 .sim-val-bad { color: var(--error, #f87171); }
 
@@ -411,6 +442,11 @@
     /* Tables: keep horizontal scroll, don't reflow rows (column count
        is too high to make stacked-card layout legible). */
     .sim-table-wrap { max-height: 60vh; }
+    .sim-legend summary { min-height: 40px; display: flex; align-items: center; }
+    .sim-legend summary::before { content: '\25B8'; margin-right: 6px; }
+    .sim-legend[open] summary::before { content: '\25BE'; }
+    .sim-legend summary::-webkit-details-marker { display: none; }
+    .sim-legend summary { list-style: none; }
     .sim-table { font-size: 11px; }
 
     /* Hover-image preview is fixed to a corner — restrict the desktop

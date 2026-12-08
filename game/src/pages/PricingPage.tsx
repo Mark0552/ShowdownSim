@@ -91,6 +91,8 @@ export default function PricingPage({ onBack }: Props) {
 
     const sortArrow = (key: SortKey) =>
         sortKey === key ? (sortDir === 'desc' ? ' \u25BC' : ' \u25B2') : '';
+    const ariaSort = (key: SortKey) =>
+        sortKey === key ? (sortDir === 'desc' ? 'descending' : 'ascending') : undefined;
 
     // Build a minimal Card-shaped object by going through the finals adapter.
     // Both adapters need the raw stats — cheapest way is to look up the raw
@@ -245,15 +247,15 @@ export default function PricingPage({ onBack }: Props) {
                                     <table className="pricing-table">
                                         <thead>
                                             <tr>
-                                                <th onClick={() => handleSort('name')} className="sortable">Name{sortArrow('name')}</th>
-                                                <th onClick={() => handleSort('onBaseOrControl')} className="sortable">{kind === 'hitters' ? 'OB' : 'Ctrl'}{sortArrow('onBaseOrControl')}</th>
-                                                <th onClick={() => handleSort('speedOrIp')} className="sortable">{kind === 'hitters' ? 'Spd' : 'IP'}{sortArrow('speedOrIp')}</th>
+                                                <th aria-sort={ariaSort('name')} onClick={() => handleSort('name')} className="sortable">Name{sortArrow('name')}</th>
+                                                <th aria-sort={ariaSort('onBaseOrControl')} onClick={() => handleSort('onBaseOrControl')} className="sortable">{kind === 'hitters' ? 'OB' : 'Ctrl'}{sortArrow('onBaseOrControl')}</th>
+                                                <th aria-sort={ariaSort('speedOrIp')} onClick={() => handleSort('speedOrIp')} className="sortable">{kind === 'hitters' ? 'Spd' : 'IP'}{sortArrow('speedOrIp')}</th>
                                                 <th>Pos / Role</th>
                                                 <th>Icons</th>
-                                                <th onClick={() => handleSort('actualPoints')} className="sortable num">Actual{sortArrow('actualPoints')}</th>
-                                                <th onClick={() => handleSort('predictedPoints')} className="sortable num">Predicted{sortArrow('predictedPoints')}</th>
-                                                <th onClick={() => handleSort('residual')} className="sortable num">Residual{sortArrow('residual')}</th>
-                                                <th onClick={() => handleSort('overUnderPct')} className="sortable num">Over/Under %{sortArrow('overUnderPct')}</th>
+                                                <th aria-sort={ariaSort('actualPoints')} onClick={() => handleSort('actualPoints')} className="sortable num">Actual{sortArrow('actualPoints')}</th>
+                                                <th aria-sort={ariaSort('predictedPoints')} onClick={() => handleSort('predictedPoints')} className="sortable num">Predicted{sortArrow('predictedPoints')}</th>
+                                                <th aria-sort={ariaSort('residual')} onClick={() => handleSort('residual')} className="sortable num">Residual{sortArrow('residual')}</th>
+                                                <th aria-sort={ariaSort('overUnderPct')} onClick={() => handleSort('overUnderPct')} className="sortable num">Over/Under %{sortArrow('overUnderPct')}</th>
                                             </tr>
                                         </thead>
                                         <tbody>

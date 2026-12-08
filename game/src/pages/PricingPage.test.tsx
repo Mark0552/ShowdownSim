@@ -54,6 +54,16 @@ describe('PricingPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('marks the sorted column for assistive tech and moves the mark with the sort', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        const sorted = () => [...document.querySelectorAll('.pricing-table th[aria-sort]')]
+            .map(th => [th.textContent, th.getAttribute('aria-sort')]);
+        expect(sorted()).toEqual([['Residual ▲', 'ascending']]);
+        fireEvent.click(screen.getByText('Actual'));
+        expect(sorted()).toEqual([['Actual ▼', 'descending']]);
+    });
+
     test('opens the card popup at once on a tap of the name cell', async () => {
         render(<PricingPage onBack={() => {}} />);
         await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });

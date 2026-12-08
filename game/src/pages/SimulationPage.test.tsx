@@ -182,6 +182,18 @@ describe('SimulationPage', () => {
         expect(ratings).toEqual([...ratings].sort((a, b) => a - b));
     });
 
+    test('tells assistive tech which column is sorted and explains the columns without hover', async () => {
+        await runToResults();
+        const sorted = [...document.querySelectorAll('.sim-table thead th[aria-sort]')];
+        expect(sorted.map(th => [th.textContent, th.getAttribute('aria-sort')])).toEqual([['Val ▼', 'descending']]);
+        // The header tooltips (title) never show on a touch screen; the guide lists them.
+        const guide = document.querySelector('details.sim-legend')!;
+        expect(guide.querySelector('summary')!.textContent).toBe('Column guide');
+        const terms = [...guide.querySelectorAll('dt')].map(dt => dt.textContent);
+        expect(terms).toContain('Val');
+        expect(terms).toContain('OPS±');
+    });
+
     test('sends a typed seed to the worker and shows the seed the run used', async () => {
         render(<SimulationPage onBack={() => {}} />);
         const runButton = await screen.findByRole('button', { name: 'Run Simulation' });

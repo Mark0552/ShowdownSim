@@ -133,6 +133,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
     };
 
     const sortIndicator = (key: string) => sortKey === key ? (sortDir === 'desc' ? ' \u25BC' : ' \u25B2') : '';
+    const ariaSort = (key: string) => sortKey === key ? (sortDir === 'desc' ? 'descending' : 'ascending') : undefined;
 
     const calcBatVal = (s: any, key: string) => {
         if (key === 'avg') return s.ab > 0 ? s.h / s.ab : 0;
@@ -308,23 +309,23 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                                         <thead>
                                             <tr>
                                                 <th>Player</th>
-                                                <th className="sortable" onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
-                                                <th className="sortable" onClick={() => handleSort('pa')}>PA{sortIndicator('pa')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ab')}>AB{sortIndicator('ab')}</th>
-                                                <th className="sortable" onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
-                                                <th className="sortable" onClick={() => handleSort('db')}>2B{sortIndicator('db')}</th>
-                                                <th className="sortable" onClick={() => handleSort('tr')}>3B{sortIndicator('tr')}</th>
-                                                <th className="sortable" onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
-                                                <th className="sortable" onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
-                                                <th className="sortable" onClick={() => handleSort('rbi')}>RBI{sortIndicator('rbi')}</th>
-                                                <th className="sortable" onClick={() => handleSort('sb')}>SB{sortIndicator('sb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
-                                                <th className="sortable" onClick={() => handleSort('avg')}>AVG{sortIndicator('avg')}</th>
-                                                <th className="sortable" onClick={() => handleSort('obp')}>OBP{sortIndicator('obp')}</th>
-                                                <th className="sortable" onClick={() => handleSort('slg')}>SLG{sortIndicator('slg')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ops')}>OPS{sortIndicator('ops')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('pa')} onClick={() => handleSort('pa')}>PA{sortIndicator('pa')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ab')} onClick={() => handleSort('ab')}>AB{sortIndicator('ab')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('db')} onClick={() => handleSort('db')}>2B{sortIndicator('db')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('tr')} onClick={() => handleSort('tr')}>3B{sortIndicator('tr')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('rbi')} onClick={() => handleSort('rbi')}>RBI{sortIndicator('rbi')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('sb')} onClick={() => handleSort('sb')}>SB{sortIndicator('sb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('avg')} onClick={() => handleSort('avg')}>AVG{sortIndicator('avg')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('obp')} onClick={() => handleSort('obp')}>OBP{sortIndicator('obp')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('slg')} onClick={() => handleSort('slg')}>SLG{sortIndicator('slg')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ops')} onClick={() => handleSort('ops')}>OPS{sortIndicator('ops')}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -367,20 +368,20 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                                         <thead>
                                             <tr>
                                                 <th>Player</th>
-                                                <th className="sortable" onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
-                                                <th className="sortable" onClick={() => handleSort('wins')}>W{sortIndicator('wins')}</th>
-                                                <th className="sortable" onClick={() => handleSort('losses')}>L{sortIndicator('losses')}</th>
-                                                <th className="sortable" onClick={() => handleSort('saves')}>SV{sortIndicator('saves')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ip')}>IP{sortIndicator('ip')}</th>
-                                                <th className="sortable" onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
-                                                <th className="sortable" onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
-                                                <th className="sortable" onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
-                                                <th className="sortable" onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
-                                                <th className="sortable" onClick={() => handleSort('bf')}>BF{sortIndicator('bf')}</th>
-                                                <th className="sortable" onClick={() => handleSort('era')}>ERA{sortIndicator('era')}</th>
-                                                <th className="sortable" onClick={() => handleSort('whip')}>WHIP{sortIndicator('whip')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('wins')} onClick={() => handleSort('wins')}>W{sortIndicator('wins')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('losses')} onClick={() => handleSort('losses')}>L{sortIndicator('losses')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('saves')} onClick={() => handleSort('saves')}>SV{sortIndicator('saves')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ip')} onClick={() => handleSort('ip')}>IP{sortIndicator('ip')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('bf')} onClick={() => handleSort('bf')}>BF{sortIndicator('bf')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('era')} onClick={() => handleSort('era')}>ERA{sortIndicator('era')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('whip')} onClick={() => handleSort('whip')}>WHIP{sortIndicator('whip')}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
