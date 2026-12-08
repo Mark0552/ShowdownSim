@@ -48,6 +48,11 @@ export default function GamePage({ gameId, onBack }: Props) {
     const [opponentDisconnected, setOpponentDisconnected] = useState(false);
     const [pendingMovements, setPendingMovements] = useState<any[]>([]);
     const wsRef = useRef<WebSocket | null>(null);
+    // Whether the game has ended, for the socket's onclose handler. A ref
+    // rather than a connectWs dependency: the init effect depends on
+    // connectWs, so a callback that changed identity at the final out would
+    // close the socket and re-run the whole join on both clients.
+    const isOverRef = useRef(false);
     const [gameRow, setGameRow] = useState<GameRow | null>(null);
     const statsSavedRef = useRef(false);
     const mountedRef = useRef(true);
@@ -111,6 +116,7 @@ export default function GamePage({ gameId, onBack }: Props) {
                 case 'game_state': {
                     const prev = prevGameStateRef.current;
                     const next = msg.state as GameState;
+                    isOverRef.current = !!next.isOver;
                     setGameState(next);
                     setMyTurn(msg.turn);
                     // Prefer the server-supplied movements when present, but
@@ -151,14 +157,14 @@ export default function GamePage({ gameId, onBack }: Props) {
         ws.onclose = () => {
             if (!mountedRef.current) return;
             const attempt = reconnectAttemptRef.current;
-            if (attempt < MAX_RECONNECT_ATTEMPTS && !gameState?.isOver) {
+            if (attempt < MAX_RECONNECT_ATTEMPTS && !isOverRef.current) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
                 reconnectAttemptRef.current = attempt + 1;
                 setStatus(`Connection lost. Reconnecting in ${Math.round(delay / 1000)}s... (attempt ${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
                 reconnectTimerRef.current = setTimeout(() => {
                     if (mountedRef.current) connectWs();
                 }, delay);
-            } else if (gameState?.isOver) {
+            } else if (isOverRef.current) {
                 setStatus('Game over. Connection closed.');
             } else {
                 setStatus('Unable to reconnect. Please refresh the page.');
@@ -168,7 +174,7 @@ export default function GamePage({ gameId, onBack }: Props) {
         ws.onerror = () => {
             // onclose will fire after onerror, which handles reconnection
         };
-    }, [gameId, gameState?.isOver]);
+    }, [gameId]);
 
     useEffect(() => {
         mountedRef.current = true;

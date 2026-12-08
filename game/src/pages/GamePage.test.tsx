@@ -171,6 +171,7 @@ beforeEach(() => {
     readyRow.away_ready_next = false;
     readyRow.failing = false;
     window.location.hash = '';
+    vi.mocked(getGame).mockReset();
     vi.mocked(getSeries).mockReset();
     vi.mocked(syncSeriesWinsFromGames).mockReset();
     vi.mocked(ensureNextSeriesGame).mockReset();
@@ -203,6 +204,32 @@ describe('GamePage series record', () => {
         await mountInGame(row);
 
         expect(seriesInfo()).toMatchObject({ gameNumber: 3, bestOf: 5, homeWins: 0, awayWins: 2 });
+    });
+});
+
+describe('GamePage socket lifecycle', () => {
+    it('keeps the socket and does not re-run the join when the game ends', async () => {
+        const { ws } = await mountInGame(gameRow());
+        expect(getGame).toHaveBeenCalledTimes(1);
+
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await Promise.resolve(); });
+
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+        expect(ws.sentOfType('join_game')).toHaveLength(1);
+        expect(getGame).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reconnect when the socket closes after the game is over', async () => {
+        const { ws } = await mountInGame(gameRow());
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+
+        vi.useFakeTimers();
+        act(() => ws.drop());
+        await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+
+        expect(FakeWebSocket.instances).toHaveLength(1);
     });
 });
 
