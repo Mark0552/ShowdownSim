@@ -73,7 +73,7 @@
 }
 
 .lineup-pos {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--accent);
 }
@@ -86,7 +86,7 @@
 }
 
 .lineup-name {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -96,7 +96,7 @@
 }
 
 .lineup-pts {
-    font-size: 9px;
+    font-size: 11px;
     color: var(--text-dim);
 }
 

@@ -52,7 +52,7 @@
 }
 
 .bench-name {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -61,7 +61,7 @@
 }
 
 .bench-pts {
-    font-size: 9px;
+    font-size: 11px;
     color: var(--text-dim);
 }
 
