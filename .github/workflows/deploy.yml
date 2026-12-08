@@ -5,10 +5,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+# Nothing by default; each job is granted only what it uses. Installs and
+# test code run in verify and build, so neither can publish to Pages or
+# mint an OIDC token.
+permissions: {}
 
 concurrency:
   group: pages
@@ -22,6 +22,8 @@ jobs:
   # and every test suite pass.
   verify:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -84,6 +86,10 @@ jobs:
   build:
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # configure-pages reads the repository's Pages settings.
+      pages: read
     steps:
       - uses: actions/checkout@v4
 
@@ -118,6 +124,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write      # to deploy to Pages
+      id-token: write   # to verify the deployment originates from this workflow
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
