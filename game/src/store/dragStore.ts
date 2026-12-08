@@ -19,10 +19,6 @@ export function getEligibleSlots(card: Card | null): Set<string> {
                 // per the rulebook — any hitter is allowed (builder will
                 // badge -1 / -2 so the user sees the cost).
                 eligible.add(def.key);
-            } else if (def.filterPos === 'LF-RF') {
-                if (canPlayPosition(card.positions, 'LF') || canPlayPosition(card.positions, 'RF') || canPlayPosition(card.positions, 'LF-RF' as FieldPosition)) {
-                    eligible.add(def.key);
-                }
             } else {
                 if (canPlayPosition(card.positions, def.filterPos as FieldPosition)) {
                     eligible.add(def.key);

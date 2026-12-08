@@ -161,9 +161,6 @@ export function filterCards(cards: Card[], filters: FilterState): Card[] {
             if (pos === 'Starter') return c.type === 'pitcher' && c.role === 'Starter';
             if (pos === 'DH') return c.type === 'hitter';
             if (c.type === 'pitcher') return false;
-            if (pos === 'LF-RF') {
-                return canPlayPosition(c.positions, 'LF') || canPlayPosition(c.positions, 'RF') || canPlayPosition(c.positions, 'LF-RF' as FieldPosition);
-            }
             return canPlayPosition(c.positions, pos as FieldPosition);
         });
     }

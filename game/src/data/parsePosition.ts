@@ -57,7 +57,18 @@ export function parsePositions(positionStr: string): ParsedPosition[] {
         }
     }
 
-    return result;
+    // A card can name a position and also a group that contains it
+    // ("3B+3, IF+1"). Keep one entry per position, at the card's best
+    // rating there, so no caller depends on which entry comes first.
+    const best = new Map<FieldPosition, ParsedPosition>();
+    for (const entry of result) {
+        const known = best.get(entry.position);
+        if (!known || entry.fielding > known.fielding) {
+            // Map keeps a re-set key at its original place in the order.
+            best.set(entry.position, entry);
+        }
+    }
+    return [...best.values()];
 }
 
 export function parsePitcherRole(positionStr: string): PitcherRole {
