@@ -211,18 +211,36 @@ function applyRelieverFatigue(team, history, currentGameNum) {
     }
 }
 
+const LINEUP_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
+
+/**
+ * The lineup hitters in batting order. battingOrder 1-9 is a hitter's spot.
+ * A hitter saved without a usable one takes a spot nobody claimed: the team
+ * builder leaves battingOrder empty on a card dropped onto a filled slot, and
+ * the spot left open is the one the replaced card batted in. He must not be
+ * left out of the game.
+ */
+function inBattingOrder(lineupSlots) {
+    const spots = new Array(9).fill(null);
+    const unplaced = [];
+    for (const s of lineupSlots) {
+        const i = s.battingOrder - 1;
+        if (Number.isInteger(i) && i >= 0 && i < 9 && !spots[i]) spots[i] = s;
+        else unplaced.push(s);
+    }
+    const orderOf = (s) => (typeof s.battingOrder === 'number' && !Number.isNaN(s.battingOrder) ? s.battingOrder : Infinity);
+    unplaced.sort((a, b) => (orderOf(a) === orderOf(b) ? 0 : orderOf(a) < orderOf(b) ? -1 : 1));
+    for (let i = 0; i < spots.length && unplaced.length > 0; i++) {
+        if (!spots[i]) spots[i] = unplaced.shift();
+    }
+    return spots.filter(Boolean);
+}
+
 function buildTeam(data, userId) {
     const slots = data.slots || [];
 
-    const batters = slots
-        .filter(s => s.battingOrder != null && s.card.type === 'hitter')
-        .sort((a, b) => a.battingOrder - b.battingOrder)
+    const batters = inBattingOrder(slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench'))
         .map(s => toPlayer(s));
-
-    if (batters.length === 0) {
-        slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench')
-            .forEach(s => batters.push(toPlayer(s)));
-    }
 
     // Initially pick Starter-1 (will be overridden by selectStarter)
     const starterSlot = slots.find(s => s.card.type === 'pitcher' && s.assignedPosition === 'Starter-1')
@@ -244,16 +262,21 @@ function buildTeam(data, userId) {
         .filter(s => s.assignedPosition === 'bench' && s.card.type === 'hitter')
         .map(s => toPlayer(s));
 
+    // A lineup is always nine distinct players covering the nine slots: the
+    // batting order wraps at 9 and a base holds a card id. A short lineup is
+    // filled with placeholders, never with a second copy of a real player.
+    const openSlots = LINEUP_SLOTS.filter(slot => !batters.some(b => b.assignedPosition === slot));
     while (batters.length < 9) {
-        batters.push(batters[batters.length - 1] || {
-            cardId: 'empty', name: 'Empty', onBase: 8, speed: 10,
+        const n = batters.length + 1;
+        batters.push({
+            cardId: `empty-${n}`, name: 'Empty', onBase: 8, speed: 10,
             chart: { SO: '1-10', GB: '11-15', FB: '16-18', W: '19', S: '20' },
-            icons: [], imagePath: '', type: 'hitter',
-            assignedPosition: 'DH', fielding: 0, arm: 0, isBackup: false,
+            icons: [], imagePath: '', type: 'hitter', positions: [],
+            assignedPosition: openSlots.shift() || 'DH', fielding: 0, arm: 0, isBackup: false,
         });
     }
 
-    const lineup = batters.slice(0, 9);
+    const lineup = batters;
     const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
 
     // Initialize per-player stats
