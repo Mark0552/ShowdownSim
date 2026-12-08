@@ -1,4 +1,4 @@
-import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from './cards';
+import type { Card } from './cards';
 
 export interface RosterSlot {
     card: Card;

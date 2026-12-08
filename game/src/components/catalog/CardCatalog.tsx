@@ -8,11 +8,10 @@ interface Props {
     cards: Card[];
     rosterCardIds: Set<string>;
     onAddCard: (card: Card) => void;
-    addLabel?: string;
     dragStore: DragStore;
 }
 
-export default function CardCatalog({ cards, rosterCardIds, onAddCard, addLabel = '+ Add', dragStore }: Props) {
+export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore }: Props) {
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 

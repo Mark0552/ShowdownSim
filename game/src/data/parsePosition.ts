@@ -72,8 +72,3 @@ export function canPlayPosition(positions: ParsedPosition[], target: FieldPositi
     }
     return positions.some(p => p.position === target);
 }
-
-export function getFieldingAt(positions: ParsedPosition[], target: FieldPosition): number {
-    const match = positions.find(p => p.position === target);
-    return match ? match.fielding : 0;
-}

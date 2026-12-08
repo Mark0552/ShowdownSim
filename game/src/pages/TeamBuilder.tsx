@@ -150,13 +150,6 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         : 'Picking: Bench Player'
         : null;
 
-    const addLabel = activeSlot
-        ? activeSlot.type === 'field' ? `Add to ${activeSlot.filterPos}`
-        : activeSlot.type === 'starter' ? `Add as ${activeSlot.slotKey.replace('-', ' ')}`
-        : activeSlot.type === 'bullpen' ? 'Add to Bullpen'
-        : 'Add to Bench'
-        : '+ Add';
-
     const [saving, setSaving] = useState(false);
     const [lineupName, setLineupName] = useState(editingLineup?.name || '');
 
@@ -233,7 +226,6 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         cards={filteredCards}
                         rosterCardIds={teamStore.rosterCardIds}
                         onAddCard={handleAddCard}
-                        addLabel={addLabel}
                         dragStore={dragStore}
                     />
                 </div>

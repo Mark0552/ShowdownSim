@@ -1,4 +1,4 @@
-import type { Card, HitterCard, PitcherCard, FieldPosition } from '../types/cards';
+import type { Card, PitcherCard, FieldPosition } from '../types/cards';
 import { canPlayPosition } from './parsePosition';
 
 /** Scalar stat fields the rule builder can range-filter on. */
@@ -157,7 +157,6 @@ export function filterCards(cards: Card[], filters: FilterState): Card[] {
         const pos = filters.position;
         result = result.filter(c => {
             if (pos === 'AllHitters') return c.type === 'hitter';
-            if (pos === 'AllPitchers') return c.type === 'pitcher';
             if (pos === 'Bullpen') return c.type === 'pitcher' && (c.role === 'Reliever' || c.role === 'Closer');
             if (pos === 'Starter') return c.type === 'pitcher' && c.role === 'Starter';
             if (pos === 'DH') return c.type === 'hitter';

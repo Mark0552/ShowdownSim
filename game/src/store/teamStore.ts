@@ -1,15 +1,13 @@
 import { useReducer, useCallback, useMemo } from 'react';
 import type { Card } from '../types/cards';
-import type { RosterSlot, Team, TeamValidation } from '../types/team';
+import type { RosterSlot, Team } from '../types/team';
 import { validateTeam, calculateTotalPoints } from '../logic/teamRules';
 
 type TeamAction =
     | { type: 'ADD_TO_SLOT'; card: Card; slotKey: string }
     | { type: 'REMOVE_CARD'; cardId: string }
-    | { type: 'TOGGLE_BACKUP'; cardId: string }
     | { type: 'SET_LINEUP_ORDER'; orderedCardIds: string[] }
     | { type: 'SET_STARTER_ORDER'; orderedCardIds: string[] }
-    | { type: 'SET_RULES'; rules: 'AL' | 'NL' }
     | { type: 'CLEAR' }
     | { type: 'LOAD'; team: Team };
 
@@ -39,13 +37,6 @@ function teamReducer(state: Team, action: TeamAction): Team {
         case 'REMOVE_CARD': {
             return { ...state, slots: state.slots.filter(s => s.card.id !== action.cardId) };
         }
-        case 'TOGGLE_BACKUP':
-            return {
-                ...state,
-                slots: state.slots.map(s =>
-                    s.card.id === action.cardId ? { ...s, isBackup: !s.isBackup } : s
-                ),
-            };
         case 'SET_LINEUP_ORDER': {
             const orderMap = new Map(action.orderedCardIds.map((id, i) => [id, i + 1]));
             return {
@@ -67,8 +58,6 @@ function teamReducer(state: Team, action: TeamAction): Team {
             });
             return { ...state, slots: newSlots };
         }
-        case 'SET_RULES':
-            return { ...state, rules: action.rules };
         case 'CLEAR':
             return { name: '', slots: [], rules: 'AL' };
         case 'LOAD':
@@ -85,21 +74,16 @@ export function useTeamStore() {
 
     const validation = useMemo(() => validateTeam(team), [team]);
     const totalPoints = useMemo(() => calculateTotalPoints(team.slots), [team.slots]);
-    const remainingPoints = useMemo(() => 5000 - totalPoints, [totalPoints]);
     const rosterCardIds = useMemo(() => new Set(team.slots.map(s => s.card.id)), [team.slots]);
 
     const addToSlot = useCallback((card: Card, slotKey: string) =>
         dispatch({ type: 'ADD_TO_SLOT', card, slotKey }), []);
     const removeCard = useCallback((cardId: string) =>
         dispatch({ type: 'REMOVE_CARD', cardId }), []);
-    const toggleBackup = useCallback((cardId: string) =>
-        dispatch({ type: 'TOGGLE_BACKUP', cardId }), []);
     const setLineupOrder = useCallback((orderedCardIds: string[]) =>
         dispatch({ type: 'SET_LINEUP_ORDER', orderedCardIds }), []);
     const setStarterOrder = useCallback((orderedCardIds: string[]) =>
         dispatch({ type: 'SET_STARTER_ORDER', orderedCardIds }), []);
-    const setRules = useCallback((rules: 'AL' | 'NL') =>
-        dispatch({ type: 'SET_RULES', rules }), []);
     const clearTeam = useCallback(() => dispatch({ type: 'CLEAR' }), []);
 
     // Slot lookup: key -> slot
@@ -118,14 +102,11 @@ export function useTeamStore() {
     const benchSlots = useMemo(() =>
         team.slots.filter(s => s.assignedPosition === 'bench'), [team.slots]);
 
-    const lineupSlots = useMemo(() =>
-        team.slots.filter(s => s.battingOrder !== null).sort((a, b) => a.battingOrder! - b.battingOrder!), [team.slots]);
-
     return {
-        team, validation, totalPoints, remainingPoints, rosterCardIds, slotMap,
-        starterSlots, bullpenSlots, benchSlots, lineupSlots,
-        addToSlot, removeCard, toggleBackup, setLineupOrder, setStarterOrder,
-        setRules, clearTeam, dispatch,
+        team, validation, totalPoints, rosterCardIds, slotMap,
+        starterSlots, bullpenSlots, benchSlots,
+        addToSlot, removeCard, setLineupOrder, setStarterOrder,
+        clearTeam, dispatch,
     };
 }
 

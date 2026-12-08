@@ -82,7 +82,3 @@ export async function loadCards(): Promise<{ hitters: HitterCard[]; pitchers: Pi
 
     return { hitters: allHitters, pitchers: allPitchers, all: allCards };
 }
-
-export function getCards() {
-    return { hitters: allHitters, pitchers: allPitchers, all: allCards };
-}
