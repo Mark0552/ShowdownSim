@@ -81,7 +81,7 @@
     .bench-grid { gap: 6px; }
     .bench-name { font-size: 11px; }
     .bench-pts { font-size: 10px; }
-    .bench-card.empty { min-height: calc(var(--card-h) + 50px); }
+    .bench-card.empty { min-height: 64px; } /* see RosterPanel.css */
     .bench-empty { font-size: 12px; }
 
     /* Filled bench cards reserve space at the bottom for the ✕ button. */

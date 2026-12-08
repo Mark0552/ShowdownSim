@@ -131,7 +131,9 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
         <div className="roster-panel">
             {/* Starting Rotation */}
             <div className="rp-section">
-                <h3>Starting Rotation</h3>
+                {/* "Starting" is dropped on a phone, where the narrow sidebar
+                    wrapped the heading onto two lines. */}
+                <h3><span className="rp-h-extra">Starting </span>Rotation</h3>
                 <div className="rp-card-grid">
                     {STARTER_SLOT_DEFS.map((def, idx) => {
                         const slot = slotMap.get(def.key);

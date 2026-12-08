@@ -94,7 +94,11 @@
     .rp-card-label { font-size: 11px; }
     .rp-card-name { font-size: 11px; }
     .rp-card-sub { font-size: 10px; }
-    .rp-card.empty { min-height: calc(var(--card-h) + 50px); }
+    /* Empty slots only need to be a tap target here. At card height
+       (~180px) a new lineup showed SP1-SP3 and hid SP4, the bullpen and
+       the bench below the fold with nothing hinting they exist. */
+    .rp-card.empty { min-height: 64px; }
+    .rp-h-extra { display: none; }
     .rp-card-empty { font-size: 12px; }
 
     /* Filled cards reserve space at the bottom for the mobile control bar. */
