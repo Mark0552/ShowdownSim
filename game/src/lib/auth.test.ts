@@ -5,17 +5,21 @@ const auth = vi.hoisted(() => ({
     getSession: vi.fn(),
     getUser: vi.fn(),
     verifyOtp: vi.fn(),
+    signInWithPassword: vi.fn(),
 }));
+const rpc = vi.hoisted(() => vi.fn());
 
-vi.mock('./supabase', () => ({ supabase: { auth } }));
+vi.mock('./supabase', () => ({ supabase: { auth, rpc } }));
 
-import { signUp, describeSignUpError, getUser, verifyOtp, verifyRecoveryOtp, describeOtpError } from './auth';
+import { signUp, signIn, describeSignUpError, getUser, verifyOtp, verifyRecoveryOtp, describeOtpError } from './auth';
 
 beforeEach(() => {
     auth.signUp.mockReset();
     auth.getSession.mockReset();
     auth.getUser.mockReset();
     auth.verifyOtp.mockReset();
+    auth.signInWithPassword.mockReset();
+    rpc.mockReset();
 });
 
 describe('getUser', () => {
@@ -124,5 +128,18 @@ describe('code verification errors', () => {
 
     it('names the code input as the one at fault', () => {
         expect(describeOtpError({ message: 'Token has expired or is invalid' })).toHaveProperty('field', 'code');
+    });
+});
+
+describe('signIn', () => {
+    const INCORRECT = 'Incorrect email/username or password.';
+
+    it('answers an unknown username exactly like a wrong password', async () => {
+        rpc.mockResolvedValue({ data: null, error: null });
+        await expect(signIn('nobody', 'hunter222')).rejects.toThrow(INCORRECT);
+
+        rpc.mockResolvedValue({ data: 'mark@player.co', error: null });
+        auth.signInWithPassword.mockResolvedValue({ data: {}, error: new Error('Invalid login credentials') });
+        await expect(signIn('mark', 'wrong-pass')).rejects.toThrow(INCORRECT);
     });
 });

@@ -83,7 +83,7 @@ export default function MainMenu({ username, onNavigate, onLogout }: Props) {
                         <span className="menu-btn-icon">&#9827;</span>
                         <span className="menu-btn-text">
                             <span className="menu-btn-title">Strategy Cards</span>
-                            <span className="menu-btn-desc">For Expert rules (not supported... yet)</span>
+                            <span className="menu-btn-desc">Browse Expert-rules cards (view only)</span>
                         </span>
                     </button>
                 </div>

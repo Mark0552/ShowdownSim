@@ -12,7 +12,7 @@ vi.mock('../lib/auth', () => ({
 }));
 
 import LoginPage from './LoginPage';
-import { signIn, signUp, verifyOtp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword } from '../lib/auth';
+import { signIn, signUp, verifyOtp, resendSignupOtp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword } from '../lib/auth';
 
 const type = (placeholder: string | RegExp, value: string) =>
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
@@ -22,7 +22,7 @@ const submit = (placeholder: string | RegExp) =>
 
 beforeEach(() => {
     localStorage.clear();
-    for (const fn of [signIn, signUp, verifyOtp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword]) vi.mocked(fn).mockReset();
+    for (const fn of [signIn, signUp, verifyOtp, resendSignupOtp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword]) vi.mocked(fn).mockReset();
 });
 
 afterEach(() => cleanup());
@@ -304,5 +304,31 @@ describe('LoginPage field names', () => {
 
         const named = ['Email', 'Username', 'Password', 'Confirm password'].map(name => screen.getByLabelText(name));
         expect(named).toEqual(Array.from(document.querySelectorAll('input')));
+    });
+});
+
+describe('LoginPage progress labels', () => {
+    it('says what the submit is doing while it runs', async () => {
+        let finish!: () => void;
+        vi.mocked(signIn).mockReturnValue(new Promise<any>(resolve => { finish = () => resolve({}); }));
+        render(<LoginPage onLogin={vi.fn()} />);
+        type('Email or username', 'mark');
+        type('Password', 'hunter222');
+        submit('Password');
+
+        expect((await screen.findByText('Signing in...')).closest('button')!.disabled).toBe(true);
+        finish();
+        expect(await screen.findByRole('button', { name: 'Sign In' })).toBeTruthy();
+    });
+
+    it('labels a resend on the link, not on the submit button', async () => {
+        vi.mocked(resendSignupOtp).mockReturnValue(new Promise<void>(() => {}));
+        localStorage.setItem('showdown_pending_verify_email', 'a@b.co');
+        render(<LoginPage onLogin={vi.fn()} />);
+
+        fireEvent.click(screen.getByText('Resend code'));
+
+        expect(await screen.findByText('Sending...')).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Verify & Sign In' })).toBeTruthy();
     });
 });

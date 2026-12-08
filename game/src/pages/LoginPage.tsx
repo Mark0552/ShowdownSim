@@ -39,7 +39,10 @@ export default function LoginPage({ onLogin }: Props) {
     // The inputs the error is about, outlined so the player can find them.
     const [errorFields, setErrorFields] = useState<Field[]>([]);
     const [info, setInfo] = useState('');
-    const [loading, setLoading] = useState(false);
+    // What is in flight: the form's own submit, or a "Resend code". Each
+    // shows its own progress label; either disables both.
+    const [busy, setBusy] = useState<'submit' | 'resend' | null>(null);
+    const loading = busy !== null;
     // The recovery code is single-use. Once it has been accepted it is spent
     // and we hold a session, so if the password update that follows is
     // rejected, a retry must repeat only the update — verifying the same
@@ -93,7 +96,7 @@ export default function LoginPage({ onLogin }: Props) {
                 ...(password ? [] : ['password' as const]));
             return;
         }
-        setLoading(true);
+        setBusy('submit');
         try {
             await signIn(identifier, password);
             onLogin();
@@ -109,7 +112,7 @@ export default function LoginPage({ onLogin }: Props) {
             }
             failWith(err, 'Sign in failed.');
         } finally {
-            setLoading(false);
+            setBusy(null);
         }
     };
 
@@ -141,7 +144,7 @@ export default function LoginPage({ onLogin }: Props) {
             fail('Passwords do not match.', 'confirm');
             return;
         }
-        setLoading(true);
+        setBusy('submit');
         try {
             await signUp(email, username, password);
             localStorage.setItem(PENDING_VERIFY_KEY, email.trim().toLowerCase());
@@ -151,7 +154,7 @@ export default function LoginPage({ onLogin }: Props) {
         } catch (err: any) {
             failWith(err, 'Sign up failed.');
         } finally {
-            setLoading(false);
+            setBusy(null);
         }
     };
 
@@ -163,7 +166,7 @@ export default function LoginPage({ onLogin }: Props) {
             fail('Enter the code from your email.', 'code');
             return;
         }
-        setLoading(true);
+        setBusy('submit');
         try {
             await verifyOtp(email, otpCode);
             localStorage.removeItem(PENDING_VERIFY_KEY);
@@ -171,21 +174,21 @@ export default function LoginPage({ onLogin }: Props) {
         } catch (err: any) {
             failWith(err, 'Verification failed.');
         } finally {
-            setLoading(false);
+            setBusy(null);
         }
     };
 
     /** "Resend code" on either code screen: the sign-up code or the reset code. */
     const handleResend = async (send: (email: string) => Promise<void>) => {
         clearFeedback();
-        setLoading(true);
+        setBusy('resend');
         try {
             await send(email);
             setInfo('New code sent. Check your email.');
         } catch (err: any) {
             failWith(err, 'Could not resend code.');
         } finally {
-            setLoading(false);
+            setBusy(null);
         }
     };
 
@@ -197,7 +200,7 @@ export default function LoginPage({ onLogin }: Props) {
             fail('Enter the email address for your account.', 'email');
             return;
         }
-        setLoading(true);
+        setBusy('submit');
         try {
             await resetPasswordForEmail(email);
             setRecoveryVerified(false);
@@ -206,7 +209,7 @@ export default function LoginPage({ onLogin }: Props) {
         } catch (err: any) {
             failWith(err, 'Could not send reset code.');
         } finally {
-            setLoading(false);
+            setBusy(null);
         }
     };
 
@@ -226,7 +229,7 @@ export default function LoginPage({ onLogin }: Props) {
             fail('Passwords do not match.', 'confirm');
             return;
         }
-        setLoading(true);
+        setBusy('submit');
         try {
             if (!recoveryVerified) {
                 await verifyRecoveryOtp(email, otpCode);
@@ -240,7 +243,7 @@ export default function LoginPage({ onLogin }: Props) {
         } catch (err: any) {
             failWith(err, 'Reset failed.');
         } finally {
-            setLoading(false);
+            setBusy(null);
         }
     };
 
@@ -291,7 +294,7 @@ export default function LoginPage({ onLogin }: Props) {
                         {error && <div className="login-error" role="alert">{error}</div>}
                         {info && <div className="login-info" role="status">{info}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
-                            {loading ? '...' : 'Sign In'}
+                            {busy === 'submit' ? 'Signing in...' : 'Sign In'}
                         </button>
                         <div className="login-links">
                             <button type="button" className="login-link" onClick={() => switchView('forgot')}>
@@ -354,7 +357,7 @@ export default function LoginPage({ onLogin }: Props) {
                         />
                         {error && <div className="login-error" role="alert">{error}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
-                            {loading ? '...' : 'Create Account'}
+                            {busy === 'submit' ? 'Creating account...' : 'Create Account'}
                         </button>
                         <button type="button" className="login-toggle login-toggle-split" onClick={() => switchView('signin')}>
                             Already have an account? <span className="login-link-strong">Sign in</span>
@@ -387,11 +390,11 @@ export default function LoginPage({ onLogin }: Props) {
                         {error && <div className="login-error" role="alert">{error}</div>}
                         {info && <div className="login-info" role="status">{info}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
-                            {loading ? '...' : 'Verify & Sign In'}
+                            {busy === 'submit' ? 'Verifying...' : 'Verify & Sign In'}
                         </button>
                         <div className="login-links">
                             <button type="button" className="login-link" onClick={() => handleResend(resendSignupOtp)} disabled={loading}>
-                                Resend code
+                                {busy === 'resend' ? 'Sending...' : 'Resend code'}
                             </button>
                             <button type="button" className="login-link" onClick={() => {
                                 localStorage.removeItem(PENDING_VERIFY_KEY);
@@ -420,7 +423,7 @@ export default function LoginPage({ onLogin }: Props) {
                         />
                         {error && <div className="login-error" role="alert">{error}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
-                            {loading ? '...' : 'Send Reset Code'}
+                            {busy === 'submit' ? 'Sending...' : 'Send Reset Code'}
                         </button>
                         <button type="button" className="login-toggle" onClick={() => switchView('signin')}>
                             Back to sign in
@@ -476,14 +479,14 @@ export default function LoginPage({ onLogin }: Props) {
                         {error && <div className="login-error" role="alert">{error}</div>}
                         {info && <div className="login-info" role="status">{info}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
-                            {loading ? '...' : 'Set New Password & Sign In'}
+                            {busy === 'submit' ? 'Saving password...' : 'Set New Password & Sign In'}
                         </button>
                         <div className="login-links">
                             {/* Once the code has been accepted it is spent and
                                 only the password is left, so no new code. */}
                             {!recoveryVerified && (
                                 <button type="button" className="login-link" onClick={() => handleResend(resetPasswordForEmail)} disabled={loading}>
-                                    Resend code
+                                    {busy === 'resend' ? 'Sending...' : 'Resend code'}
                                 </button>
                             )}
                             <button type="button" className="login-link" onClick={() => switchView('signin')}>

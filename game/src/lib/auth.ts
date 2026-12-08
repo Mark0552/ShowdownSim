@@ -17,8 +17,8 @@ import type { User } from '@supabase/supabase-js';
  *     - Identifier contains "@" → treat as email, pass directly.
  *     - Otherwise → call email_for_username RPC to resolve to an email,
  *       then sign in. RPC returns NULL if username not found; we surface
- *       a generic "Invalid login" error in that case to avoid leaking
- *       which usernames exist.
+ *       the same generic error as a wrong password in that case to avoid
+ *       leaking which usernames exist.
  *
  * OTP verification: signup and password-recovery share the verifyOtp API
  *   with different `type:` values.
@@ -78,6 +78,10 @@ export function describeSignUpError(error: { message: string }): Error {
     return error instanceof Error ? error : new Error(error.message);
 }
 
+/** One message for an unknown username and a wrong password, so the
+ *  answer never tells which usernames exist. */
+const INVALID_LOGIN_MESSAGE = 'Incorrect email/username or password.';
+
 export async function signIn(identifier: string, password: string) {
     const trimmed = identifier.trim();
     let email = trimmed;
@@ -94,7 +98,7 @@ export async function signIn(identifier: string, password: string) {
         if (!rpcEmail) {
             // No user with that username — surface the same error as
             // wrong-password so we don't leak which usernames exist.
-            throw new Error('Invalid login. Check your email/username and password.');
+            throw new Error(INVALID_LOGIN_MESSAGE);
         }
         email = rpcEmail;
     }
@@ -112,7 +116,7 @@ export async function signIn(identifier: string, password: string) {
             throw e;
         }
         if (error.message.toLowerCase().includes('invalid login')) {
-            throw new Error('Invalid login. Check your email/username and password.');
+            throw new Error(INVALID_LOGIN_MESSAGE);
         }
         throw error;
     }
