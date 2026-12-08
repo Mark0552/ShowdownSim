@@ -102,6 +102,36 @@ function renderActions(state: GameState, layout: Layout, myRole: 'home' | 'away'
 
 const LAYOUTS: Layout[] = ['html', 'svg'];
 
+describe.each(LAYOUTS)('RP icon (%s)', (layout) => {
+    // 7th inning, home reliever with an unused RP icon on the mound.
+    const rpState = (over: Partial<GameState>) => makeState({
+        inning: 7, subPhaseStep: 'defense',
+        homeTeam: team('h', { pitcher: pitcher('hP', { icons: ['RP'], role: 'Reliever', ip: 9 }) }),
+        ...over,
+    });
+    const labels = (state: GameState) => renderActions(state, layout, 'home').texts.map(t => t.split(' | ')[0]);
+    const RP = 'RP ICON (+3 CTRL)';
+
+    it.each(['defense_sub', 'ibb_decision'] as const)(
+        'is not offered in %s while the offense still has a bunt decision coming', (phase) => {
+            // Runner on first, nobody out: the sac bunt is available, and using
+            // RP here would jump straight to the pitch past that decision.
+            const found = labels(rpState({ phase, bases: { first: 'a1', second: null, third: null } }));
+            expect(found).toContain('READY TO PITCH');
+            expect(found).not.toContain(RP);
+        },
+    );
+
+    it.each(['defense_sub', 'ibb_decision'] as const)('is offered in %s when no bunt is possible', (phase) => {
+        expect(labels(rpState({ phase }))).toContain(RP);
+        expect(labels(rpState({ phase, outs: 2, bases: { first: 'a1', second: null, third: null } }))).toContain(RP);
+    });
+
+    it('is offered in the pitch phase, after the bunt decision', () => {
+        expect(labels(rpState({ phase: 'pitch', bases: { first: 'a1', second: null, third: null } }))).toContain(RP);
+    });
+});
+
 describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
     // Single with runners on first and second: a1 now stands on third and
     // may try for home, a2 on second may try for third, a3 (the batter) is

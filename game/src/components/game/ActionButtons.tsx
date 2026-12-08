@@ -262,7 +262,11 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         <MainGrid>
                             {canChangePitcher && <MobileBtn label="CHANGE PITCHER" sub="Bring in a reliever" color="gold" onClick={() => onShowSubPanel('PC')}/>}
                             {state.phase === 'defense_sub' && <MobileBtn label="DEFENSIVE SUB" sub="Rearrange field / sub bench" color="gold" onClick={() => onShowSubPanel('DS')}/>}
-                            {hasRP && <MobileBtn label="RP ICON (+3 CTRL)" sub="Rest of inning" color="blue"
+                            {/* Using RP moves straight to the pitch. While a bunt
+                                is possible that would skip the offense's bunt
+                                decision, so — like the 20 icon — RP waits for
+                                the pitch phase, where it is offered again. */}
+                            {hasRP && !canBunt && <MobileBtn label="RP ICON (+3 CTRL)" sub="Rest of inning" color="blue"
                                 onClick={() => onAction({ type: 'USE_ICON', cardId: fieldingTeam.pitcher.cardId, icon: 'RP' })}/>}
                             <MobileBtn label="INTENTIONAL WALK" sub="Walk batter to 1st" color="purple"
                                 onClick={() => onAction({ type: 'INTENTIONAL_WALK' })}/>
@@ -695,7 +699,10 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const row1Items: { type: string; width: number }[] = [];
                 if (canChangePitcher) row1Items.push({ type: 'pc', width: 200 });
                 row1Items.push({ type: 'ds', width: 200 });
-                if (hasRP) row1Items.push({ type: 'rp', width: 190 });
+                // Using RP moves straight to the pitch. While a bunt is
+                // possible that would skip the offense's bunt decision, so —
+                // like the 20 icon — RP waits for the pitch phase.
+                if (hasRP && !canBunt) row1Items.push({ type: 'rp', width: 190 });
 
                 const row2Items: { type: string; width: number }[] = [];
                 row2Items.push({ type: 'ibb', width: 200 });
@@ -789,7 +796,8 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const hasRP2 = state.inning > 6 && !rpUsed2 && fieldingTeam.pitcher.icons?.includes('RP');
                 // Build button list and center it
                 const items: { type: string; w: number }[] = [{ type: 'ibb', w: 200 }];
-                if (hasRP2) items.push({ type: 'rp', w: 190 });
+                // RP waits for the pitch phase while a bunt is possible (see defense_sub).
+                if (hasRP2 && !canBunt) items.push({ type: 'rp', w: 190 });
                 if (canBunt) items.push({ type: 'pitch_bunt', w: 190 });
                 else {
                     items.push({ type: 'roll_pitch', w: 200 });
