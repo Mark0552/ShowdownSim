@@ -342,6 +342,31 @@ describe('GamePage opponent presence', () => {
         expect(board().getAttribute('data-my-turn')).toBe('true');
     });
 
+    it('re-joins when the server says the opponent is away but never announced them leaving', async () => {
+        // What a player sees after the server dropped THEIR registration
+        // (a stale socket of theirs closed after they had reconnected).
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+        fireEvent.click(screen.getByText('act'));
+
+        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        expect(ws.sentOfType('join_game')).toHaveLength(2);
+
+        // A second rejection right away does not start a join loop.
+        fireEvent.click(screen.getByText('act'));
+        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        expect(ws.sentOfType('join_game')).toHaveLength(2);
+    });
+
+    it('does not re-join over that rejection when the opponent is known to be away', async () => {
+        const { ws } = await mountInGame(gameRow());
+        act(() => ws.receive({ type: 'player_left', userId: 'away-id' }));
+
+        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+
+        expect(ws.sentOfType('join_game')).toHaveLength(1);
+    });
+
     it('shows the opponent as gone when they leave, and back when they return', async () => {
         const { ws } = await mountInGame(gameRow());
 

@@ -26,6 +26,8 @@ const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000; // 1 second
 /** How long a sent action blocks further actions when the server never answers. */
 const ACTION_LOCK_MS = 2000;
+/** Minimum gap between self-healing re-joins on the same socket. */
+const REJOIN_COOLDOWN_MS = 10000;
 /** Liveness ping interval, and how long the server has to answer one. */
 const HEARTBEAT_MS = 20000;
 const PONG_TIMEOUT_MS = 8000;
@@ -49,7 +51,14 @@ export default function GamePage({ gameId, onBack }: Props) {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Connecting...');
-    const [opponentDisconnected, setOpponentDisconnected] = useState(false);
+    const [opponentDisconnected, setOpponentDisconnectedState] = useState(false);
+    // Same value, readable from socket handlers without a stale closure.
+    const opponentAwayRef = useRef(false);
+    const setOpponentDisconnected = useCallback((away: boolean) => {
+        opponentAwayRef.current = away;
+        setOpponentDisconnectedState(away);
+    }, []);
+    const lastRejoinRef = useRef(0);
     const [pendingMovements, setPendingMovements] = useState<any[]>([]);
     const wsRef = useRef<WebSocket | null>(null);
     // Whether the game has ended, for the socket's onclose handler. A ref
@@ -216,8 +225,26 @@ export default function GamePage({ gameId, onBack }: Props) {
                     // game over): the socket and the game are fine, so the
                     // board must stay. Before the first state there is
                     // nothing to fall back to.
-                    if (prevGameStateRef.current) showToast(msg.message, 'err', 4000);
-                    else setError(msg.message);
+                    if (!prevGameStateRef.current) {
+                        setError(msg.message);
+                        break;
+                    }
+                    showToast(msg.message, 'err', 4000);
+                    // The server says this only when it counts fewer than two
+                    // sockets in the room. If we were never told the opponent
+                    // left, its view and ours have diverged — the missing
+                    // socket may even be ours: it drops a player by user id
+                    // when any of their sockets closes, including a stale one
+                    // that outlived a reconnect. Joining again re-registers
+                    // this socket and re-reads who is there (at most once in
+                    // a while: if the opponent really is away, the join
+                    // itself marks them so and this does not repeat).
+                    if (!opponentAwayRef.current
+                        && /opponent to reconnect/i.test(String(msg.message))
+                        && Date.now() - lastRejoinRef.current > REJOIN_COOLDOWN_MS) {
+                        lastRejoinRef.current = Date.now();
+                        ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
+                    }
                     break;
             }
         };
@@ -247,7 +274,7 @@ export default function GamePage({ gameId, onBack }: Props) {
         ws.onerror = () => {
             // onclose will fire after onerror, which handles reconnection
         };
-    }, [gameId, showToast, releaseActionLock, clearPongTimer]);
+    }, [gameId, showToast, releaseActionLock, clearPongTimer, setOpponentDisconnected]);
 
     /** Drop whatever socket we have and start a fresh run of reconnect attempts. */
     const reconnectNow = useCallback(() => {
