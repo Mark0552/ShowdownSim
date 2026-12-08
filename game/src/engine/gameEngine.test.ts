@@ -12,8 +12,8 @@ function pitcher(over: Partial<PlayerSlot> = {}): PlayerSlot {
 function team(over: Partial<TeamState> = {}): TeamState {
     return {
         userId: 'u', lineup: [], pitcher: pitcher(), bullpen: [], bench: [],
-        currentBatterIndex: 0, runsPerInning: [], hits: 0, usedPlayers: [], iconUsage: {},
-        inningsPitched: 0, pitcherEntryInning: 1,
+        currentBatterIndex: 0, runsPerInning: [], usedPlayers: [], iconUsage: {},
+        pitcherEntryInning: 1,
         totalInfieldFielding: 0, totalOutfieldFielding: 0, catcherArm: 0,
         batterStats: {}, pitcherStats: {},
         ...over,

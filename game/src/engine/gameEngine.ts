@@ -137,12 +137,14 @@ export interface TeamState {
     bench: PlayerSlot[];        // bench hitters
     currentBatterIndex: number;
     runsPerInning: number[];
-    hits: number;
     // Advanced rules tracking
     usedPlayers: string[];            // cardIds of substituted-out players (can't return)
     iconUsage: IconUsage;             // track icon uses per player per game
-    inningsPitched: number;           // IP accumulated by current pitcher
     pitcherEntryInning: number;       // inning when current pitcher entered
+    /** His team's lead when the current pitcher entered: negative if it was
+     *  behind, 0 for the starter. Decides whether a finish is a save.
+     *  Missing from games saved by a server that did not record it. */
+    pitcherEntryLead?: number;
     outsRecordedByCurrentPitcher?: number; // outs this half-inning, credited to his IP when he leaves or it ends
     cyBonusInnings?: number;          // CY icon: extra effective IP from 1-2-3 innings
     totalInfieldFielding: number;     // sum of 1B+2B+3B+SS fielding (catchers have 0 fielding)
@@ -326,6 +328,9 @@ export interface GameState {
     // bases — populated on successful steal or S+ arrival, pruned when they
     // leave the bases, and fully reset on half-inning change.
     runnersAlreadyStole?: string[];
+    // { [runnerCardId]: pitcherCardId } for the runners now on base: the
+    // pitcher who put each one there, who is charged with the run if he scores.
+    runnerResponsiblePitcher?: Record<string, string>;
     outsBeforeSwing: number;            // track outs before swing for +5 bonus on extra base
     spRoll: number | null;              // starting pitcher d20 roll result (for animation)
     lastRoll: number | null;            // most recent d20 roll (for dice animation)

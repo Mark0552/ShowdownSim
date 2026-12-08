@@ -135,9 +135,9 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         const archived = team.archivedPlayers || {};
         // The server moves a pitcher's outs into pitcherStats.ip only when
         // the half-inning ends or he is relieved. Until then the outs of the
-        // half in progress sit in this counter (which the client TeamState
-        // type does not declare), and after a walk-off they stay there.
-        const pendingOuts = (team as TeamState & { outsRecordedByCurrentPitcher?: number }).outsRecordedByCurrentPitcher || 0;
+        // half in progress sit in this counter, and after a walk-off they
+        // stay there.
+        const pendingOuts = team.outsRecordedByCurrentPitcher || 0;
 
         return (
             <>

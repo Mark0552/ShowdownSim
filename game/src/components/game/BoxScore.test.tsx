@@ -8,7 +8,7 @@ const line = (over: Partial<PitcherStats>): PitcherStats =>
     ({ ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0, ...over });
 
 /** A team as the server sends it, including the in-progress outs counter. */
-const serverTeam = (over: Partial<TeamState> & { outsRecordedByCurrentPitcher?: number }) => makeTeam('h', over);
+const serverTeam = (over: Partial<TeamState>) => makeTeam('h', over);
 
 /** IP / ERA / WHIP cells of the pitching row for `name`. */
 function pitchingLine(name: string) {
