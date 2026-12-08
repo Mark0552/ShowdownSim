@@ -12,7 +12,7 @@ vi.mock('../lib/auth', () => ({
 }));
 
 import LoginPage from './LoginPage';
-import { signIn, signUp, resetPasswordForEmail } from '../lib/auth';
+import { signIn, signUp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword } from '../lib/auth';
 
 const type = (placeholder: string | RegExp, value: string) =>
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
@@ -22,10 +22,69 @@ const submit = (placeholder: string | RegExp) =>
 
 beforeEach(() => {
     localStorage.clear();
-    for (const fn of [signIn, signUp, resetPasswordForEmail]) vi.mocked(fn).mockReset();
+    for (const fn of [signIn, signUp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword]) vi.mocked(fn).mockReset();
 });
 
 afterEach(() => cleanup());
+
+describe('LoginPage password reset', () => {
+    async function reachNewPasswordScreen() {
+        vi.mocked(resetPasswordForEmail).mockResolvedValue(undefined);
+        const onLogin = vi.fn();
+        render(<LoginPage onLogin={onLogin} />);
+        fireEvent.click(screen.getByText('Forgot password?'));
+        type('Email', 'a@b.co');
+        submit('Email');
+        await screen.findByText('New Password');
+        return onLogin;
+    }
+
+    it('retries only the password update after the code has been accepted', async () => {
+        const onLogin = await reachNewPasswordScreen();
+        vi.mocked(verifyRecoveryOtp).mockResolvedValue({} as any);
+        vi.mocked(updatePassword)
+            .mockRejectedValueOnce(new Error('New password should be different from the old password.'))
+            .mockResolvedValue(undefined);
+
+        type('Verification code', '123456');
+        type('New password (min 8 characters)', 'oldpassword');
+        type('Confirm new password', 'oldpassword');
+        submit('Verification code');
+        expect(await screen.findByText(/should be different from the old password/)).toBeTruthy();
+        expect(onLogin).not.toHaveBeenCalled();
+
+        type('New password (min 8 characters)', 'brandnewpass');
+        type('Confirm new password', 'brandnewpass');
+        submit('Verification code');
+
+        await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
+        // The single-use code was verified once; the retry did not spend it again.
+        expect(verifyRecoveryOtp).toHaveBeenCalledTimes(1);
+        expect(updatePassword).toHaveBeenCalledTimes(2);
+        expect(updatePassword).toHaveBeenLastCalledWith('brandnewpass');
+    });
+
+    it('verifies the code again when it was rejected the first time', async () => {
+        const onLogin = await reachNewPasswordScreen();
+        vi.mocked(verifyRecoveryOtp)
+            .mockRejectedValueOnce(new Error('Invalid code. Check the code and try again.'))
+            .mockResolvedValue({} as any);
+        vi.mocked(updatePassword).mockResolvedValue(undefined);
+
+        type('Verification code', '111111');
+        type('New password (min 8 characters)', 'brandnewpass');
+        type('Confirm new password', 'brandnewpass');
+        submit('Verification code');
+        expect(await screen.findByText(/Invalid code/)).toBeTruthy();
+
+        type('Verification code', '123456');
+        submit('Verification code');
+
+        await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
+        expect(verifyRecoveryOtp).toHaveBeenCalledTimes(2);
+        expect(updatePassword).toHaveBeenCalledTimes(1);
+    });
+});
 
 describe('LoginPage messages that accompany a view change', () => {
     it('explains why an unconfirmed sign-in landed on the code screen', async () => {

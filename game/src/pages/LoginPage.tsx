@@ -35,6 +35,11 @@ export default function LoginPage({ onLogin }: Props) {
     const [error, setError] = useState('');
     const [info, setInfo] = useState('');
     const [loading, setLoading] = useState(false);
+    // The recovery code is single-use. Once it has been accepted it is spent
+    // and we hold a session, so if the password update that follows is
+    // rejected, a retry must repeat only the update — verifying the same
+    // code again would fail as expired.
+    const [recoveryVerified, setRecoveryVerified] = useState(false);
 
     const switchView = (next: View) => {
         // Feedback belongs to the view being left. It is cleared here, on
@@ -43,6 +48,7 @@ export default function LoginPage({ onLogin }: Props) {
         // explaining why, and an effect would wipe that message as it lands.
         setError('');
         setInfo('');
+        setRecoveryVerified(false);
         // Don't blow away `email` when transitioning into verify-otp from
         // signup or forgot — those flows depend on it. Same for username
         // when going from signup → verify-otp (we don't reset username
@@ -165,6 +171,7 @@ export default function LoginPage({ onLogin }: Props) {
         setLoading(true);
         try {
             await resetPasswordForEmail(email);
+            setRecoveryVerified(false);
             setInfo("If that email is registered, a 6-digit reset code is on its way.");
             setView('reset-verify');
         } catch (err: any) {
@@ -177,7 +184,7 @@ export default function LoginPage({ onLogin }: Props) {
     const handleResetVerify = async (e: React.FormEvent) => {
         e.preventDefault();
         setError('');
-        if (!/^\d{6,10}$/.test(otpCode.trim())) {
+        if (!recoveryVerified && !/^\d{6,10}$/.test(otpCode.trim())) {
             setError('Enter the code from your email.');
             return;
         }
@@ -191,7 +198,10 @@ export default function LoginPage({ onLogin }: Props) {
         }
         setLoading(true);
         try {
-            await verifyRecoveryOtp(email, otpCode);
+            if (!recoveryVerified) {
+                await verifyRecoveryOtp(email, otpCode);
+                setRecoveryVerified(true);
+            }
             // Recovery OTP verification leaves us in an authed session; we
             // must follow up with the password update or the reset is a
             // no-op.
@@ -378,6 +388,8 @@ export default function LoginPage({ onLogin }: Props) {
                             required
                             autoComplete="one-time-code"
                             maxLength={10}
+                            // Already accepted and spent; only the password is left to fix.
+                            disabled={recoveryVerified}
                         />
                         <input
                             type="password"
