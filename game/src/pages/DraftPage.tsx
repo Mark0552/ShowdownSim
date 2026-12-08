@@ -492,8 +492,8 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 </div>
 
                 <div className="draft-sidebar">
-                    <RosterMini label="Your Roster" team={myTeam!} cards={allCards} />
-                    <RosterMini label="Opponent" team={oppTeam!} cards={allCards} />
+                    <RosterMini label="Your Roster" side="mine" team={myTeam!} cards={allCards} />
+                    <RosterMini label="Opponent" side="opp" team={oppTeam!} cards={allCards} />
                     <PickHistory state={draftState} cards={allCards} myRole={myRole} />
                 </div>
             </div>
@@ -605,10 +605,19 @@ const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled, benc
 
 /**
  * Inline name span that shows its card — used in roster panels and pick
- * history, where the name is all there is to see. Hover on desktop; on a
- * phone a tap opens the card as an overlay with a close button.
+ * history. Hover on desktop; on a phone a tap opens the card as an overlay
+ * with a close button. Roster rows add what the pick covers (positions,
+ * role) and what it cost, right-aligned.
  */
-function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?: boolean }) {
+function HoverName({ card, tag, detail, points, mine }: {
+    card: Card;
+    /** Short role tag (CL / RP / Bench), kept on phones. */
+    tag?: string;
+    /** Positions; phones leave it to the card overlay to keep chips short. */
+    detail?: string;
+    points?: number;
+    mine?: boolean;
+}) {
     const tip = useHoverCard();
     return (
         <>
@@ -618,7 +627,14 @@ function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?:
                 onMouseLeave={tip.leave}
                 onClick={tip.tap}
             >
-                {card.name}{suffix ? <em> {suffix}</em> : null}
+                {card.name}
+                {(tag || detail || points != null) && (
+                    <span className="draft-roster-extra">
+                        {tag && <em className="draft-roster-tag">{tag}</em>}
+                        {detail && <em className="draft-roster-detail">{detail}</em>}
+                        {points != null && <em className="draft-roster-pts">{points}</em>}
+                    </span>
+                )}
             </span>
             {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
         </>
@@ -636,45 +652,58 @@ function PointsBadge({ label, team, highlight }: { label: string; team: NonNulla
     );
 }
 
-function RosterMini({ label, team, cards }: { label: string; team: NonNullable<DraftState['home']>; cards: Card[] }) {
+/** A hitter's fielding, as printed on the card: "C+9 1B+0", or "DH". */
+function positionsText(card: Card): string {
+    if (card.type !== 'hitter') return '';
+    return card.positions.map(p => `${p.position}+${p.fielding}`).join(' ') || 'DH';
+}
+
+function RosterMini({ label, side, team, cards }: {
+    label: string;
+    /** Whose roster: the phone layout places the two panels apart. */
+    side: 'mine' | 'opp';
+    team: NonNullable<DraftState['home']>;
+    cards: Card[];
+}) {
     const byId = new Map(cards.map(c => [c.id, c]));
-    const renderRow = (rowLabel: string, ids: string[], cap: number, suffix?: (c: Card) => string) => {
-        const filled = ids.map(id => byId.get(id)).filter(Boolean) as Card[];
-        return (
+    const pick = (ids: string[]) => ids.map(id => byId.get(id)).filter(Boolean) as Card[];
+    // One muted line for what is still to fill: the counts are in the labels.
+    const open = (n: number) => n > 0 && <span className="draft-roster-open">{n} open</span>;
+
+    const hitters = pick(team.starterHitters);
+    const sps = pick(team.starterPitchers);
+    const relievers = pick(team.reliefPitchers);
+    const benchers = pick(team.benchHitters);
+    const flexFilled = relievers.length + benchers.length;
+    return (
+        <div className={`draft-roster-mini ${side}`}>
+            <div className="draft-roster-mini-title">{label}</div>
             <div className="draft-roster-row">
-                <div className="draft-roster-row-label">{rowLabel} ({filled.length}/{cap})</div>
+                <div className="draft-roster-row-label">Hitters ({hitters.length}/{STARTER_HITTER_CAP})</div>
                 <div className="draft-roster-cards">
-                    {filled.map(c => (
-                        <HoverName key={c.id} card={c} suffix={suffix?.(c)} />
-                    ))}
-                    {Array.from({ length: cap - filled.length }).map((_, i) => (
-                        <span key={`empty-${i}`} className="draft-roster-empty">·</span>
-                    ))}
+                    {hitters.map(c => <HoverName key={c.id} card={c} detail={positionsText(c)} points={c.points} />)}
+                    {open(STARTER_HITTER_CAP - hitters.length)}
                 </div>
             </div>
-        );
-    };
-    const flexCap = FLEX_CAP;
-    const flexFilled = team.benchHitters.length + team.reliefPitchers.length;
-    return (
-        <div className="draft-roster-mini">
-            <div className="draft-roster-mini-title">{label}</div>
-            {renderRow('Hitters', team.starterHitters, STARTER_HITTER_CAP)}
-            {renderRow('Starting Pitchers', team.starterPitchers, STARTER_PITCHER_CAP)}
             <div className="draft-roster-row">
-                <div className="draft-roster-row-label">Flex ({flexFilled}/{flexCap})</div>
+                <div className="draft-roster-row-label">Starting Pitchers ({sps.length}/{STARTER_PITCHER_CAP})</div>
                 <div className="draft-roster-cards">
-                    {team.reliefPitchers.map(id => {
-                        const c = byId.get(id);
-                        return c ? <HoverName key={id} card={c} suffix="(P)" /> : null;
-                    })}
-                    {team.benchHitters.map(id => {
-                        const c = byId.get(id);
-                        return c ? <HoverName key={id} card={c} suffix="(B)" /> : null;
-                    })}
-                    {Array.from({ length: flexCap - flexFilled }).map((_, i) => (
-                        <span key={`empty-${i}`} className="draft-roster-empty">·</span>
+                    {sps.map(c => <HoverName key={c.id} card={c} points={c.points} />)}
+                    {open(STARTER_PITCHER_CAP - sps.length)}
+                </div>
+            </div>
+            <div className="draft-roster-row">
+                <div className="draft-roster-row-label">Flex ({flexFilled}/{FLEX_CAP})</div>
+                <div className="draft-roster-cards">
+                    {relievers.map(c => (
+                        <HoverName key={c.id} card={c} points={c.points}
+                            tag={c.type === 'pitcher' && c.role === 'Closer' ? 'CL' : 'RP'} />
                     ))}
+                    {benchers.map(c => (
+                        <HoverName key={c.id} card={c} points={effectiveCost(c, 'benchHitter')}
+                            tag="Bench" detail={positionsText(c)} />
+                    ))}
+                    {open(FLEX_CAP - flexFilled)}
                 </div>
             </div>
         </div>

@@ -230,21 +230,33 @@
     gap: 2px;
 }
 .draft-roster-name {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
     font-size: 12px;
     color: var(--text);
     padding: 2px 6px;
     background: var(--bg-card);
     border-radius: 2px;
 }
-.draft-roster-name em {
-    font-style: normal;
-    color: var(--text-muted);
-    font-size: 10px;
-    margin-left: 4px;
+/* What the pick covers and what it cost, right-aligned. */
+.draft-roster-extra {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+    white-space: nowrap;
 }
-.draft-roster-empty {
-    color: var(--text-muted);
-    font-size: 12px;
+.draft-roster-extra em {
+    font-style: normal;
+    color: var(--text-dim);
+    font-size: 11px;
+}
+.draft-roster-pts { min-width: 26px; text-align: right; }
+.draft-roster-open {
+    color: var(--text-dim);
+    font-size: 11px;
+    font-style: italic;
     padding: 2px 6px;
 }
 
@@ -602,26 +614,33 @@
     /* Thumb-sized hit area for Reconnect / dismiss. */
     .draft-banner-btn { min-height: 36px; min-width: 36px; }
 
-    /* Body: single column. Reorder so roster mini sits at the top
-       (key reference while picking), then pool, then history. */
+    /* Body: single column. The sidebar's boxes join the body's grid
+       (display: contents) so they can be placed apart: my roster (a few
+       lines of chips) above the pool, the opponent's roster and the pick
+       history below it. */
     .draft-body {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 12px;
     }
-    .draft-sidebar {
-        order: 1;
-        flex-direction: column;
-        overflow: visible;
-    }
+    .draft-sidebar { display: contents; }
+    .draft-roster-mini.mine { order: 1; }
     .draft-pool { order: 2; }
-    .draft-history { order: 3; max-height: 220px; }
+    .draft-roster-mini.opp { order: 3; }
+    .draft-history { order: 4; max-height: 220px; }
 
-    /* Roster mini: tighter padding, smaller fonts. */
+    /* Roster mini: names as wrapping chips, so a part-filled roster is a
+       few lines rather than one row per slot. */
     .draft-roster-mini { padding: 8px 10px; }
-    .draft-roster-mini-title { font-size: 12px; }
+    .draft-roster-mini-title { font-size: 12px; margin-bottom: 6px; }
     .draft-roster-row { margin-bottom: 6px; }
+    .draft-roster-row:last-child { margin-bottom: 0; }
     .draft-roster-row-label { font-size: 10px; }
-    .draft-roster-name { font-size: 11px; padding: 3px 6px; min-height: 24px; }
+    .draft-roster-cards { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+    .draft-roster-name { font-size: 11px; padding: 3px 6px; min-height: 24px; align-items: center; }
+    .draft-roster-extra em { font-size: 10px; }
+    .draft-roster-detail,
+    .draft-roster-pts { display: none; }
+    .draft-roster-open { align-self: center; padding: 3px 2px; }
 
     /* Pool grid: 3 cards across at ~393px (auto-fill 120px). Make cards
        a touch larger for tappability. */
