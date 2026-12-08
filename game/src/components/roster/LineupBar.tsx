@@ -23,7 +23,6 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const dragRef = useRef<number | null>(null);
     const isInternalDrag = useRef(false);
 
     const isActive = (slotKey: string) =>
@@ -50,7 +49,6 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
 
     // ---- INTERNAL lineup reorder drag ----
     const handleInternalDragStart = (e: React.DragEvent, idx: number, slot: RosterSlot) => {
-        dragRef.current = idx;
         isInternalDrag.current = true;
         // Set the internal marker
         e.dataTransfer.setData(LINEUP_DRAG_MARKER, String(idx));
@@ -65,18 +63,9 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
     };
 
     const handleInternalDragEnd = (e: React.DragEvent) => {
-        const idx = dragRef.current;
-        dragRef.current = null;
         isInternalDrag.current = false;
         (e.currentTarget as HTMLElement).classList.remove('dragging');
         endDrag();
-
-        const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
-        const isInsideRoster = dropTarget?.closest('.lineup-bar, .roster-panel, .bench-panel');
-        if (!isInsideRoster && idx !== null) {
-            const slot = display[idx]?.slot;
-            if (slot) removeCard(slot.card.id);
-        }
     };
 
     const handleDragOver = (e: React.DragEvent, slotKey: string) => {
@@ -106,7 +95,6 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
             const [moved] = newOrder.splice(fromIdx, 1);
             newOrder.splice(targetIdx, 0, moved);
             setSlotOrder(newOrder);
-            dragRef.current = targetIdx;
             return;
         }
 

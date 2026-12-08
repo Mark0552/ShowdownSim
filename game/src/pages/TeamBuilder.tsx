@@ -35,6 +35,16 @@ interface Props {
     onBack?: () => void;
 }
 
+/** The panels that hold roster cards. */
+const ROSTER_REGIONS = '.lineup-bar, .roster-panel, .bench-panel';
+
+/** True while a roster card (only those drags carry a source slot) is over
+ *  something outside the roster panels. */
+function isRemoveTarget(e: React.DragEvent): boolean {
+    return Array.from(e.dataTransfer.types).includes('application/source-slot')
+        && !(e.target as Element).closest(ROSTER_REGIONS);
+}
+
 export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup, onBack }: Props) {
     const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
     const [activeSlot, setActiveSlot] = useState<SlotSelection | null>(null);
@@ -173,8 +183,28 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         }
     };
 
+    // Dragging a roster card out of the roster panels and dropping it
+    // anywhere else in the builder removes it. Removal needs a real drop, so
+    // a cancelled drag (Esc, or a release outside the window) leaves the
+    // roster alone.
+    const handleRemoveDragOver = (e: React.DragEvent) => {
+        if (!isRemoveTarget(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+    };
+
+    const handleRemoveDrop = (e: React.DragEvent) => {
+        if (!isRemoveTarget(e)) return;
+        e.preventDefault();
+        const cardId = e.dataTransfer.getData('application/card-id');
+        if (cardId) teamStore.removeCard(cardId);
+        // A removed bench or bullpen card unmounts before its dragend fires,
+        // so the drag has to be ended here.
+        dragStore.endDrag();
+    };
+
     return (
-        <div className="team-builder">
+        <div className="team-builder" onDragOver={handleRemoveDragOver} onDrop={handleRemoveDrop}>
             <header className="tb-header">
                 <div className="tb-header-left">
                     {onBack && <button className="header-btn back-btn" onClick={onBack}>&larr;</button>}

@@ -51,13 +51,6 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
         setHoverCard(null);
     };
 
-    const handleBenchDragEnd = (e: React.DragEvent, slot: RosterSlot) => {
-        endDrag();
-        const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
-        const isInsideRoster = dropTarget?.closest('.lineup-bar, .roster-panel, .bench-panel');
-        if (!isInsideRoster) removeCard(slot.card.id);
-    };
-
     const handleDragOver = (e: React.DragEvent) => {
         if (draggedCard && eligibleSlots.has('bench')) {
             e.preventDefault();
@@ -87,7 +80,7 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
                         className="bench-card filled"
                         draggable
                         onDragStart={(e) => handleBenchDragStart(e, slot)}
-                        onDragEnd={(e) => handleBenchDragEnd(e, slot)}
+                        onDragEnd={endDrag}
                         onMouseEnter={() => handleMouseEnter(slot)}
                         onMouseLeave={handleMouseLeave}
                     >

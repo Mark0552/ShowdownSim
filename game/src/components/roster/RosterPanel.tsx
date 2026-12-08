@@ -78,15 +78,9 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
         }
     };
 
-    // `slot` is whatever the source cell holds when the drag ends: nothing
-    // after a move, the other pitcher after a swap.
-    const handleStarterDragEnd = (e: React.DragEvent, slot: RosterSlot | undefined) => {
+    const handleStarterDragEnd = () => {
         setDragIdx(null);
         endDrag();
-        if (!slot) return;
-        const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
-        const isInsideRoster = dropTarget?.closest('.lineup-bar, .roster-panel, .bench-panel');
-        if (!isInsideRoster) removeCard(slot.card.id);
     };
 
     const handleStarterDrop = (e: React.DragEvent, slotKey: string) => {
@@ -113,13 +107,6 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
         startDrag(slot.card);
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         setHoverCard(null);
-    };
-
-    const handleBullpenDragEnd = (e: React.DragEvent, slot: RosterSlot) => {
-        endDrag();
-        const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
-        const isInsideRoster = dropTarget?.closest('.lineup-bar, .roster-panel, .bench-panel');
-        if (!isInsideRoster) removeCard(slot.card.id);
     };
 
     const handleBullpenDragOver = (e: React.DragEvent) => {
@@ -157,7 +144,7 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                 draggable={!!slot}
                                 onDragStart={(e) => slot && handleStarterDragStart(e, idx, slot)}
                                 onDragOver={(e) => handleStarterDragOver(e, def.key)}
-                                onDragEnd={(e) => handleStarterDragEnd(e, slot)}
+                                onDragEnd={handleStarterDragEnd}
                                 onDrop={(e) => handleStarterDrop(e, def.key)}
                                 onMouseEnter={() => slot && handleMouseEnter(slot)}
                                 onMouseLeave={handleMouseLeave}
@@ -219,7 +206,7 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                             className="rp-card filled"
                             draggable
                             onDragStart={(e) => handleBullpenDragStart(e, slot)}
-                            onDragEnd={(e) => handleBullpenDragEnd(e, slot)}
+                            onDragEnd={endDrag}
                             onMouseEnter={() => handleMouseEnter(slot)}
                             onMouseLeave={handleMouseLeave}
                         >
