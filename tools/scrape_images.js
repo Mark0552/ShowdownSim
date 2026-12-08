@@ -13,6 +13,9 @@
  *   node scrape_images.js              # Download all sets
  *   node scrape_images.js --set 8137   # Download only one set
  *   node scrape_images.js --list-only  # Just build card lists, skip images
+ *
+ * Images go to ../cards/<set>/<cid>.jpg (existing ones are skipped); each
+ * set's card list goes to manifests/<set>.json next to this script.
  */
 
 const path = require('path');
@@ -31,6 +34,10 @@ const fs = require('fs');
 // The committed card images live in <repo>/cards/<set>/<cid>.jpg. Writing
 // anywhere else defeats the skip-existing check and re-downloads every image.
 const CARDS_DIR = path.join(__dirname, '..', 'cards');
+// Each set's card list is saved beside this script, not among the images:
+// the deploy publishes everything under cards/. tools/.gitignore keeps it
+// out of git.
+const MANIFESTS_DIR = path.join(__dirname, 'manifests');
 
 const SETS = [
     { sid: 8137, name: '2004-Base', slug: '2004-MLB-Showdown', pages: 4 },
@@ -102,7 +109,8 @@ async function downloadSetImages(browser, set, cards) {
     fs.mkdirSync(outDir, { recursive: true });
 
     // Save manifest
-    fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(
+    fs.mkdirSync(MANIFESTS_DIR, { recursive: true });
+    fs.writeFileSync(path.join(MANIFESTS_DIR, `${set.name}.json`), JSON.stringify(
         cards.map(c => ({ cid: c.cid, cardNum: c.cardNum, playerName: c.playerName, slug: c.slug, set: set.name, sid: set.sid, imageFile: `${c.cid}.jpg` })),
         null, 2
     ));
