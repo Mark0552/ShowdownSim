@@ -380,6 +380,13 @@
     border-color: var(--accent);
 }
 
+/* Password dialog for joining a protected game (reuses the create-modal
+   chrome). A wrong guess is reported inside it, next to the field. */
+.join-password-modal { width: 400px; }
+.join-password-host { color: var(--text-dim); font-size: 14px; text-align: center; margin-bottom: 16px; }
+.join-password-error { color: var(--error); font-size: 13px; margin-top: 8px; }
+.join-password-modal .create-modal-actions { margin-top: 20px; }
+
 /* What is fixed for now: one readable line, not controls that do nothing. */
 .create-modal-note {
     font-size: 12px;

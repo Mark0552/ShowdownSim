@@ -274,17 +274,34 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }
     };
 
-    const handleJoin = async (game: GameRow) => {
+    /** A password-protected game asks in an in-app dialog first; a wrong
+     *  guess keeps the dialog open with the reason inside it. */
+    const [passwordPrompt, setPasswordPrompt] = useState<{ game: GameRow; value: string; wrong: boolean } | null>(null);
+
+    const handleJoin = (game: GameRow) => {
         setError('');
+        if (game.password) {
+            setPasswordPrompt({ game, value: '', wrong: false });
+            return;
+        }
+        joinOpenGame(game);
+    };
+
+    const submitPassword = () => {
+        if (!passwordPrompt) return;
+        // Passwords are trimmed when a game is created; a stray space from
+        // the phone keyboard should not lock anyone out.
+        if (passwordPrompt.value.trim() !== passwordPrompt.game.password) {
+            setPasswordPrompt({ ...passwordPrompt, wrong: true });
+            return;
+        }
+        const game = passwordPrompt.game;
+        setPasswordPrompt(null);
+        joinOpenGame(game);
+    };
+
+    const joinOpenGame = async (game: GameRow) => {
         try {
-            if (game.password) {
-                const entered = window.prompt('This game is password-protected. Enter password:');
-                if (entered === null) return; // cancelled
-                if (entered !== game.password) {
-                    setError('Incorrect password');
-                    return;
-                }
-            }
             const updated = await joinGame(game.id);
             setActiveGame(updated);
         } catch (err: any) {
@@ -630,6 +647,41 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                 <button className="create-modal-cancel" onClick={() => setShowCreateModal(false)}>Cancel</button>
                             </div>
                         </div>
+                    </div>
+                )}
+
+                {passwordPrompt && (
+                    <div className="create-modal-overlay" onClick={() => setPasswordPrompt(null)}>
+                        <form
+                            className="create-modal join-password-modal"
+                            onClick={e => e.stopPropagation()}
+                            onSubmit={e => { e.preventDefault(); submitPassword(); }}
+                        >
+                            <h2 className="create-modal-title">PASSWORD</h2>
+                            <p className="join-password-host">
+                                {passwordPrompt.game.home_username || 'This host'}'s game is password-protected.
+                            </p>
+                            <input
+                                type="text"
+                                className="create-modal-input join-password-input"
+                                aria-label="Game password"
+                                placeholder="Enter password"
+                                autoFocus
+                                autoComplete="off"
+                                autoCapitalize="off"
+                                autoCorrect="off"
+                                spellCheck={false}
+                                value={passwordPrompt.value}
+                                onChange={e => setPasswordPrompt({ ...passwordPrompt, value: e.target.value, wrong: false })}
+                            />
+                            {passwordPrompt.wrong && (
+                                <p className="join-password-error" role="alert">Incorrect password. Try again.</p>
+                            )}
+                            <div className="create-modal-actions">
+                                <button type="submit" className="create-modal-create-btn">JOIN</button>
+                                <button type="button" className="create-modal-cancel" onClick={() => setPasswordPrompt(null)}>Cancel</button>
+                            </div>
+                        </form>
                     </div>
                 )}
 

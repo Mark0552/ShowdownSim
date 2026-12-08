@@ -366,6 +366,32 @@ describe('LobbyPage: open games list', () => {
         expect(await within(fanRow).findByText('Best of 7')).toBeTruthy();
     });
 
+    it('asks for a password in the app and keeps asking after a wrong guess', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([{ ...openGame, password: 'bullpen' }]);
+        vi.mocked(joinGame).mockReset().mockResolvedValue(
+            game({ id: 'g2-0000-0000', status: 'lineup_select', home_user_id: 'host', home_username: 'Host', away_user_id: 'me' }),
+        );
+        const promptSpy = vi.spyOn(window, 'prompt');
+        try {
+            render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+            fireEvent.click(await screen.findByText('Join'));
+            const input = screen.getByLabelText('Game password');
+
+            fireEvent.change(input, { target: { value: 'curveball' } });
+            fireEvent.click(screen.getByRole('button', { name: 'JOIN' }));
+            expect(screen.getByText('Incorrect password. Try again.')).toBeTruthy();
+            expect(joinGame).not.toHaveBeenCalled();
+
+            fireEvent.change(input, { target: { value: 'bullpen ' } });
+            fireEvent.click(screen.getByRole('button', { name: 'JOIN' }));
+            expect(joinGame).toHaveBeenCalledWith('g2-0000-0000');
+            expect(await screen.findByText('Select Lineup')).toBeTruthy();
+            expect(promptSpy).not.toHaveBeenCalled();
+        } finally {
+            promptSpy.mockRestore();
+        }
+    });
+
     it('leaves the list alone while a game is being set up', async () => {
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
         vi.mocked(getMyGames).mockResolvedValue([game()]);
