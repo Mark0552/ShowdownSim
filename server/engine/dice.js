@@ -2,7 +2,10 @@
  * Dice rolling and chart resolution helpers.
  */
 
-let _rollSequence = 0;
+/** d20s rolled by this process, across every room. It is only meaningful as
+ *  a before/after difference around one action (see processAction); a game's
+ *  own roll counter lives in its state as rollSequence. */
+let _rollCount = 0;
 
 /** Test-only: when set, rollD20 returns these values in order instead of
  *  random rolls. Production never calls __setRollQueue, so this stays null. */
@@ -19,7 +22,7 @@ export function __rollQueueLength() {
 }
 
 export function rollD20() {
-    _rollSequence++;
+    _rollCount++;
     if (_rollQueue) {
         if (_rollQueue.length === 0) throw new Error('Test roll queue exhausted: the engine rolled more dice than the test queued');
         return _rollQueue.shift();
@@ -27,16 +30,16 @@ export function rollD20() {
     return Math.floor(Math.random() * 20) + 1;
 }
 
-export function getRollSequence() {
-    return _rollSequence;
+/** Number of d20s rolled so far by this process. */
+export function diceRolled() {
+    return _rollCount;
 }
 
-/** Bump the sequence without rolling — used by icon paths that change outcome
- *  but don't roll a new die (K, HR, S, skip-icons). The client uses this to
- *  trigger a display freeze so highlights don't jump before the result settles. */
-export function bumpRollSequence() {
-    _rollSequence++;
-    return _rollSequence;
+/** Process-wide roll count, for handlers that still stamp it on the state
+ *  themselves. processAction owns state.rollSequence and replaces whatever
+ *  a handler stamped, so new code should not call this. */
+export function getRollSequence() {
+    return _rollCount;
 }
 
 export function parseRange(range) {

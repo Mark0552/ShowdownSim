@@ -4,7 +4,7 @@
  * Roll on pitcher's chart: PU = out + runners hold, anything else = out + runners advance 1.
  */
 
-import { rollD20, resolveChart, getRollSequence } from '../dice.js';
+import { rollD20, resolveChart } from '../dice.js';
 import { addBatterStat, addPitcherStat } from '../stats.js';
 import { advanceBatter, endHalfInning } from './baserunning.js';
 
@@ -69,7 +69,7 @@ export function handleSacBunt(state) {
         // from a sacrifice that moved the runners.
         ...state, bases, outs, score: newScore, lastOutcome: chartResult === 'PU' ? 'PU' : 'SAC',
         [battingSide]: battingTeam, [fieldingSide]: fieldingTeamUpdated,
-        lastRoll: roll, lastRollType: 'bunt', rollSequence: getRollSequence(),
+        lastRoll: roll, lastRollType: 'bunt',
         // No pitch is thrown on a bunt, so an earlier fielding result would
         // otherwise still be pending.
         pendingDpResult: null, pendingExtraBaseResult: null, pendingStealResult: null,

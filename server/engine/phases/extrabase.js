@@ -2,7 +2,7 @@
  * Extra base attempt phase handlers.
  */
 
-import { rollD20, getRollSequence } from '../dice.js';
+import { rollD20 } from '../dice.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { OUTFIELD_POSITIONS, gIconEligible } from '../fielding.js';
 import { addBatterStat, addPitcherStat, updateWLTracker } from '../stats.js';
@@ -235,7 +235,7 @@ export function handleExtraBaseThrow(state, action) {
         // One pending result at a time: it describes the latest fielding play.
         pendingExtraBaseResult, pendingDpResult: null, pendingStealResult: null,
         [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
-        lastRoll: roll, lastRollType: 'extra_base', rollSequence: getRollSequence(),
+        lastRoll: roll, lastRollType: 'extra_base',
         gameLog: [...state.gameLog, ...logs],
     };
 

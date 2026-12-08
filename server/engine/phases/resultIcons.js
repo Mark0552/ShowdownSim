@@ -130,7 +130,7 @@ export function handleSkipIcons(state) {
         }
     }
 
-    // Bump rollSequence so the client freezes display while applyResult advances the batter
+    // Bump iconChangeSequence so the client freezes display while applyResult advances the batter
     return applyResult({ ...state, iconPrompt: null, iconChangeSequence: bumpIconChange(state) }, state.lastOutcome, batter.cardId);
 }
 

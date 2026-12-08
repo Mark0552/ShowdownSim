@@ -4,6 +4,7 @@
  */
 
 import { initializeGame, handleRollStarters } from './init.js';
+import { diceRolled } from './dice.js';
 import { handlePitch, handleSwing } from './phases/pitch.js';
 import {
     handlePinchHit, handlePitchingChange, handleSkipSub,
@@ -46,6 +47,16 @@ export function whoseTurn(state) {
 export function processAction(state, action) {
     if (state.isOver) return state;
     if (!action || typeof action !== 'object') return state;
+    const rolledBefore = diceRolled();
+    const next = dispatch(state, action);
+    // rollSequence counts the dice-rolling actions of this game alone, so it
+    // changes exactly once per roll whatever other rooms roll and however
+    // often the process restarts. The client keys its dice animation on it.
+    if (diceRolled() === rolledBefore) return next;
+    return { ...next, rollSequence: (state.rollSequence || 0) + 1 };
+}
+
+function dispatch(state, action) {
     switch (action.type) {
         case 'ROLL_STARTERS':      return handleRollStarters(state);
         case 'ROLL_PITCH':         return handlePitch(state, action);

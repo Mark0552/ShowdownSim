@@ -73,6 +73,55 @@ test('a popped-up bunt is a bunt roll with outcome PU and the runner holds', () 
 });
 
 // ---------------------------------------------------------------------------
+// rollSequence
+// ---------------------------------------------------------------------------
+
+test('rollSequence counts the rolls of one game: +1 per rolling action, unchanged otherwise', () => {
+    let state = newGame();
+    assert.equal(state.rollSequence, 0);
+    state = act(state, { type: 'ROLL_STARTERS' }, [1]);
+    assert.equal(state.rollSequence, 1);
+    state = skipToPitch(state);
+    assert.equal(state.rollSequence, 1, 'skipping subs rolls nothing');
+    state = act(state, { type: 'ROLL_PITCH' }, [10]);
+    assert.equal(state.rollSequence, 2);
+    state = act(state, { type: 'ROLL_SWING' }, [10]);
+    assert.equal(state.rollSequence, 3);
+});
+
+test('two games in the same process do not share a roll sequence', () => {
+    let a = skipToPitch(plainGame());
+    let b = skipToPitch(plainGame());
+    assert.equal(a.rollSequence, 1);
+    assert.equal(b.rollSequence, 1);
+    a = act(a, { type: 'ROLL_PITCH' }, [10]);
+    a = act(a, { type: 'ROLL_SWING' }, [10]);
+    b = act(b, { type: 'ROLL_PITCH' }, [10]);
+    assert.equal(a.rollSequence, 3);
+    assert.equal(b.rollSequence, 2);
+});
+
+test('a restored game continues its own sequence', () => {
+    // A state loaded from the database after a server restart.
+    const restored = { ...skipToPitch(plainGame()), rollSequence: 500 };
+    const pitched = act(restored, { type: 'ROLL_PITCH' }, [10]);
+    assert.equal(pitched.rollSequence, 501);
+    const gb = { ...playOutcome(withRunners(plainGame(), { first: 5 }), 'GB'), rollSequence: 700 };
+    assert.equal(act(gb, { type: 'GB_DECISION', choice: 'dp' }, [4]).rollSequence, 701);
+});
+
+test('a steal throw advances the sequence by one like any other roll', () => {
+    const start = { ...withRunners(plainGame(), { first: 5 }), phase: 'pre_atbat', subPhaseStep: 'offense_first', rollSequence: 40 };
+    const runner = batterAt(start, 5);
+    const resolve = act(start, { type: 'STEAL', runnerId: runner.cardId });
+    assert.equal(resolve.phase, 'steal_resolve');
+    assert.equal(resolve.rollSequence, 40);
+    const thrown = act(resolve, { type: 'STEAL_G_DECISION' }, [5]);
+    assert.equal(thrown.lastRoll, 5);
+    assert.equal(thrown.rollSequence, 41);
+});
+
+// ---------------------------------------------------------------------------
 // Pending results
 // ---------------------------------------------------------------------------
 

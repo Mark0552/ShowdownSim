@@ -2,7 +2,7 @@
  * Ground ball decision phase handlers.
  */
 
-import { rollD20, getRollSequence } from '../dice.js';
+import { rollD20 } from '../dice.js';
 import { findAllGPlayers, recordIconUse, canUseIcon, playerHasIcon } from '../icons.js';
 import { INFIELD_POSITIONS, gIconEligible } from '../fielding.js';
 import { addBatterStat, addPitcherStat, updateWLTracker } from '../stats.js';
@@ -258,7 +258,7 @@ export function handleGbDecision(state, action) {
         pendingDpResult, pendingExtraBaseResult: null, pendingStealResult: null,
         [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
         gameLog: [...state.gameLog, ...logs],
-        ...(hadRoll ? { lastRoll: pendingDpResult.roll, lastRollType: 'fielding', rollSequence: getRollSequence() } : {}),
+        ...(hadRoll ? { lastRoll: pendingDpResult.roll, lastRollType: 'fielding' } : {}),
     };
 
     if (runs > 0) newState = updateWLTracker(newState, state.score.home, state.score.away);
