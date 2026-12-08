@@ -652,34 +652,51 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 if (canStealFromSecond) items.push({ type: 'steal3', width: 200 });
                 items.push({ type: 'skip', width: 130 });
                 const gap = 10;
-                const totalW = items.reduce((s, it) => s + it.width, 0) + (items.length - 1) * gap;
-                let bx = CX - totalW / 2;
+                const rowWidth = (row: typeof items) => row.reduce((s, it) => s + it.width, 0) + (row.length - 1) * gap;
+                // One centred row when it fits the action section; otherwise
+                // two (PINCH HIT / PINCH RUN above the steal choices), which
+                // would otherwise run off the board's left edge.
+                const gold = items.filter(it => it.type === 'ph' || it.type === 'pr');
+                const rows = rowWidth(items) <= MAX_ACTION_W
+                    ? [items]
+                    : gold.length > 0
+                        ? [gold, items.filter(it => !gold.includes(it))]
+                        : [items.slice(0, Math.ceil(items.length / 2)), items.slice(Math.ceil(items.length / 2))];
+                const rowGap = 6;
+                const firstY = rows.length === 1 ? ROW1 : BOT_Y + (BOT_H - (2 * ROW1_H + rowGap)) / 2;
+                const placed = new Map<typeof items[number], { x: number; y: number }>();
+                rows.forEach((row, r) => {
+                    let rx = CX - rowWidth(row) / 2;
+                    for (const it of row) {
+                        placed.set(it, { x: rx, y: firstY + r * (ROW1_H + rowGap) });
+                        rx += it.width + gap;
+                    }
+                });
                 return (
                 <g>
                     {items.map((item, idx) => {
-                        const x = bx;
-                        bx += item.width + gap;
+                        const { x, y } = placed.get(item)!;
                         if (item.type === 'ph') return (
                             <g key="ph" className="roll-button" onClick={() => onShowSubPanel('PH')} cursor="pointer">
-                                <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
-                                <text x={x + item.width / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">PINCH HIT</text>
-                                <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="13" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Sub a batter</text>
+                                <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
+                                <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">PINCH HIT</text>
+                                <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="13" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Sub a batter</text>
                             </g>
                         );
                         if (item.type === 'pr') return (
                             <g key="pr" className="roll-button" onClick={() => onShowSubPanel('PR')} cursor="pointer">
-                                <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
-                                <text x={x + item.width / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">PINCH RUN</text>
-                                <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="13" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Sub a baserunner</text>
+                                <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
+                                <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">PINCH RUN</text>
+                                <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="13" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Sub a baserunner</text>
                             </g>
                         );
                         if (item.sb) {
                             const sb = item.sb;
                             return (
                                 <g key={`sb-${idx}`} className="roll-button" onClick={() => onAction({ type: 'USE_ICON', cardId: sb.cardId, icon: 'SB' })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
-                                    <text x={x + item.width / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">SB: {sb.name}</text>
-                                    <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.7)" fontFamily="Arial">{sb.fromBase}{'\u2192'}{sb.toBase} (auto safe)</text>
+                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
+                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">SB: {sb.name}</text>
+                                    <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.7)" fontFamily="Arial">{sb.fromBase}{'\u2192'}{sb.toBase} (auto safe)</text>
                                 </g>
                             );
                         }
@@ -688,9 +705,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             const arm = fieldingTeam.catcherArm || 0;
                             return (
                                 <g key="steal2" className="roll-button" onClick={() => onAction({ type: 'STEAL', runnerId: state.bases.first! })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
-                                    <text x={x + item.width / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">STEAL 2ND</text>
-                                    <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">Spd {r?.speed ?? '?'} vs d20+Arm({arm})</text>
+                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
+                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">STEAL 2ND</text>
+                                    <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">Spd {r?.speed ?? '?'} vs d20+Arm({arm})</text>
                                 </g>
                             );
                         }
@@ -699,18 +716,18 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             const arm = fieldingTeam.catcherArm || 0;
                             return (
                                 <g key="steal3" className="roll-button" onClick={() => onAction({ type: 'STEAL', runnerId: state.bases.second! })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
-                                    <text x={x + item.width / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">STEAL 3RD</text>
-                                    <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">Spd {r?.speed ?? '?'} vs d20+Arm({arm})+5</text>
+                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
+                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">STEAL 3RD</text>
+                                    <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">Spd {r?.speed ?? '?'} vs d20+Arm({arm})+5</text>
                                 </g>
                             );
                         }
                         // skip
                         return (
                             <g key="skip" className="roll-button" onClick={() => onAction({ type: 'SKIP_SUB' })} cursor="pointer">
-                                <rect x={x} y={ROW1} width={item.width} height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
-                                <text x={x + item.width / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#ccc" fontWeight="normal" fontFamily="Impact">NO ACTION</text>
-                                <text x={x + item.width / 2} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,0.7)" fontFamily="Arial">Skip to defense</text>
+                                <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
+                                <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#ccc" fontWeight="normal" fontFamily="Impact">NO ACTION</text>
+                                <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,0.7)" fontFamily="Arial">Skip to defense</text>
                             </g>
                         );
                     })}
@@ -929,9 +946,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
             {/* Extra base offer phase: offense decides whether to send runners */}
             {!state.isOver && isMyTurn && state.phase === 'extra_base_offer' && state.extraBaseEligible && (
                 <g>
-                    <text x={CX} y={LABEL_Y} textAnchor="middle" fontSize="14" fill="#4ade80" fontWeight="normal" fontFamily="Arial">
-                        Send runners for extra bases?
-                    </text>
                     {(() => {
                         const runners = state.extraBaseEligible!;
                         const sendable = soloSendable(runners, state.bases);
@@ -945,11 +959,17 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                         const singleRowW = sendable.length * (btnW + gap) + (hasSendAll ? sendAllW + gap : 0) + holdW;
                         const MAX_W = MAX_ACTION_W;
                         const wrap = singleRowW > MAX_W;
+                        // Two full-height rows fill the bar, leaving no room
+                        // for the question above them (it was drawn under the
+                        // buttons); wrapped rows are shorter, under the label.
                         const rowGap = 6;
-                        const totalH = wrap ? 2 * ROW1_H + rowGap : ROW1_H;
-                        const startY = BOT_Y + (BOT_H - totalH) / 2;
+                        const rowH = wrap ? 66 : ROW1_H;
+                        const labelY = wrap ? BOT_Y + 16 : LABEL_Y;
+                        const startY = wrap ? BOT_Y + 22 : ROW1;
                         const row1Y = startY;
-                        const row2Y = wrap ? startY + ROW1_H + rowGap : startY;
+                        const row2Y = wrap ? startY + rowH + rowGap : startY;
+                        const titleDy = wrap ? 28 : 32;
+                        const subDy = wrap ? 50 : 56;
                         // Row 1: runner buttons
                         const row1W = wrap
                             ? sendable.length * btnW + (sendable.length - 1) * gap
@@ -970,9 +990,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             const bonusText = `${fb}\u2192${tb} Spd ${parts.join('')}=${target}`;
                             return (
                                 <g key={`ebo-${i}`} className="roll-button" onClick={() => onAction({ type: 'SEND_RUNNERS', runnerIds: [runner.runnerId] })} cursor="pointer">
-                                    <rect x={x} y={row1Y} width={btnW} height={ROW1_H} rx="6" fill="#4ade80" stroke="#6bff9a" strokeWidth="1.5"/>
-                                    <text x={x + btnW / 2} y={row1Y + 32} textAnchor="middle" fontSize="20" fill="#002" fontWeight="normal" fontFamily="Impact">SEND: {truncate(runner.runnerName, 14)}</text>
-                                    <text x={x + btnW / 2} y={row1Y + 56} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">{bonusText}</text>
+                                    <rect x={x} y={row1Y} width={btnW} height={rowH} rx="6" fill="#4ade80" stroke="#6bff9a" strokeWidth="1.5"/>
+                                    <text x={x + btnW / 2} y={row1Y + titleDy} textAnchor="middle" fontSize="20" fill="#002" fontWeight="normal" fontFamily="Impact">SEND: {truncate(runner.runnerName, 14)}</text>
+                                    <text x={x + btnW / 2} y={row1Y + subDy} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">{bonusText}</text>
                                 </g>
                             );
                         });
@@ -981,20 +1001,27 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                         let sx = wrap ? CX - row2W / 2 : bx;
                         const sendAllEl = hasSendAll ? (
                             <g className="roll-button" onClick={() => onAction({ type: 'SEND_RUNNERS', runnerIds: runners.map(r => r.runnerId) })} cursor="pointer">
-                                <rect x={sx} y={row2Y} width={sendAllW} height={ROW1_H} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
-                                <text x={sx + sendAllW / 2} y={row2Y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">SEND ALL</text>
-                                <text x={sx + sendAllW / 2} y={row2Y + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.75)" fontFamily="Arial">All runners advance</text>
+                                <rect x={sx} y={row2Y} width={sendAllW} height={rowH} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
+                                <text x={sx + sendAllW / 2} y={row2Y + titleDy} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">SEND ALL</text>
+                                <text x={sx + sendAllW / 2} y={row2Y + subDy + 2} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.75)" fontFamily="Arial">All runners advance</text>
                             </g>
                         ) : null;
                         if (hasSendAll) sx += sendAllW + gap;
                         const holdEl = (
                             <g className="roll-button" onClick={() => onAction({ type: 'HOLD_RUNNERS' })} cursor="pointer">
-                                <rect x={sx} y={row2Y} width={holdW} height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
-                                <text x={sx + holdW / 2} y={row2Y + 32} textAnchor="middle" fontSize="22" fill="#ccc" fontWeight="normal" fontFamily="Impact">HOLD RUNNERS</text>
-                                <text x={sx + holdW / 2} y={row2Y + 58} textAnchor="middle" fontSize="15" fill="rgba(204,204,204,0.75)" fontFamily="Arial">Stay at current bases</text>
+                                <rect x={sx} y={row2Y} width={holdW} height={rowH} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
+                                <text x={sx + holdW / 2} y={row2Y + titleDy} textAnchor="middle" fontSize="22" fill="#ccc" fontWeight="normal" fontFamily="Impact">HOLD RUNNERS</text>
+                                <text x={sx + holdW / 2} y={row2Y + subDy + 2} textAnchor="middle" fontSize="15" fill="rgba(204,204,204,0.75)" fontFamily="Arial">Stay at current bases</text>
                             </g>
                         );
-                        return (<>{runnerBtns}{sendAllEl}{holdEl}</>);
+                        return (
+                            <>
+                                <text x={CX} y={labelY} textAnchor="middle" fontSize="14" fill="#4ade80" fontWeight="normal" fontFamily="Arial">
+                                    Send runners for extra bases?
+                                </text>
+                                {runnerBtns}{sendAllEl}{holdEl}
+                            </>
+                        );
                     })()}
                 </g>
             )}

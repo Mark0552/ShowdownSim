@@ -359,6 +359,45 @@ describe('desktop G-icon rows stay on the board', () => {
         expect(gButton?.el.querySelector('rect')?.getAttribute('height')).toBe('28');
         expect(gButton?.text).toBe('USE G: Glove 1 (1B) | d20+IF(8+10) vs Spd 15');
     });
+
+    it('extra-base offer: wrapped onto two rows, the question stays above them', () => {
+        // Runners on third and first after a single, both with open bases
+        // ahead: two SEND buttons + SEND ALL + HOLD are too wide for one row.
+        const state = makeState({
+            phase: 'extra_base_offer', lastOutcome: 'S', bases: { first: 'a2', second: null, third: 'a1' },
+            extraBaseEligible: [
+                { runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 },
+                { runnerId: 'a2', runnerName: 'Hitter a2', fromBase: 'first', toBase: 'second', runnerSpeed: 15, targetWithBonuses: 15 },
+            ],
+        });
+        const { container, texts } = renderActions(state, 'svg', 'away');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a1', 'SEND: Hitter a2', 'SEND ALL', 'HOLD RUNNERS']);
+        expectOnBoard(container);
+    });
+
+    it('pre-at-bat: pinch-hit, pinch-run, SB icon and steal wrap instead of running off the left edge', () => {
+        const state = makeState({
+            phase: 'pre_atbat', bases: { first: 'a1', second: null, third: null },
+            awayTeam: team('a', {
+                lineup: SLOTS.map((slot, i) => hitter(`a${i + 1}`, slot, i === 0 ? { icons: ['SB'] } : {})),
+                bench: [hitter('aB', 'bench')],
+            }),
+        });
+        const { container, texts } = renderActions(state, 'svg', 'away');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['PINCH HIT', 'PINCH RUN', 'SB: Hitter a1', 'STEAL 2ND', 'NO ACTION']);
+        const rects = Array.from(container.querySelectorAll('g.roll-button > rect')).map(r => ({
+            x: Number(r.getAttribute('x')), w: Number(r.getAttribute('width')),
+            y: Number(r.getAttribute('y')), h: Number(r.getAttribute('height')),
+        }));
+        for (const r of rects) {
+            expect(r.x).toBeGreaterThanOrEqual(0);
+            expect(r.x + r.w).toBeLessThanOrEqual(820);
+            expect(r.y).toBeGreaterThanOrEqual(BAR_TOP);
+            expect(r.y + r.h).toBeLessThanOrEqual(BAR_BOTTOM);
+        }
+        // Substitutions on the first row, the steal choices on the second.
+        expect(new Set(rects.map(r => r.y)).size).toBe(2);
+    });
 });
 
 describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
