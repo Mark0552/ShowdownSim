@@ -207,6 +207,56 @@ describe('dice freeze', () => {
     });
 });
 
+describe('pitch readout after an inning-ending swing', () => {
+    // I bat (away) in the top of the 1st against a control-5 pitcher. The
+    // pitch beats my OB 10, and I strike out for the third out — the same
+    // update moves on to the bottom half: an OB-13 home hitter against the
+    // away team's control-2 pitcher.
+    const pitch = makeState({
+        outs: 2, phase: 'swing', lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 17,
+        usedPitcherChart: true, rollSequence: 1,
+        homeTeam: team('h', { pitcher: pitcher('hP', { control: 5 }) }),
+    });
+    const thirdOut = makeState({
+        halfInning: 'bottom', outs: 0, phase: 'pitch', lastRoll: 3, lastRollType: 'swing', lastPitchRoll: 12,
+        lastPitchTotal: 17, lastSwingRoll: 3, lastOutcome: 'SO', usedPitcherChart: true, rollSequence: 2,
+        homeTeam: team('h', {
+            pitcher: pitcher('hP', { control: 5 }),
+            lineup: SLOTS.map((slot, i) => hitter(`h${i + 1}`, slot, { onBase: 13 })),
+        }),
+        awayTeam: team('a', { currentBatterIndex: 1, pitcher: pitcher('aP', { control: 2 }) }),
+    });
+    const RED = '#e94560';
+
+    it('desktop: keeps the pitch equation, OB and colours of the at-bat that was played', () => {
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        rerender(<GameBoard {...boardProps(thirdOut, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+
+        const texts = Array.from(container.querySelectorAll('svg.game-board-svg text')).map(t => t.textContent);
+        expect(texts).toContain('12 + 5(C) = 17');
+        expect(texts).toContain('vs OB 10');
+        // Pitcher's advantage against me: red, as it was when the pitch landed.
+        expect(texts).toContain('PITCHER ADVANTAGE');
+        expect(container.querySelector('rect[width="356"]')?.getAttribute('fill')).toBe(RED);
+    });
+
+    it('mobile: the advantage indicator does not change sides while the swing is still spinning', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        const adv = () => container.querySelector('.gb-m-sb-result .adv');
+        expect(adv()?.textContent).toBe('PITCHER ADV');
+        expect(adv()?.classList.contains('bad')).toBe(true);
+
+        rerender(<GameBoard {...boardProps(thirdOut, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(700); });
+        expect(adv()?.textContent).toBe('PITCHER ADV');
+        expect(adv()?.classList.contains('bad')).toBe(true);
+    });
+});
+
 describe('pitcher IP readouts', () => {
     it('mobile: the sidebar card and the diamond agree on a series-fatigued reliever', () => {
         setViewport(true);

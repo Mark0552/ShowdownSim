@@ -569,12 +569,30 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
 
     const hasRunners = !!(state.bases.first || state.bases.second || state.bases.third);
 
+    // The matchup the last pitch was thrown in. The desktop dice panel keeps
+    // drawing the pitch (equation, "vs OB", advantage) next to the swing, but
+    // the swing's own state update has usually moved on: the server advances
+    // the batter with it and, on a third out, flips the half-inning — so the
+    // live batter, pitcher and batting side then belong to the NEXT at-bat.
+    const pitchMatchupRef = useRef<{
+        pitchRoll: number; pitchTotal: number;
+        control: number; onBase: number; iAmBatting: boolean;
+    } | null>(null);
+
     // Roll detection + freeze logic (ref-based to avoid useEffect timing race)
     const rollKey = state.rollSequence !== undefined
         ? `seq-${state.rollSequence}`
         : `${state.lastRollType}-${state.lastRoll}-${state.inning}-${state.halfInning}-${state.outs}-${battingTeam.currentBatterIndex}`;
     if (state.lastRoll && rollKey !== prevRollKeyRef.current) {
         prevRollKeyRef.current = rollKey;
+        if (state.lastRollType === 'pitch') {
+            // A pitch never ends the at-bat, so this is the one moment the
+            // live batter, pitcher and half are guaranteed to be the pitch's.
+            pitchMatchupRef.current = {
+                pitchRoll: state.lastPitchRoll, pitchTotal: state.lastPitchTotal,
+                control: pitcher.control || 0, onBase: batter.onBase, iAmBatting,
+            };
+        }
         if (!animatingRef.current) {
             animatingRef.current = true;
             setDiceAnimating(true);
@@ -968,8 +986,19 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const runner2 = getRunner('second');
     const runner3 = getRunner('third');
 
-
-
+    // Matchup for the dice panel's pitch readout: the one captured with the
+    // pitch while the panel is still showing that pitch (see
+    // pitchMatchupRef), otherwise live state (first render after a reload).
+    const pitchMatchup = pitchMatchupRef.current;
+    const dicePitch = (state.lastRollType === 'pitch' || state.lastRollType === 'swing')
+        && pitchMatchup
+        && pitchMatchup.pitchRoll === state.lastPitchRoll
+        && pitchMatchup.pitchTotal === state.lastPitchTotal
+        ? pitchMatchup
+        : { control: pitcher.control || 0, onBase: batter.onBase, iAmBatting };
+    // The mobile advantage indicator is held back until the dice settle, so
+    // it must be tinted for the half still on display, not the live one.
+    const iAmBattingOnDisplay = (displayHalfInning === 'top') === (myRole === 'away');
 
     if (isMobile) {
         return (
@@ -1136,7 +1165,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             } else {
                                 const pitcherAdv = !!state.usedPitcherChart;
                                 advLabel = pitcherAdv ? 'PITCHER ADV' : 'BATTER ADV';
-                                advKind = (pitcherAdv === !iAmBatting) ? 'good' : 'bad';
+                                advKind = (pitcherAdv === !iAmBattingOnDisplay) ? 'good' : 'bad';
                             }
                             return (
                                 <MobileResultBox
@@ -1398,14 +1427,14 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         triggerKey={rollKey}
                         onAnimationComplete={handleDiceComplete}
                         pitchRoll={state.lastPitchRoll}
-                        pitchControl={pitcher.control || 0}
+                        pitchControl={dicePitch.control}
                         fatiguePenalty={state.fatiguePenalty || 0}
                         controlModifier={state.lastPitchControlMod || 0}
                         pitchTotal={state.lastPitchTotal}
-                        batterOnBase={batter.onBase}
+                        batterOnBase={dicePitch.onBase}
                         usedPitcherChart={state.usedPitcherChart}
                         swingRoll={state.lastSwingRoll}
-                        iAmBatting={iAmBatting}
+                        iAmBatting={dicePitch.iAmBatting}
                     />
                 )}
 
