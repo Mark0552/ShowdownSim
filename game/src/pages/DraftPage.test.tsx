@@ -182,15 +182,46 @@ async function mountSetLineup() {
     return mounted;
 }
 
+/** Mount and bring the page to the picking phase with home (me) on the clock. */
+async function mountPicking(state: DraftState = draftState()) {
+    const mounted = await mountDraft();
+    mounted.socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+    mounted.socket.receive({ type: 'draft_state', state, turn: state.pickOrder[state.pickIndex] });
+    await screen.findByText(/Pick \d+ \/ 40/);
+    return mounted;
+}
+
+function poolCard(name: string): HTMLElement {
+    return within(document.querySelector('.draft-grid') as HTMLElement).getByText(name).closest('button') as HTMLElement;
+}
+const tooltip = () => document.querySelector('.card-tooltip');
+
+/** Hover long enough for a tooltip to appear, if one is going to. */
+function hoverAndWait(el: HTMLElement) {
+    fireEvent.mouseEnter(el);
+    act(() => { vi.advanceTimersByTime(1000); });
+}
+
+function stubViewport({ phone }: { phone: boolean }) {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: phone && query.includes('max-width: 899px'),
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+    }));
+}
+
 function row(title: 'Position Assignment' | 'Batting Order' | 'Starting Rotation'): HTMLElement {
     return screen.getByRole('heading', { name: title }).closest('section') as HTMLElement;
 }
 /** The slot box in a row that currently holds the named player. */
 function slotOf(rowEl: HTMLElement, playerName: string): HTMLElement {
-    return within(rowEl).getByText(playerName).closest('.setlineup-slot') as HTMLElement;
+    return cardOf(rowEl, playerName).closest('.setlineup-slot') as HTMLElement;
 }
 function cardOf(rowEl: HTMLElement, playerName: string): HTMLElement {
-    return within(rowEl).getByText(playerName).closest('.setlineup-slot-card') as HTMLElement;
+    // By the slot's own name label: an open tooltip repeats the name.
+    return within(rowEl).getByText(playerName, { selector: '.setlineup-slot-name' })
+        .closest('.setlineup-slot-card') as HTMLElement;
 }
 function labelOf(rowEl: HTMLElement, playerName: string): string {
     return slotOf(rowEl, playerName).querySelector('.setlineup-slot-label')!.textContent!;
@@ -375,5 +406,100 @@ describe('set-lineup screen', () => {
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
         expect(screen.queryByText(/cannot play/)).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Card tooltips
+// ---------------------------------------------------------------------------
+
+describe('card tooltips', () => {
+    test('hovering a pool card shows its tooltip after a delay and leaving hides it', async () => {
+        stubViewport({ phone: false });
+        await mountPicking();
+        vi.useFakeTimers();
+        const card = poolCard('Free Catcher');
+
+        fireEvent.mouseEnter(card);
+        expect(tooltip()).toBeNull();
+        act(() => { vi.advanceTimersByTime(400); });
+        expect(tooltip()).toHaveTextContent('Free Catcher');
+
+        fireEvent.mouseLeave(card);
+        expect(tooltip()).toBeNull();
+    });
+
+    test('clicking a pool card opens the confirm dialog without a tooltip on top of it', async () => {
+        stubViewport({ phone: false });
+        await mountPicking();
+        vi.useFakeTimers();
+        const card = poolCard('Free Catcher');
+
+        // A tap delivers mouseenter immediately followed by click.
+        fireEvent.mouseEnter(card);
+        fireEvent.click(card);
+        act(() => { vi.advanceTimersByTime(1000); });
+
+        expect(screen.getByText('Where does this player go?')).toBeInTheDocument();
+        expect(tooltip()).toBeNull();
+    });
+
+    test('on a phone-width screen no hover tooltip opens anywhere on the draft screen', async () => {
+        stubViewport({ phone: true });
+        const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
+        state.home.starterHitters = [starters[0].id];
+        await mountPicking(state);
+        vi.useFakeTimers();
+
+        hoverAndWait(poolCard('Free Catcher'));
+        expect(tooltip()).toBeNull();
+        for (const name of screen.getAllByText('Cal Catcher')) {
+            hoverAndWait(name);
+            expect(tooltip()).toBeNull();
+        }
+    });
+
+    test('roster names and pick history still show a tooltip on desktop', async () => {
+        stubViewport({ phone: false });
+        const state = draftState({ pickIndex: 1, picks: [{ pickNumber: 1, actor: 'home', cardId: starters[0].id, bucket: 'starterHitter' }] });
+        state.home.starterHitters = [starters[0].id];
+        await mountPicking(state);
+        vi.useFakeTimers();
+
+        const names = screen.getAllByText('Cal Catcher');
+        expect(names.length).toBeGreaterThanOrEqual(2); // roster panel + pick history
+        for (const name of names) {
+            hoverAndWait(name);
+            expect(tooltip()).toHaveTextContent('Cal Catcher');
+            fireEvent.mouseLeave(name);
+            expect(tooltip()).toBeNull();
+        }
+    });
+
+    test('set-lineup cards: tooltip on desktop hover, none on a phone, none once a card is picked', async () => {
+        stubViewport({ phone: false });
+        const desktop = await mountSetLineup();
+        vi.useFakeTimers();
+        hoverAndWait(cardOf(row('Batting Order'), 'Shay Short'));
+        expect(tooltip()).toHaveTextContent('Shay Short');
+        // Tapping picks the card; the tooltip gets out of the way.
+        fireEvent.click(cardOf(row('Batting Order'), 'Shay Short'));
+        expect(tooltip()).toBeNull();
+        hoverAndWait(cardOf(row('Batting Order'), 'Cal Catcher'));
+        expect(tooltip()).toBeNull();
+        // Read-only rows (bullpen, bench) have tooltips too.
+        fireEvent.click(document.querySelector('.setlineup-body') as HTMLElement);
+        hoverAndWait(screen.getByText('Ben One').closest('.setlineup-readonly-row') as HTMLElement);
+        expect(tooltip()).toHaveTextContent('Ben One');
+        vi.useRealTimers();
+        desktop.unmount();
+
+        FakeSocket.instances = [];
+        stubViewport({ phone: true });
+        await mountSetLineup();
+        vi.useFakeTimers();
+        hoverAndWait(cardOf(row('Batting Order'), 'Shay Short'));
+        hoverAndWait(screen.getByText('Ben One').closest('.setlineup-readonly-row') as HTMLElement);
+        expect(tooltip()).toBeNull();
     });
 });

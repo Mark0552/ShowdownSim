@@ -17,6 +17,8 @@ const WS_URL = 'wss://showdownsim-production.up.railway.app';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000;
 const HOVER_DELAY_MS = 400;
+/** Where the app switches to its phone layout (and CardTooltip to an overlay). */
+const PHONE_LAYOUT = '(max-width: 899px)';
 
 interface Props {
     gameId: string;
@@ -373,27 +375,45 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 // Sub-components
 // ===========================================================================
 
-/** Card with a 400ms hover tooltip and click handler. Used in the draft grid. */
-function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () => void; disabled: boolean }) {
-    const [hover, setHover] = useState(false);
+/**
+ * Delayed hover tooltip for one card element.
+ *
+ * Off on phone-width screens. Touch browsers fire mouseenter on a tap and no
+ * mouseleave after it, and at that width CardTooltip is a centred overlay
+ * that takes taps, so it would open over whatever the tap itself just opened
+ * with nothing to dismiss it. `hide` is also meant for the element's click
+ * handler, so that a click never leaves a tooltip pending behind it.
+ */
+function useHoverCard() {
+    const [open, setOpen] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onEnter = () => {
+    const show = useCallback(() => {
+        if (window.matchMedia?.(PHONE_LAYOUT).matches) return;
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onLeave = () => {
+        timer.current = setTimeout(() => setOpen(true), HOVER_DELAY_MS);
+    }, []);
+    const hide = useCallback(() => {
         if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
+        setOpen(false);
+    }, []);
     useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    return { open, show, hide };
+}
+
+/** Card with a hover tooltip and click handler. Used in the draft grid. */
+function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () => void; disabled: boolean }) {
+    const tip = useHoverCard();
     return (
         <>
             <button
                 className={`draft-card ${disabled ? 'disabled' : ''}`}
-                onClick={() => !disabled && onClick()}
+                onClick={() => {
+                    tip.hide();
+                    if (!disabled) onClick();
+                }}
                 disabled={disabled}
-                onMouseEnter={onEnter}
-                onMouseLeave={onLeave}
+                onMouseEnter={tip.show}
+                onMouseLeave={tip.hide}
             >
                 <img src={card.imagePath} alt={card.name} />
                 <div className="draft-card-meta">
@@ -401,34 +421,24 @@ function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () =>
                     <span className="draft-card-pts">{card.points} pts</span>
                 </div>
             </button>
-            {hover && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} />}
         </>
     );
 }
 
 /** Inline name span with hover tooltip — used in roster panels and pick history. */
 function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?: boolean }) {
-    const [hover, setHover] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onEnter = () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onLeave = () => {
-        if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    const tip = useHoverCard();
     return (
         <>
             <span
                 className={`draft-roster-name ${mine ? 'mine' : ''}`}
-                onMouseEnter={onEnter}
-                onMouseLeave={onLeave}
+                onMouseEnter={tip.show}
+                onMouseLeave={tip.hide}
             >
                 {card.name}{suffix ? <em> {suffix}</em> : null}
             </span>
-            {hover && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} />}
         </>
     );
 }
@@ -895,25 +905,17 @@ function DragSlot({
     label, slot, eligible, kind, pickedCard, onPick, onTapPlace,
     onDragStart, onDragEnd, onDrop, draggingNow,
 }: DragSlotProps) {
-    const [hover, setHover] = useState(false);
+    const tip = useHoverCard();
     const [over, setOver] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const isPicked = !!slot && pickedCard?.cardId === slot.card.id;
     const sameRowPicked = !!pickedCard && pickedCard.kind === kind;
     const isTapDropTarget = sameRowPicked && !isPicked && !!slot;
 
-    const onMouseEnter = () => {
-        if (draggingNow || pickedCard || !slot) return;
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onMouseLeave = () => {
-        if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
-    useEffect(() => { if (draggingNow || pickedCard) setHover(false); }, [draggingNow, pickedCard]);
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    // No tooltips while a card is being dragged or is picked for a tap-swap.
+    const busy = draggingNow || !!pickedCard;
+    const hideTip = tip.hide;
+    useEffect(() => { if (busy) hideTip(); }, [busy, hideTip]);
 
     /** Click handler for tap-to-select. Routes to pick or place based on
      *  whether something is already picked. Stop propagation so the
@@ -923,6 +925,7 @@ function DragSlot({
      *  valid swap as branches inside one function. */
     const handleCardClick = (e: React.MouseEvent) => {
         e.stopPropagation();
+        tip.hide();
         if (!slot) return;
         if (pickedCard) onTapPlace(slot.card.id);
         else onPick(slot.card.id);
@@ -951,8 +954,8 @@ function DragSlot({
                         onDragStart(slot.card.id);
                     }}
                     onDragEnd={onDragEnd}
-                    onMouseEnter={onMouseEnter}
-                    onMouseLeave={onMouseLeave}
+                    onMouseEnter={() => { if (!busy) tip.show(); }}
+                    onMouseLeave={tip.hide}
                 >
                     <img src={slot.card.imagePath} alt="" />
                     <div className="setlineup-slot-name">{slot.card.name}</div>
@@ -960,33 +963,23 @@ function DragSlot({
             ) : (
                 <div className="setlineup-slot-empty">empty</div>
             )}
-            {hover && slot && !pickedCard && <CardTooltip card={slot.card} />}
+            {tip.open && slot && !pickedCard && <CardTooltip card={slot.card} />}
         </div>
     );
 }
 
 function ReadonlyCardRow({ slot, tag }: { slot: RosterSlot; tag?: string }) {
-    const [hover, setHover] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onEnter = () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onLeave = () => {
-        if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    const tip = useHoverCard();
     return (
         <div
             className="setlineup-readonly-row"
-            onMouseEnter={onEnter}
-            onMouseLeave={onLeave}
+            onMouseEnter={tip.show}
+            onMouseLeave={tip.hide}
         >
             <img src={slot.card.imagePath} alt="" className="setlineup-thumb" />
             <span>{slot.card.name}</span>
             <span className="setlineup-readonly-tag">{tag || slot.assignedPosition}</span>
-            {hover && <CardTooltip card={slot.card} />}
+            {tip.open && <CardTooltip card={slot.card} />}
         </div>
     );
 }
