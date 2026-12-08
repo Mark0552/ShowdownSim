@@ -34,7 +34,7 @@ import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cors from 'cors';
 import { createClient } from '@supabase/supabase-js';
-import { initializeGame, processAction, whoseTurn } from './engine/index.js';
+import { initializeGame, applyAction, whoseTurn } from './engine/index.js';
 import { computeRunnerMovements } from './engine/movements.js';
 import {
     initializeDraft, applyDraftPick, isDraftComplete, whoseDraftTurn,
@@ -1215,14 +1215,22 @@ function handleAction(conn, msg) {
     // new state and room.state is only replaced on success, so a handler
     // that throws leaves the game where it was.
     const oldState = room.state;
-    let newState;
+    let result;
     try {
-        newState = processAction(oldState, action);
+        result = applyAction(oldState, action);
     } catch (err) {
         console.error(`Action '${actionType}' failed in phase '${oldState.phase}' (game ${room.gameId}):`, err);
         send(ws, { type: 'error', message: 'That action could not be processed.' });
         return;
     }
+    // The engine refused it (a substitute who may not enter yet, a runner
+    // who cannot go, a stale click). The game has not moved, so there is
+    // nothing to broadcast or save: only the sender hears about it.
+    if (result.refusal !== null) {
+        rejectAction(ws, result.refusal || 'That action is not available right now.');
+        return;
+    }
+    const newState = result.state;
     room.state = newState;
 
     // Compute runner movements for client animation

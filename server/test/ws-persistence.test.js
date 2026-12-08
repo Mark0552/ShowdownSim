@@ -351,6 +351,42 @@ describe('acting with cards the sender does not hold', () => {
         away.close();
     });
 
+    test('an action the engine refuses is answered to its sender alone and changes nothing', async () => {
+        const { gameId, home, away, state } = await seventhInningDefence();
+        const writesBefore = fake.gameWrites(gameId).length;
+        const row = fake.tables.games.find(g => g.id === gameId);
+
+        // The offence's bench player is not the defence's to field.
+        const alignment = Object.fromEntries(state.homeTeam.lineup.map(p => [p.assignedPosition, p.cardId]));
+        alignment.DH = state.awayTeam.bench[0].cardId;
+        for (let i = 0; i < 5; i++) home.action({ type: 'DEFENSE_SETUP_COMMIT', alignment });
+        // A bullpen card that does not exist: refused without a reason.
+        home.action({ type: 'PITCHING_CHANGE', bullpenCardId: 'nobody' });
+        await home.sync();
+        await away.sync();
+
+        const refusals = home.peek('action_rejected');
+        assert.equal(refusals.length, 6);
+        assert.match(refusals[0].message, /unknown card/);
+        assert.equal(typeof refusals[5].message, 'string');
+        assert.ok(refusals[5].message.length > 0, 'the sender is always told something');
+        assert.equal(home.peek('error').length, 0);
+        assert.equal(home.peek('game_state').length, 0);
+        assert.equal(away.peek('game_state').length + away.peek('action_rejected').length, 0, 'the opponent hears nothing');
+
+        // Nothing to save either: the log did not grow and no write went out.
+        await sleep(100);
+        assert.equal(fake.gameWrites(gameId).length, writesBefore);
+        assert.deepEqual(row.state.gameLog, state.gameLog);
+
+        // The game goes on from where it was.
+        home.action({ type: 'SKIP_SUB' });
+        const next = (await away.next('game_state')).state;
+        assert.equal(next.gameLog.filter(line => /rejected/i.test(line)).length, 0);
+        home.close();
+        away.close();
+    });
+
     test('the RP icon cannot be spent by a pitcher who lacks it, or under a made-up card id', async () => {
         const { home, away, state } = await seventhInningDefence();
         assert.deepEqual(state.homeTeam.pitcher.icons, [], 'the fixture starter has no RP icon');

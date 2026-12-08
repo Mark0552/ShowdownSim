@@ -9,10 +9,10 @@
  */
 
 import { getAllCards } from '../cards.js';
-import { initializeGame, processAction, whoseTurn } from '../engine/index.js';
+import { initializeGame, processAction, applyAction, whoseTurn } from '../engine/index.js';
 import { __setRollQueue, __rollQueueLength } from '../engine/dice.js';
 
-export { initializeGame, processAction, whoseTurn };
+export { initializeGame, processAction, applyAction, whoseTurn };
 
 export const HOME = 'home-user';
 export const AWAY = 'away-user';
@@ -143,6 +143,17 @@ export function withRolls(rolls, fn) {
 /** Apply one action with the given queued rolls (default: no dice expected). */
 export function act(state, action, rolls = []) {
     return withRolls(rolls, () => processAction(state, action));
+}
+
+/**
+ * How the engine refuses `action` in `state`: the reason it gives the
+ * sender, '' when it refuses without one, null when it applies the action.
+ * A refusal must also hand back the very state it was given.
+ */
+export function refusalOf(state, action) {
+    const { state: after, refusal } = withRolls([], () => applyAction(state, action));
+    if (refusal !== null && after !== state) throw new Error('refusalOf: a refused action returned a different state');
+    return refusal;
 }
 
 /** A fresh game before the starting-pitcher roll (phase 'sp_roll'). */

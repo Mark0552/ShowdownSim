@@ -4,6 +4,7 @@
 
 import { canBackupEnter, backupRejection, placeAtSlot, refreshDefense } from '../defense.js';
 import { addPitcherStat } from '../stats.js';
+import { refuse } from '../refusal.js';
 
 /** Archive a substituted-out player so the box score can still show their stats. */
 function archivePlayer(team, player) {
@@ -35,7 +36,7 @@ export function handlePinchHit(state, action) {
 
     // Backup player entry rule (unified)
     if (bench[benchIdx].isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
-        return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
+        refuse(backupRejection(battingSide === 'homeTeam'));
     }
 
     // The pinch hitter takes over the replaced player's position, fielding
@@ -76,7 +77,7 @@ export function handlePitchingChange(state, action) {
     // Can only bring in relievers/closers, not starters
     const newPitcherCandidate = bullpen[bpIdx];
     if (newPitcherCandidate.role === 'Starter') {
-        return { ...state, gameLog: [...state.gameLog, `Can only bring in relievers or closers (not starters)`] };
+        refuse(`Can only bring in relievers or closers (not starters)`);
     }
 
     // Starter can't be removed before inning 5 unless 10+ runs scored
@@ -84,7 +85,7 @@ export function handlePitchingChange(state, action) {
     const isStarter = team.pitcher.role === 'Starter' && team.pitcherEntryInning === 1;
     if (isStarter && state.inning < 5) {
         if (state.score[battingSide] < 10) {
-            return { ...state, gameLog: [...state.gameLog, `Starter can't be removed before inning 5 (unless 10+ runs scored)`] };
+            refuse(`Starter can't be removed before inning 5 (unless 10+ runs scored)`);
         }
     }
 
@@ -143,16 +144,16 @@ export function handlePinchRun(state, action) {
 
     const benchIdx = bench.findIndex(p => p.cardId === action.benchCardId);
     if (benchIdx === -1) {
-        return { ...state, gameLog: [...state.gameLog, 'Pinch runner not on bench'] };
+        refuse('Pinch runner not on bench');
     }
     const base = action.base;
     if (!['first', 'second', 'third'].includes(base)) return state;
     const runnerCardId = state.bases[base];
     if (!runnerCardId) {
-        return { ...state, gameLog: [...state.gameLog, `No runner on ${base} to replace`] };
+        refuse(`No runner on ${base} to replace`);
     }
     if (bench[benchIdx].isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
-        return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
+        refuse(backupRejection(battingSide === 'homeTeam'));
     }
 
     // Find the runner in the lineup and swap them out. A runner is always a

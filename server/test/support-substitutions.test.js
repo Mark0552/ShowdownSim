@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, battingTeam, fieldingTeam, currentBatter, whoseTurn } from './helpers.js';
+import { act, refusalOf, battingTeam, fieldingTeam, currentBatter, whoseTurn } from './helpers.js';
 import { plainGame, withRunners, playOutcome } from './atbat-fixtures.js';
 import { atPreAtBat, atDefenseSub, late } from './support-fixtures.js';
 
@@ -86,9 +86,9 @@ test('pinch-hitting for a player who is on base puts the substitute on that base
 test('a backup cannot pinch-hit before the 7th', () => {
     const scene = atPreAtBat(plainGame());
     const sub = battingTeam(scene).bench[0];
-    const after = act(scene, { type: 'PINCH_HIT', benchCardId: sub.cardId, lineupIndex: 0 });
-    assert.equal(battingTeam(after).lineup[0].cardId, currentBatter(scene).cardId);
-    assert.match(after.gameLog.at(-1), /Backup players cannot enter/);
+    const action = { type: 'PINCH_HIT', benchCardId: sub.cardId, lineupIndex: 0 };
+    assert.equal(act(scene, action), scene);
+    assert.match(refusalOf(scene, action), /Backup players cannot enter/);
 });
 
 // ---------------------------------------------------------------------------
@@ -111,15 +111,13 @@ test('a pinch runner takes the base, the lineup spot and the position', () => {
 test('a pinch run is refused for an empty base, an unknown base or an unknown bench card', () => {
     const scene = atPreAtBat(late(withRunners(plainGame(), { second: 6 })));
     const sub = battingTeam(scene).bench[0];
-    const unchanged = (action) => {
-        const after = act(scene, action);
-        assert.deepEqual(after.bases, scene.bases);
-        assert.deepEqual(battingTeam(after).lineup, battingTeam(scene).lineup);
-        assert.deepEqual(battingTeam(after).bench, battingTeam(scene).bench);
+    const refused = (action) => {
+        assert.equal(act(scene, action), scene);
+        return refusalOf(scene, action);
     };
-    unchanged({ type: 'PINCH_RUN', base: 'first', benchCardId: sub.cardId });
-    unchanged({ type: 'PINCH_RUN', base: 'home', benchCardId: sub.cardId });
-    unchanged({ type: 'PINCH_RUN', base: 'second', benchCardId: 'nobody' });
+    assert.match(refused({ type: 'PINCH_RUN', base: 'first', benchCardId: sub.cardId }), /No runner on first/);
+    assert.equal(refused({ type: 'PINCH_RUN', base: 'home', benchCardId: sub.cardId }), '');
+    assert.match(refused({ type: 'PINCH_RUN', base: 'second', benchCardId: 'nobody' }), /not on bench/);
 });
 
 // ---------------------------------------------------------------------------
@@ -190,14 +188,22 @@ test('a pitching change clears the departing pitcher\'s RP bonus', () => {
 
 test('a starter cannot be relieved before the 5th unless he has allowed 10 runs', () => {
     const scene = atDefenseSub({ ...plainGame(), inning: 4 });
-    const starter = fieldingTeam(scene).pitcher;
     const reliever = relieverOf(scene);
-    const refused = act(scene, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
-    assert.equal(fieldingTeam(refused).pitcher.cardId, starter.cardId);
+    const change = { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId };
+    assert.equal(act(scene, change), scene, 'the starter stays in');
+    assert.match(refusalOf(scene, change), /before inning 5/);
 
     const blowout = { ...scene, score: { home: 0, away: 10 } };
-    const allowed = act(blowout, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+    const allowed = act(blowout, change);
     assert.equal(fieldingTeam(allowed).pitcher.cardId, reliever.cardId);
+});
+
+test('another starter cannot be brought in from the bullpen', () => {
+    const scene = atDefenseSub(late(plainGame()));
+    const spare = fieldingTeam(scene).bullpen.find(p => p.role === 'Starter');
+    const change = { type: 'PITCHING_CHANGE', bullpenCardId: spare.cardId };
+    assert.equal(act(scene, change), scene);
+    assert.match(refusalOf(scene, change), /relievers or closers/);
 });
 
 test('a reliever is stamped with the inning and the lead he came in with', () => {

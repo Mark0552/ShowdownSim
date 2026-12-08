@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, findCard, whoseTurn } from './helpers.js';
+import { act, refusalOf, findCard, whoseTurn } from './helpers.js';
 import { plainGame } from './atbat-fixtures.js';
 import { atDefenseSub, late, alignmentOf, FIELD_SLOTS } from './support-fixtures.js';
 
@@ -68,10 +68,9 @@ test('two players trading positions keep their batting spots and get their own f
 test('a backup cannot be brought in before the 7th', () => {
     const scene = atDefenseSub(plainGame());
     const sub = scene.homeTeam.bench[0];
-    const alignment = { ...alignmentOf(scene.homeTeam), DH: sub.cardId };
-    const after = act(scene, { type: 'DEFENSE_SETUP_COMMIT', alignment });
-    assert.deepEqual(after.homeTeam.lineup, scene.homeTeam.lineup);
-    assert.match(after.gameLog.at(-1), /Backup players cannot enter/);
+    const commit = { type: 'DEFENSE_SETUP_COMMIT', alignment: { ...alignmentOf(scene.homeTeam), DH: sub.cardId } };
+    assert.equal(act(scene, commit), scene);
+    assert.match(refusalOf(scene, commit), /Backup players cannot enter/);
 });
 
 test('an out-of-position alignment is refused while a native one is possible', () => {
@@ -90,10 +89,9 @@ test('an out-of-position alignment is refused while a native one is possible', (
             }),
         },
     };
-    const alignment = { ...alignmentOf(pure.homeTeam), SS: cf.cardId, CF: ss.cardId };
-    const after = act(pure, { type: 'DEFENSE_SETUP_COMMIT', alignment });
-    assert.deepEqual(after.homeTeam.lineup, pure.homeTeam.lineup);
-    assert.match(after.gameLog.at(-1), /native arrangement exists/);
+    const commit = { type: 'DEFENSE_SETUP_COMMIT', alignment: { ...alignmentOf(pure.homeTeam), SS: cf.cardId, CF: ss.cardId } };
+    assert.equal(act(pure, commit), pure);
+    assert.match(refusalOf(pure, commit), /native arrangement exists/);
 });
 
 test('at a half-inning boundary the editor is forced once, then remembered', () => {
@@ -118,22 +116,24 @@ test('at a half-inning boundary the editor is forced once, then remembered', () 
 // Malformed commits
 // ---------------------------------------------------------------------------
 
-/** A commit that must leave both rosters exactly as they were, without throwing. */
+/**
+ * A commit that must change nothing at all, the game log included, and must
+ * not throw. Returns the reason the sender is given.
+ */
 function assertRefused(scene, alignment) {
-    const after = act(scene, { type: 'DEFENSE_SETUP_COMMIT', alignment });
-    assert.deepEqual(after.homeTeam, scene.homeTeam);
-    assert.deepEqual(after.awayTeam, scene.awayTeam);
-    assert.equal(after.phase, scene.phase);
+    const commit = { type: 'DEFENSE_SETUP_COMMIT', alignment };
+    assert.equal(act(scene, commit), scene);
+    return refusalOf(scene, commit);
 }
 
 test('an alignment with a missing slot, a duplicate card or an unknown card is refused', () => {
     const scene = defenseScene();
     const good = alignmentOf(scene.homeTeam);
     const { CF: _dropped, ...missing } = good;
-    assertRefused(scene, missing);
-    assertRefused(scene, { ...good, CF: good.SS });
-    assertRefused(scene, { ...good, CF: 'no-such-card' });
-    assertRefused(scene, { ...good, CF: scene.awayTeam.bench[0].cardId });
+    assert.match(assertRefused(scene, missing), /CF unfilled/);
+    assert.match(assertRefused(scene, { ...good, CF: good.SS }), /duplicate card/);
+    assert.match(assertRefused(scene, { ...good, CF: 'no-such-card' }), /unknown card/);
+    assert.match(assertRefused(scene, { ...good, CF: scene.awayTeam.bench[0].cardId }), /unknown card/);
 });
 
 test('an alignment that is not an object is refused', () => {

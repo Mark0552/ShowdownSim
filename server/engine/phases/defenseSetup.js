@@ -9,6 +9,7 @@
 import { fieldingPenalty } from '../fielding.js';
 import { validPossible, canBackupEnter, backupRejection, placeAtSlot, refreshDefense } from '../defense.js';
 import { enterPreAtBat } from './substitutions.js';
+import { refuse } from '../refusal.js';
 
 const ALL_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
 
@@ -104,13 +105,13 @@ export function handleDefenseSetupCommit(state, action) {
     for (const slotKey of ALL_SLOTS) {
         const cardId = alignment[slotKey];
         if (!cardId) {
-            return { ...state, gameLog: [...state.gameLog, `Defense setup rejected: ${slotKey} unfilled`] };
+            refuse(`Defense setup rejected: ${slotKey} unfilled`);
         }
         if (!byId.has(cardId)) {
-            return { ...state, gameLog: [...state.gameLog, `Defense setup rejected: unknown card`] };
+            refuse(`Defense setup rejected: unknown card`);
         }
         if (slotOfCard.has(cardId)) {
-            return { ...state, gameLog: [...state.gameLog, `Defense setup rejected: duplicate card`] };
+            refuse(`Defense setup rejected: duplicate card`);
         }
         slotOfCard.set(cardId, slotKey);
     }
@@ -119,7 +120,7 @@ export function handleDefenseSetupCommit(state, action) {
     for (const cardId of slotOfCard.keys()) {
         if (!oldLineupIds.has(cardId)) {
             if (byId.get(cardId).isBackup && !canBackupEnter(state, isHome)) {
-                return { ...state, gameLog: [...state.gameLog, backupRejection(isHome)] };
+                refuse(backupRejection(isHome));
             }
         }
     }
@@ -177,7 +178,7 @@ export function handleDefenseSetupCommit(state, action) {
             const card = byId.get(alignment[slotKey]);
             const { penalty } = fieldingPenalty(card, slotKey);
             if (penalty < 0) {
-                return { ...state, gameLog: [...state.gameLog, 'Defense setup rejected: a valid native arrangement exists — fix OOP positions'] };
+                refuse('Defense setup rejected: a valid native arrangement exists — fix OOP positions');
             }
         }
     }
