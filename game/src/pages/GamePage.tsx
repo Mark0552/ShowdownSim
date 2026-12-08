@@ -806,6 +806,7 @@ export default function GamePage({ gameId, onBack }: Props) {
                     myReadyForNext={myRole ? readyNext[myRole] : false}
                     oppReadyForNext={myRole ? readyNext[myRole === 'home' ? 'away' : 'home'] : false}
                     onToggleReadyForNext={toggleReadyForNext}
+                    opponentDisconnected={opponentDisconnected && !gameState.isOver}
                 />
             </BoardErrorBoundary>
             {connectionLost && (
@@ -895,14 +896,15 @@ function DisconnectModal({ onExit }: { onExit: () => void }) {
     return (
         <div style={{
             position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)',
-            background: 'rgba(10,20,40,0.95)', border: '2px solid #d4a018', borderRadius: '10px',
+            // Opaque: the result box behind it showed through at 95%.
+            background: '#0a1428', border: '2px solid #d4a018', borderRadius: '10px',
             padding: '20px 30px', zIndex: 2600, textAlign: 'center', minWidth: 280,
         }}>
             <div style={{ color: '#d4a018', fontSize: '16px', fontWeight: 'bold', marginBottom: '8px' }}>Opponent Disconnected</div>
             <div style={{ color: '#8aade0', fontSize: '13px' }}>
                 Waiting for them to reconnect&hellip; ({Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')})
             </div>
-            <div style={{ color: '#4a6a90', fontSize: '11px', marginTop: '8px' }}>
+            <div style={{ color: '#8aade0', fontSize: '13px', marginTop: '8px' }}>
                 The game will resume when they return.
             </div>
             {canBail && (

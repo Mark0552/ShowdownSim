@@ -65,6 +65,8 @@ interface Props {
     myReadyForNext?: boolean;
     oppReadyForNext?: boolean;
     onToggleReadyForNext?: () => void;
+    /** The opponent's connection is gone (GamePage shows its own notice). */
+    opponentDisconnected?: boolean;
 }
 
 /** React key for a runner overlay. RunnerAnimOverlay builds its path and
@@ -527,7 +529,7 @@ export default function GameBoard(props: Props) {
     return <GameBoardInner {...props} />;
 }
 
-function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
+function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext, opponentDisconnected }: Props) {
     const [hoveredPlayer, setHoveredPlayer] = useState<PlayerSlot | null>(null);
     const [showAwayBullpen, setShowAwayBullpen] = useState(false);
     const [showHomeBullpen, setShowHomeBullpen] = useState(false);
@@ -1348,6 +1350,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             onExit={onExit}
                             onShowBoxScore={() => setShowStats(true)}
                             recentLog={displayedGameLog.slice(-3)}
+                            opponentDisconnected={opponentDisconnected}
                         />
                     </div>
                 </div>
@@ -1527,6 +1530,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     onToggleReadyForNext={onToggleReadyForNext}
                     oppName={myRole === 'home' ? awayName : homeName}
                     onExit={onExit}
+                    opponentDisconnected={opponentDisconnected}
                 />
 
                 {/* DICE SECTION (26%: x=820..1180) — spinner + settled display */}

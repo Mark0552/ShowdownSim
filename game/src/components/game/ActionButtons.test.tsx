@@ -584,4 +584,18 @@ describe('mobile waiting bar', () => {
         expect(c.querySelector('.gb-m-actions-log')).toBeNull();
         expect(c.querySelector('.gb-m-actions-wait')?.textContent).toBe('Batter swinging...');
     });
+
+    it('says the opponent is gone rather than what they would be doing', () => {
+        const state = makeState({ phase: 'swing' });
+        const props = {
+            state, myRole: 'home' as const, isMyTurn: false, onAction: vi.fn(),
+            battingTeam: state.awayTeam, fieldingTeam: state.homeTeam, hasRunners: false,
+            outcomeNames: {}, onShowSubPanel: vi.fn(), opponentDisconnected: true,
+        };
+        const phone = render(<ActionButtons layout="html" {...props} />).container;
+        expect(phone.querySelector('.gb-m-actions-wait')?.textContent).toBe('Waiting for opponent to reconnect...');
+        const desktop = render(<svg><ActionButtons {...props} /></svg>).container;
+        expect(desktop.textContent).toContain('Waiting for opponent to reconnect...');
+        expect(desktop.textContent).not.toContain('Batter swinging...');
+    });
 });

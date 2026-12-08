@@ -13,6 +13,7 @@ vi.mock('../components/game/GameBoard', () => ({
             <div
                 data-testid="board"
                 data-my-turn={String(props.isMyTurn)}
+                data-opponent-away={String(!!props.opponentDisconnected)}
                 data-series={JSON.stringify(props.seriesInfo ?? null)}
                 data-my-ready={String(!!props.myReadyForNext)}
                 data-movements={JSON.stringify(props.pendingMovements ?? [])}
@@ -602,10 +603,12 @@ describe('GamePage opponent presence', () => {
 
         act(() => ws.receive({ type: 'player_left', userId: 'away-id' }));
         expect(board().getAttribute('data-my-turn')).toBe('false');
+        expect(board().getAttribute('data-opponent-away')).toBe('true');
         expect(screen.getByText('Opponent Disconnected')).toBeTruthy();
 
         act(() => ws.receive({ type: 'player_joined', userId: 'away-id' }));
         expect(board().getAttribute('data-my-turn')).toBe('true');
+        expect(board().getAttribute('data-opponent-away')).toBe('false');
     });
 });
 
