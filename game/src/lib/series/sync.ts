@@ -28,7 +28,8 @@ function sameRelieverBucket(a: Record<string, number[]> = {}, b: Record<string, 
     return keys.every(k => {
         const x = a[k];
         const y = b[k];
-        return Array.isArray(y) && x.length === y.length && x.every((n, i) => n === y[i]);
+        return Array.isArray(x) && Array.isArray(y)
+            && x.length === y.length && x.every((n, i) => n === y[i]);
     });
 }
 
