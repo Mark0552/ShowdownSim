@@ -1111,7 +1111,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     log and teams, like the board behind them: live ones
                     would show a roll's result while its die is still
                     spinning. */}
-                {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
+                {showFullLog && <GameLogOverlay follow gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
                 {showDiceRolls && <DiceRollsOverlay gameLog={displayedGameLog} homeName={homeName} awayName={awayName} myRole={myRole} onClose={() => setShowDiceRolls(false)} />}
                 {showStats && (
                     <div className="overlay-panel box-score-panel">
@@ -1572,7 +1572,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} myRole={myRole} />
 
             {/* Frozen log and teams, as on mobile: see there. */}
-            {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
+            {showFullLog && <GameLogOverlay follow gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
             {showDiceRolls && (
                 <DiceRollsOverlay
                     gameLog={displayedGameLog}

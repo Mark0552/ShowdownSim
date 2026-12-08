@@ -4,6 +4,11 @@ import './GameBoard.css';
 interface GameLogOverlayProps {
     gameLog: string[];
     onClose: () => void;
+    /** The live log of a game in progress: open on the latest play and keep
+     *  up with new ones while the view is at the bottom. Without it (a
+     *  finished game read back from the stats page) the log opens at the
+     *  first line, like any other document. */
+    follow?: boolean;
 }
 
 /**
@@ -57,17 +62,17 @@ const KIND_CLASS: Partial<Record<LogKind, string>> = {
 const FOLLOW_THRESHOLD = 40;
 
 /** Game log overlay — scrolling play-by-play */
-export default function GameLogOverlay({ gameLog, onClose }: GameLogOverlayProps) {
+export default function GameLogOverlay({ gameLog, onClose, follow = false }: GameLogOverlayProps) {
     const bodyRef = useRef<HTMLDivElement>(null);
-    // True while the view sits at the newest entry. Starts true so the log
-    // opens on the latest play; reading back through the game turns it off
-    // so arriving plays do not yank the view away.
+    // True while the view sits at the newest entry. Starts true so the live
+    // log opens on the latest play; reading back through the game turns it
+    // off so arriving plays do not yank the view away.
     const followingRef = useRef(true);
 
     useLayoutEffect(() => {
         const el = bodyRef.current;
-        if (el && followingRef.current) el.scrollTop = el.scrollHeight;
-    }, [gameLog.length]);
+        if (el && follow && followingRef.current) el.scrollTop = el.scrollHeight;
+    }, [gameLog.length, follow]);
 
     const handleScroll = () => {
         const el = bodyRef.current;
