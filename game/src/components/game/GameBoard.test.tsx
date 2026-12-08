@@ -258,6 +258,69 @@ describe('pitch readout after an inning-ending swing', () => {
     });
 });
 
+describe('inning-ending defensive plays on mobile', () => {
+    // The server keeps the play's pending result through the half-inning
+    // flip (it is cleared by the next pitch), so the board can still show
+    // what ended the inning.
+    const before = makeState({
+        outs: 1, phase: 'gb_decision', lastRoll: 4, lastRollType: 'swing', lastSwingRoll: 4, lastOutcome: 'GB',
+        rollSequence: 1, bases: { first: 'a1', second: null, third: null },
+        awayTeam: team('a', { currentBatterIndex: 1 }),
+    });
+
+    it('shows the double play that ended the half in the fielding team\'s box', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(before)} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+
+        const doublePlay = makeState({
+            halfInning: 'bottom', outs: 0, phase: 'pitch', lastRoll: 11, lastRollType: 'fielding', lastOutcome: 'GB',
+            rollSequence: 2, awayTeam: team('a', { currentBatterIndex: 2 }),
+            pendingDpResult: { roll: 11, defenseTotal: 19, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' },
+        });
+        rerender(<GameBoard {...boardProps(doublePlay)} />);
+
+        // Home fielded the top half: its roll, in my (bottom) box, with the
+        // math on show while the settled value is held.
+        act(() => { vi.advanceTimersByTime(700); });
+        const myBox = container.querySelector('.gb-m-side-bot .gb-m-sb-roll');
+        expect(myBox?.querySelector('.label')?.textContent).toBe('FIELD');
+        expect(myBox?.querySelector('.eq')?.textContent).toBe('+ 8(IF)');
+        expect(myBox?.querySelector('.vs')?.textContent).toBe('vs SPD 15');
+
+        act(() => { vi.advanceTimersByTime(600); });
+        const outcome = container.querySelector('.gb-m-sb-result .outcome');
+        expect(outcome?.textContent).toBe('DOUBLE PLAY');
+        expect(outcome?.classList.contains('good')).toBe(true);
+    });
+
+    it('shows a caught stealing that ended the half', () => {
+        setViewport(true);
+        const stealing = makeState({
+            outs: 2, phase: 'steal_resolve', rollSequence: 1, bases: { first: 'a1', second: null, third: null },
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(stealing, { myRole: 'away' })} />);
+        const caught = makeState({
+            halfInning: 'bottom', outs: 0, phase: 'pitch', lastRoll: 16, lastRollType: 'steal', rollSequence: 2,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+            pendingStealResult: { runnerId: 'a1', runnerName: 'Hitter a1', roll: 16, defenseTotal: 19, runnerSpeed: 15, safe: false, goldGloveUsed: false },
+        });
+        rerender(<GameBoard {...boardProps(caught, { myRole: 'away' })} />);
+
+        // The away player was running: the catcher's throw is the opponent's roll.
+        act(() => { vi.advanceTimersByTime(700); });
+        const oppBox = container.querySelector('.gb-m-side-top .gb-m-sb-roll');
+        expect(oppBox?.querySelector('.label')?.textContent).toBe('CATCH');
+        expect(oppBox?.querySelector('.total-big')?.textContent).toBe('= 19');
+
+        act(() => { vi.advanceTimersByTime(600); });
+        const outcome = container.querySelector('.gb-m-sb-result .outcome');
+        expect(outcome?.textContent).toBe('CAUGHT STEALING');
+        expect(outcome?.classList.contains('bad')).toBe(true);
+    });
+});
+
 describe('scoreboard during a scoring roll', () => {
     const pitch = makeState({
         phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1,
