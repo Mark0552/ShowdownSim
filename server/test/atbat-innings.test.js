@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, fieldingTeam, battingTeam } from './helpers.js';
 import { plainGame, withRunners, playOutcome, giveIcon } from './atbat-fixtures.js';
+import { endHalfInning } from '../engine/phases/baserunning.js';
 
 /** Strike out the side, returning the state at the start of the next half. */
 function strikeOutSide(state) {
@@ -23,6 +24,22 @@ test('the batting order moves on when the third out ends a plate appearance', ()
     const after = strikeOutSide(start);
     assert.equal(after.halfInning, 'bottom');
     assert.equal(after.awayTeam.currentBatterIndex, 3);
+});
+
+test('a third out made during a plate appearance leaves the batter due up next time', () => {
+    // Cleanup hitter at the plate, two outs, a runner is put out on the bases.
+    const start = withRunners(plainGame(), { first: 1 });
+    const midAtBat = {
+        ...start, outs: 3,
+        awayTeam: { ...start.awayTeam, currentBatterIndex: 3 },
+    };
+    const kept = endHalfInning(midAtBat, { batterCompleted: false });
+    assert.equal(kept.halfInning, 'bottom');
+    assert.equal(kept.outs, 0);
+    assert.equal(kept.awayTeam.currentBatterIndex, 3, 'he never finished his turn at bat');
+
+    const completed = endHalfInning(midAtBat);
+    assert.equal(completed.awayTeam.currentBatterIndex, 4, 'default: the batter made the out');
 });
 
 // ---------------------------------------------------------------------------

@@ -237,10 +237,20 @@ export function advanceBatter(state) {
     });
 }
 
-export function endHalfInning(state) {
+/**
+ * End the half-inning after the third out.
+ *
+ * `batterCompleted` says whether the batter at the plate finished his plate
+ * appearance on this play. It is false when the third out is made on the
+ * bases mid plate appearance (a caught stealing): that batter has not had
+ * his turn, so he leads off the team's next turn at bat.
+ */
+export function endHalfInning(state, { batterCompleted = true } = {}) {
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     const battingTeam = { ...state[battingSide] };
-    battingTeam.currentBatterIndex = (battingTeam.currentBatterIndex + 1) % 9;
+    if (batterCompleted) {
+        battingTeam.currentBatterIndex = (battingTeam.currentBatterIndex + 1) % 9;
+    }
 
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     let fieldingTeam = { ...state[fieldingSide] };
