@@ -172,6 +172,39 @@ test('an intentional walk with the bases loaded in the bottom of the 9th ends th
     assert.equal(after.gameLog.at(-1), 'Walk-off intentional walk! Home team wins!');
 });
 
+test("a walk-off still credits the pitcher with the outs he got in the final inning", () => {
+    // A reliever enters in the bottom of the 9th, strikes out two, then
+    // gives up the game-ending home run.
+    let state = bottomOfNinth();
+    const reliever = fieldingTeam(state).bullpen.find(p => p.role === 'Reliever');
+    if (state.phase === 'pre_atbat') state = act(state, { type: 'SKIP_SUB' });
+    state = act(state, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+    state = playOutcome(state, 'SO');
+    state = playOutcome(state, 'SO');
+    state = playOutcome(state, 'HR');
+
+    assert.equal(state.isOver, true);
+    assert.equal(state.gameLog.at(-1), 'Walk-off! Home team wins!');
+    const line = pitcherLine(state, 'awayTeam', reliever.cardId);
+    assert.deepEqual({ ip: line.ip, r: line.r, bf: line.bf }, { ip: 2, r: 1, bf: 3 });
+    assert.equal(state.awayTeam.outsRecordedByCurrentPitcher, 0);
+});
+
+test('a game that ends on the third out credits the final inning once', () => {
+    // Top of the 9th, home team ahead: three outs end the game.
+    const base = plainGame();
+    let state = {
+        ...base, inning: 9, score: { home: 1, away: 0 },
+        homeTeam: { ...base.homeTeam, runsPerInning: [1, 0, 0, 0, 0, 0, 0, 0] },
+        awayTeam: { ...base.awayTeam, runsPerInning: Array(9).fill(0) },
+    };
+    const pitcher = fieldingTeam(state).pitcher;
+    for (let i = 0; i < 3; i++) state = playOutcome(state, 'SO');
+    assert.equal(state.isOver, true);
+    assert.equal(state.winnerId, state.homeTeam.userId);
+    assert.equal(pitcherLine(state, 'homeTeam', pitcher.cardId).ip, 3);
+});
+
 test('a walk-off hit ends the game without offering extra bases', () => {
     const state = bottomOfNinth({ second: 5, third: 6 });
     const after = playOutcome(state, 'S');

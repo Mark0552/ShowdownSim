@@ -237,8 +237,24 @@ function isWalkOff(state) {
     return state.inning >= 9 && state.halfInning === 'bottom' && state.score.home > state.score.away;
 }
 
+/**
+ * Final state of a finished game. Innings pitched are normally banked by
+ * endHalfInning, which a walk-off never reaches, so the pitcher on the mound
+ * is credited here with the outs he recorded in the unfinished half-inning.
+ */
 function gameOver(state, winnerId, logLine) {
-    return { ...state, phase: 'game_over', isOver: true, winnerId, gameLog: [...state.gameLog, logLine] };
+    const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
+    let fieldingTeam = state[fieldingSide];
+    const unbankedOuts = fieldingTeam.outsRecordedByCurrentPitcher || 0;
+    if (unbankedOuts > 0) {
+        fieldingTeam = addPitcherStat(fieldingTeam, fieldingTeam.pitcher.cardId, 'ip', unbankedOuts);
+        fieldingTeam = { ...fieldingTeam, outsRecordedByCurrentPitcher: 0 };
+    }
+    return {
+        ...state, [fieldingSide]: fieldingTeam,
+        phase: 'game_over', isOver: true, winnerId,
+        gameLog: [...state.gameLog, logLine],
+    };
 }
 
 /**
