@@ -13,10 +13,11 @@ export function computeRunnerMovements(oldState, newState) {
     const newBases = newState.bases || {};
     const basesChanged = oldBases.first !== newBases.first || oldBases.second !== newBases.second || oldBases.third !== newBases.third;
 
-    const oldBattingSide = oldState.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-    const oldTeam = oldState[oldBattingSide];
-    const newBattingSide = newState.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-    const newTeam = newState[newBattingSide];
+    // The team that was at bat for this action, before and after it. After a
+    // third out it is no longer the team at bat, but these are its runners.
+    const battingSide = oldState.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
+    const oldTeam = oldState[battingSide];
+    const newTeam = newState[battingSide];
     if (!oldTeam?.lineup) return [];
 
     const side = oldState.halfInning === 'top' ? 'away' : 'home';
@@ -50,19 +51,38 @@ export function computeRunnerMovements(oldState, newState) {
         return (fromIdx >= 0 && toIdx > fromIdx) ? toIdx - fromIdx : 1;
     };
 
-    // Get the batter who just acted (previous batter, since currentBatterIndex may have advanced)
-    const getPrevBatter = () => {
-        // Use the team from the same half-inning as the old state
-        const sameHalf = oldState.halfInning === newState.halfInning;
-        const team = sameHalf ? (newState[newBattingSide] || oldTeam) : oldTeam;
-        if (sameHalf) {
-            const idx = (team.currentBatterIndex || 1) - 1;
-            return team.lineup[idx < 0 ? team.lineup.length - 1 : idx];
-        }
-        // Half-inning switched — the batter was from the OLD batting team
-        const idx = (oldTeam.currentBatterIndex || 1) - 1;
-        return oldTeam.lineup[idx < 0 ? oldTeam.lineup.length - 1 : idx];
-    };
+    // The batter of this play. The batting order only moves on once a plate
+    // appearance is over, so the old state still points at him, whichever
+    // inning or phase the new state is in.
+    const batter = oldTeam.lineup[oldTeam.currentBatterIndex];
+    // He can be put out at the plate, or come around to score, only on the
+    // action that completes his plate appearance. Steals, throws at runners
+    // and substitutions change the outs or the bases without involving him.
+    const plateAppearances = (team) => team?.batterStats?.[batter?.cardId]?.pa || 0;
+    const batterResolved = !!batter && plateAppearances(newTeam) > plateAppearances(oldTeam);
+    const batterOffBase = !!batter && !BASE_KEYS.some(b => newBases[b] === batter.cardId);
+
+    // A substitution swaps the card on a base without anybody running: the
+    // replaced runner leaves the game and the pinch runner starts on the base.
+    const oldLineupIds = new Set(oldTeam.lineup.map(p => p.cardId));
+    const newLineupIds = new Set((newTeam?.lineup || []).map(p => p.cardId));
+    const leftTheGame = (cardId) => oldLineupIds.has(cardId) && !newLineupIds.has(cardId);
+    const cameIntoTheGame = (cardId) => !oldLineupIds.has(cardId) && newLineupIds.has(cardId);
+
+    // When the third out ends the inning every base empties at once. Only a
+    // runner the play itself put out is shown going down; the rest were left
+    // on base. The fielding result this action produced says who that was.
+    const inningOver = newState.halfInning !== oldState.halfInning
+        || newState.inning !== oldState.inning
+        || newState.outs >= 3;
+    const resultOfThisAction = (key) => (newState[key] && newState[key] !== oldState[key] ? newState[key] : null);
+    const putOut = new Set();
+    for (const key of ['pendingStealResult', 'pendingExtraBaseResult']) {
+        const result = resultOfThisAction(key);
+        if (result && result.safe === false) putOut.add(result.runnerId);
+    }
+    // A double-play attempt always forces the runner from 1st at 2nd.
+    if (resultOfThisAction('pendingDpResult')?.choice === 'dp' && oldBases.first) putOut.add(oldBases.first);
 
     // === SECTION 1: Existing runners that moved ===
     // Iterate LEAD runner first (3rd → 2nd → 1st). Runners can't pass each
@@ -76,6 +96,7 @@ export function computeRunnerMovements(oldState, newState) {
             const cardId = oldBases[fromBase];
             if (!cardId) continue;
             if (newBases[fromBase] === cardId) continue;
+            if (leftTheGame(cardId)) continue;
             const toBase = BASE_KEYS.find(b => newBases[b] === cardId);
             const player = findPlayer(cardId);
             const imagePath = player?.imagePath || '';
@@ -85,10 +106,13 @@ export function computeRunnerMovements(oldState, newState) {
             } else if (runsToAccount > 0) {
                 runsToAccount--;
                 movements.push({ cardId, imagePath, fromBase, toBase: 'scored', segments: countSegments(fromBase, 'scored') });
-            } else {
+            } else if (putOut.has(cardId) || !inningOver) {
                 const fromIdx = BASE_ORDER.indexOf(fromBase);
                 const nextBase = fromIdx >= 0 && fromIdx < BASE_ORDER.length - 1 ? BASE_ORDER[fromIdx + 1] : 'scored';
                 movements.push({ cardId, imagePath, fromBase, toBase: 'out', outTarget: nextBase, segments: 1 });
+            } else {
+                // Left on base when the inning ended.
+                continue;
             }
             movedIds.add(cardId);
         }
@@ -100,6 +124,7 @@ export function computeRunnerMovements(oldState, newState) {
             if (movedIds.has(cardId)) continue;
             const wasOnBase = BASE_KEYS.some(b => oldBases[b] === cardId);
             if (wasOnBase) continue;
+            if (cameIntoTheGame(cardId)) continue;
             const player = findPlayer(cardId);
             const imagePath = player?.imagePath || '';
             const segments = countSegments('home', toBase);
@@ -110,28 +135,22 @@ export function computeRunnerMovements(oldState, newState) {
 
     // === SECTION 2: Batter scoring (HR — not on any base after, runs increased) ===
     // This is OUTSIDE the basesChanged gate to handle solo HRs (empty bases before and after)
-    if (runsToAccount > 0) {
-        const prevBatter = getPrevBatter();
-        if (prevBatter && !movedIds.has(prevBatter.cardId) && !BASE_KEYS.some(b => newBases[b] === prevBatter.cardId)) {
-            movements.push({ cardId: prevBatter.cardId, imagePath: prevBatter.imagePath || '', fromBase: 'home', toBase: 'scored', segments: 4 });
-            movedIds.add(prevBatter.cardId);
-        }
+    if (batterResolved && runsToAccount > 0 && !movedIds.has(batter.cardId) && batterOffBase) {
+        movements.push({ cardId: batter.cardId, imagePath: batter.imagePath || '', fromBase: 'home', toBase: 'scored', segments: 4 });
+        movedIds.add(batter.cardId);
     }
 
     // === SECTION 3: Batter out (not on any base, outs increased) ===
     // Handles: SO, PU, FB, GB (simple + all decisions), SAC bunt, DP batter out
-    if (newState.outs > oldState.outs || newState.halfInning !== oldState.halfInning) {
-        const prevBatter = getPrevBatter();
-        if (prevBatter && !movedIds.has(prevBatter.cardId) && !BASE_KEYS.some(b => newBases[b] === prevBatter.cardId)) {
-            const outcome = newState.lastOutcome || oldState.lastOutcome;
-            // SO only: fade at home (strikeout looking). Everything else: run toward 1st and fade.
-            const isAtHomeOut = outcome === 'SO';
-            if (isAtHomeOut) {
-                movements.push({ cardId: prevBatter.cardId, imagePath: prevBatter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'home', segments: 0 });
-            } else {
-                // GB/SAC/DP: batter ran toward 1st but was thrown out
-                movements.push({ cardId: prevBatter.cardId, imagePath: prevBatter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'first', segments: 1 });
-            }
+    if (batterResolved && (newState.outs > oldState.outs || inningOver) && !movedIds.has(batter.cardId) && batterOffBase) {
+        const outcome = newState.lastOutcome || oldState.lastOutcome;
+        // SO only: fade at home (strikeout looking). Everything else: run toward 1st and fade.
+        const isAtHomeOut = outcome === 'SO';
+        if (isAtHomeOut) {
+            movements.push({ cardId: batter.cardId, imagePath: batter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'home', segments: 0 });
+        } else {
+            // GB/SAC/DP: batter ran toward 1st but was thrown out
+            movements.push({ cardId: batter.cardId, imagePath: batter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'first', segments: 1 });
         }
     }
 

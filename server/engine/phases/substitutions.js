@@ -2,38 +2,13 @@
  * Substitution phase handlers: pinch hit, pitching change, skip sub, enter pre-atbat.
  */
 
-import { computeFieldingTotals, getFieldingFromSlot, buildFieldingAt, buildRoster } from '../fielding.js';
-import { playerHasIcon, canUseIcon } from '../icons.js';
+import { canBackupEnter, backupRejection, placeAtSlot, refreshDefense } from '../defense.js';
 import { addPitcherStat } from '../stats.js';
-
-/** Phase 1: keep fieldingAt + roster in sync after any substitution. Mutates `team` in place. */
-function syncAlignment(team) {
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
-}
 
 /** Archive a substituted-out player so the box score can still show their stats. */
 function archivePlayer(team, player) {
     if (!player) return;
     team.archivedPlayers = { ...(team.archivedPlayers || {}), [player.cardId]: player };
-}
-
-/**
- * Backup-player entry rule (DH-only game, no PH-for-pitcher exception):
- *   Home backup may enter starting bottom of the 6th (or any inning ≥ 7).
- *   Away backup may enter starting top of the 7th (any inning ≥ 7).
- * Applies uniformly to all sub types (PH, PR, DS).
- */
-function canBackupEnter(state, isHomeTeam) {
-    if (state.inning >= 7) return true;
-    if (isHomeTeam && state.inning === 6 && state.halfInning === 'bottom') return true;
-    return false;
-}
-
-function backupRejection(isHomeTeam) {
-    return isHomeTeam
-        ? 'Backup players cannot enter until the bottom of the 6th inning'
-        : 'Backup players cannot enter until the top of the 7th inning';
 }
 
 export function handlePinchHit(state, action) {
@@ -47,21 +22,25 @@ export function handlePinchHit(state, action) {
     if (benchIdx === -1) return state;
 
     const idx = action.lineupIndex ?? team.currentBatterIndex;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= lineup.length) return state;
     const oldPlayer = lineup[idx];
-    const newPlayer = { ...bench[benchIdx] };
+
+    // Replacing a player who is on base is a pinch-run: the substitute has
+    // to take over the base along with the lineup spot, or the base would
+    // keep naming a card that has left the game.
+    const occupiedBase = ['first', 'second', 'third'].find(b => state.bases[b] === oldPlayer.cardId);
+    if (occupiedBase) {
+        return handlePinchRun(state, { type: 'PINCH_RUN', base: occupiedBase, benchCardId: action.benchCardId });
+    }
 
     // Backup player entry rule (unified)
-    if (newPlayer.isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
+    if (bench[benchIdx].isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
         return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
     }
 
-    newPlayer.assignedPosition = oldPlayer.assignedPosition;
-    // Compute fielding from the NEW player's own card positions for the assigned position
-    const newPos = (oldPlayer.assignedPosition || '').replace(/-\d+$/, '');
-    const isCatcher = newPos === 'C';
-    const rawFielding = getFieldingFromSlot(newPlayer.positions || [], oldPlayer.assignedPosition);
-    newPlayer.fielding = isCatcher ? 0 : rawFielding;
-    newPlayer.arm = isCatcher ? rawFielding : 0;
+    // The pinch hitter takes over the replaced player's position, fielding
+    // it with his own card's rating.
+    const newPlayer = placeAtSlot(bench[benchIdx], oldPlayer.assignedPosition);
 
     lineup[idx] = newPlayer;
     bench.splice(benchIdx, 1);
@@ -69,18 +48,14 @@ export function handlePinchHit(state, action) {
     team.bench = bench;
     team.usedPlayers = [...team.usedPlayers, oldPlayer.cardId];
     archivePlayer(team, oldPlayer);
-
-    const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
-    team.totalInfieldFielding = totalInfieldFielding;
-    team.totalOutfieldFielding = totalOutfieldFielding;
-    team.catcherArm = catcherArm;
-    syncAlignment(team);
+    refreshDefense(team);
 
     const newState = {
         ...state,
         [battingSide]: team,
-        // Re-log the matchup now that the pinch hitter is the batter.
-        matchupLogged: false,
+        // Re-log the matchup when the pinch hitter is the batter. A sub for
+        // someone further down the order leaves the matchup as it was.
+        matchupLogged: idx === team.currentBatterIndex ? false : state.matchupLogged,
         gameLog: [...state.gameLog, `${newPlayer.name} pinch-hits for ${oldPlayer.name}`],
     };
     // Stay in pre_atbat so the offense can also pinch-run, steal, or use an
@@ -127,24 +102,28 @@ export function handlePitchingChange(state, action) {
     team.bullpen = bullpen;
     team.usedPlayers = [...team.usedPlayers, oldPitcher.cardId];
     archivePlayer(team, oldPitcher);
-    team.inningsPitched = 0;
     team.pitcherEntryInning = state.inning;
+    // His team's lead when he came in (negative when behind). A save depends
+    // on it and it cannot be worked out from the final score.
+    const fieldingScoreKey = state.halfInning === 'top' ? 'home' : 'away';
+    team.pitcherEntryLead = state.score[fieldingScoreKey] - state.score[battingSide];
     team.outsRecordedByCurrentPitcher = 0;
     team.cyBonusInnings = 0; // new pitcher doesn't inherit CY bonuses
-    syncAlignment(team);
+    refreshDefense(team);
 
     // Fix 3: If the departing pitcher had RP active, clear it
     const rpCleared = state.rpActivePitcherId && state.rpActivePitcherId === oldPitcher.cardId;
 
-    let newState = { ...state, [fieldingSide]: team };
-    newState.gameLog = [...state.gameLog, `${newPitcher.name} replaces ${oldPitcher.name} on the mound`];
-
-    if (state.subPhaseStep === 'defense') {
-        // Pitching change resets to pre_atbat — offense gets full options again
-        // (pinch hit, steal, sac bunt) since the pitcher changed
-        return { ...newState, phase: 'pre_atbat', subPhaseStep: 'offense_re', controlModifier: 0, rpActivePitcherId: rpCleared ? null : state.rpActivePitcherId };
-    }
-    return { ...newState, phase: 'ibb_decision', subPhaseStep: null, controlModifier: 0, rpActivePitcherId: rpCleared ? null : state.rpActivePitcherId };
+    // The pitcher changed, so the offense gets its options again (pinch hit,
+    // steal). enterPreAtBat hands the turn straight back to the defense when
+    // the offense has nothing to choose from.
+    return enterPreAtBat({
+        ...state,
+        [fieldingSide]: team,
+        controlModifier: 0,
+        rpActivePitcherId: rpCleared ? null : state.rpActivePitcherId,
+        gameLog: [...state.gameLog, `${newPitcher.name} replaces ${oldPitcher.name} on the mound`],
+    });
 }
 
 // ============================================================================
@@ -176,52 +155,49 @@ export function handlePinchRun(state, action) {
     if (!runnerCardId) {
         return { ...state, gameLog: [...state.gameLog, `No runner on ${base} to replace`] };
     }
-    const newRunner = { ...bench[benchIdx] };
-
-    if (newRunner.isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
+    if (bench[benchIdx].isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
         return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
     }
 
-    // Find the runner in the lineup and swap them out
+    // Find the runner in the lineup and swap them out. A runner is always a
+    // lineup player; without his lineup spot there is nowhere to put the
+    // substitute, so the bench player is not spent.
     const lineup = [...team.lineup];
     const lineupIdx = lineup.findIndex(p => p.cardId === runnerCardId);
-    let oldPlayerName = runnerCardId;
-    let oldPlayerForArchive = null;
-    if (lineupIdx >= 0) {
-        const oldPlayer = lineup[lineupIdx];
-        oldPlayerName = oldPlayer.name;
-        oldPlayerForArchive = oldPlayer;
-        // New runner inherits the lineup spot AND the original's defensive position.
-        newRunner.assignedPosition = oldPlayer.assignedPosition;
-        const slot = oldPlayer.assignedPosition || '';
-        const normalized = slot.replace(/-\d+$/, '');
-        const isCatcher = normalized === 'C';
-        const rawFielding = getFieldingFromSlot(newRunner.positions || [], slot);
-        newRunner.fielding = isCatcher ? 0 : rawFielding;
-        newRunner.arm = isCatcher ? rawFielding : 0;
-        lineup[lineupIdx] = newRunner;
-    }
+    if (lineupIdx === -1) return state;
+    const oldPlayer = lineup[lineupIdx];
+    // New runner inherits the lineup spot AND the original's defensive position.
+    const newRunner = placeAtSlot(bench[benchIdx], oldPlayer.assignedPosition);
+    lineup[lineupIdx] = newRunner;
 
     bench.splice(benchIdx, 1);
     team.lineup = lineup;
     team.bench = bench;
     team.usedPlayers = [...team.usedPlayers, runnerCardId];
-    if (oldPlayerForArchive) archivePlayer(team, oldPlayerForArchive);
+    archivePlayer(team, oldPlayer);
 
     const newBases = { ...state.bases, [base]: newRunner.cardId };
 
-    const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
-    team.totalInfieldFielding = totalInfieldFielding;
-    team.totalOutfieldFielding = totalOutfieldFielding;
-    team.catcherArm = catcherArm;
-    syncAlignment(team);
+    // The pinch runner stands in for a runner some pitcher put on base, so
+    // he inherits that pitcher: a run he scores is charged where the
+    // original runner's would have been.
+    let runnerResponsiblePitcher = state.runnerResponsiblePitcher;
+    if (runnerResponsiblePitcher && runnerCardId in runnerResponsiblePitcher) {
+        const { [runnerCardId]: pitcherId, ...others } = runnerResponsiblePitcher;
+        runnerResponsiblePitcher = { ...others, [newRunner.cardId]: pitcherId };
+    }
 
-    return {
+    refreshDefense(team);
+
+    // Back through enterPreAtBat: the offense keeps its menu only while it
+    // still has something to choose (another sub, a steal).
+    return enterPreAtBat({
         ...state,
         [battingSide]: team,
         bases: newBases,
-        gameLog: [...state.gameLog, `${newRunner.name} pinch-runs for ${oldPlayerName} at ${base}`],
-    };
+        runnerResponsiblePitcher,
+        gameLog: [...state.gameLog, `${newRunner.name} pinch-runs for ${oldPlayer.name} at ${base}`],
+    });
 }
 
 /** Defensive substitution: bring in a player from the bench to take a defensive
@@ -229,84 +205,53 @@ export function handlePinchRun(state, action) {
  *  takes their lineup slot (or `lineupSlot` if specified for a swap).
  *  action: { type:'DEFENSIVE_SUB', position:string (slot key), benchCardId:string, lineupSlot?:number } */
 export function handleDefensiveSub(state, action) {
-    if (state.phase !== 'pre_atbat' && state.phase !== 'defense_sub') return state;
-    // The fielding team is the one that does defensive subs.
-    // pre_atbat: offense's phase, but defensive subs happen on the OTHER team.
-    // defense_sub: defense's own phase.
-    // For simplicity we route DS to the team this action's caller represents,
-    // matched by which team's player is being substituted.
-    const homeTeam = state.homeTeam;
-    const awayTeam = state.awayTeam;
-    const onHome = homeTeam.bench.some(p => p.cardId === action.benchCardId);
-    const onAway = awayTeam.bench.some(p => p.cardId === action.benchCardId);
-    if (!onHome && !onAway) {
-        return { ...state, gameLog: [...state.gameLog, 'Bench player not found'] };
-    }
-    const teamSide = onHome ? 'homeTeam' : 'awayTeam';
+    // Only the team in the field makes defensive substitutions, on its own
+    // turn and from its own bench. The side comes from the half-inning, never
+    // from the card the action names: the action can also arrive on the
+    // offense's turn, and both benches may hold the same card.
+    if (state.phase !== 'defense_sub') return state;
+    const teamSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     const team = { ...state[teamSide] };
     const bench = [...team.bench];
     const lineup = [...team.lineup];
 
     const benchIdx = bench.findIndex(p => p.cardId === action.benchCardId);
+    if (benchIdx === -1) {
+        return { ...state, gameLog: [...state.gameLog, 'Bench player not found'] };
+    }
     const slot = action.position;
     const replacedIdx = lineup.findIndex(p => p.assignedPosition === slot);
     if (replacedIdx === -1) {
         return { ...state, gameLog: [...state.gameLog, `No fielder at ${slot} to replace`] };
     }
     const oldPlayer = lineup[replacedIdx];
-    const newPlayer = { ...bench[benchIdx] };
 
-    if (newPlayer.isBackup && !canBackupEnter(state, teamSide === 'homeTeam')) {
+    if (bench[benchIdx].isBackup && !canBackupEnter(state, teamSide === 'homeTeam')) {
         return { ...state, gameLog: [...state.gameLog, backupRejection(teamSide === 'homeTeam')] };
     }
 
     // Determine target lineup slot (allows position swap with another lineup spot)
     const targetLineupIdx = (action.lineupSlot != null) ? action.lineupSlot : replacedIdx;
+    if (!Number.isInteger(targetLineupIdx) || targetLineupIdx < 0 || targetLineupIdx >= lineup.length) return state;
+    let newPlayer;
     if (targetLineupIdx !== replacedIdx) {
-        // Swap the fielding position of the player at targetLineupIdx with `slot`
-        const swappedPlayer = lineup[targetLineupIdx];
-        if (!swappedPlayer) return state;
-        const oldSlot = swappedPlayer.assignedPosition;
-        // Move swappedPlayer to the OLD position the new player would have taken
-        swappedPlayer.assignedPosition = slot;
-        const sNorm = (slot || '').replace(/-\d+$/, '');
-        const sIsCatcher = sNorm === 'C';
-        const sRaw = getFieldingFromSlot(swappedPlayer.positions || [], slot);
-        swappedPlayer.fielding = sIsCatcher ? 0 : sRaw;
-        swappedPlayer.arm = sIsCatcher ? sRaw : 0;
-        // The new player takes the swapped player's old slot AND the replaced lineup index
-        newPlayer.assignedPosition = oldSlot;
-        const oNorm = (oldSlot || '').replace(/-\d+$/, '');
-        const oIsCatcher = oNorm === 'C';
-        const oRaw = getFieldingFromSlot(newPlayer.positions || [], oldSlot);
-        newPlayer.fielding = oIsCatcher ? 0 : oRaw;
-        newPlayer.arm = oIsCatcher ? oRaw : 0;
-        // The replaced player's lineup spot now goes to swappedPlayer (no — the replaced player is GONE)
-        // Actually: replaced player removed; targetLineupIdx player keeps batting order
-        // newPlayer takes the replaced player's lineup spot
-        lineup[replacedIdx] = newPlayer;
-        // ...but we already changed the swappedPlayer in place
+        // The player at targetLineupIdx moves to `slot` and the new player
+        // takes that player's old position. The replaced player is gone; the
+        // new player bats in his spot and the moved player keeps his own.
+        const movedFrom = lineup[targetLineupIdx].assignedPosition;
+        lineup[targetLineupIdx] = placeAtSlot(lineup[targetLineupIdx], slot);
+        newPlayer = placeAtSlot(bench[benchIdx], movedFrom);
     } else {
-        newPlayer.assignedPosition = oldPlayer.assignedPosition;
-        const norm = (slot || '').replace(/-\d+$/, '');
-        const isCatcher = norm === 'C';
-        const rawFielding = getFieldingFromSlot(newPlayer.positions || [], slot);
-        newPlayer.fielding = isCatcher ? 0 : rawFielding;
-        newPlayer.arm = isCatcher ? rawFielding : 0;
-        lineup[replacedIdx] = newPlayer;
+        newPlayer = placeAtSlot(bench[benchIdx], slot);
     }
+    lineup[replacedIdx] = newPlayer;
 
     bench.splice(benchIdx, 1);
     team.lineup = lineup;
     team.bench = bench;
     team.usedPlayers = [...team.usedPlayers, oldPlayer.cardId];
     archivePlayer(team, oldPlayer);
-
-    const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
-    team.totalInfieldFielding = totalInfieldFielding;
-    team.totalOutfieldFielding = totalOutfieldFielding;
-    team.catcherArm = catcherArm;
-    syncAlignment(team);
+    refreshDefense(team);
 
     return {
         ...state,
@@ -368,46 +313,25 @@ export function enterPreAtBat(state) {
         }
     }
 
-    // Filter bench: backups can't PH before 7th (home bottom of 6th exception)
-    // With DH, backups can never PH for pitcher, so they can't PH at all before 7th
-    const isHomeBatting = offSide === 'homeTeam';
-    const backupAllowed = isHomeBatting ? state.inning >= 6 : state.inning >= 7;
-    const eligibleBench = state[offSide].bench.filter(p => !p.isBackup || backupAllowed);
-    const hasBench = eligibleBench.length > 0;
+    // Only bench players who may enter now count as an option: backups have
+    // to wait for the 7th (bottom of the 6th for the home team).
+    const backupAllowed = canBackupEnter(state, offSide === 'homeTeam');
+    const hasBench = state[offSide].bench.some(p => !p.isBackup || backupAllowed);
 
-    // Relievers only (not starters) — and only if starter can be removed
-    const fieldingTeam = state[defSide];
-    const hasRelieversInBullpen = fieldingTeam.bullpen.some(p => p.role !== 'Starter');
-    const isStarter = fieldingTeam.pitcher.role === 'Starter' && fieldingTeam.pitcherEntryInning === 1;
-    const battingSideKey = state.halfInning === 'top' ? 'away' : 'home';
-    const canRemoveStarter = !isStarter || state.inning >= 5 || state.score[battingSideKey] >= 10;
-    const hasRelievers = hasRelieversInBullpen && canRemoveStarter;
     const bases = state.bases;
 
     // Check steal eligibility. A runner is eligible if their target base is
     // open AND they haven't already used their one steal (via prior success
-    // or via S+ auto-advance). Also gate on the per-pre-at-bat cap.
+    // or via S+ auto-advance). Also gate on the per-pre-at-bat cap. This
+    // covers the SB icon too: it is only usable by a runner who could steal.
     const alreadyStole = new Set(state.runnersAlreadyStole || []);
     const firstCanSteal = !!bases.first && !bases.second && !alreadyStole.has(bases.first);
     const secondCanSteal = !!bases.second && !bases.third && !alreadyStole.has(bases.second);
     const canSteal = !state.stealUsedThisPreAtBat && (firstCanSteal || secondCanSteal);
 
-    // Check SB icon — only for runners on stealable bases who are still eligible.
-    const battingTeam = state[offSide];
-    let hasSBOption = false;
-    if (firstCanSteal) {
-        const runner = battingTeam.lineup.find(p => p.cardId === bases.first);
-        if (runner && playerHasIcon(runner, 'SB') && canUseIcon(battingTeam, runner.cardId, 'SB')) hasSBOption = true;
-    }
-    if (secondCanSteal) {
-        const runner = battingTeam.lineup.find(p => p.cardId === bases.second);
-        if (runner && playerHasIcon(runner, 'SB') && canUseIcon(battingTeam, runner.cardId, 'SB')) hasSBOption = true;
-    }
-    if (state.stealUsedThisPreAtBat) hasSBOption = false;
-
     // Bunt is now in bunt_decision phase (after IBB), not pre_atbat
 
-    if (hasBench || hasSBOption || canSteal) {
+    if (hasBench || canSteal) {
         return { ...state, phase: 'pre_atbat', subPhaseStep: 'offense_first' };
     }
 

@@ -2,7 +2,7 @@
  * Steal phase handlers.
  */
 
-import { rollD20, getRollSequence } from '../dice.js';
+import { rollD20 } from '../dice.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { gIconEligible } from '../fielding.js';
 import { addBatterStat } from '../stats.js';
@@ -21,21 +21,13 @@ export function handleSteal(state, action) {
     const fieldingTeam = state[fieldingSide];
     const bases = state.bases;
 
-    // Find the runner
+    // Find the runner. He needs an open base ahead of him: with runners on
+    // 1st and 2nd only the lead runner can start a steal (the runner on 1st
+    // is then asked whether he goes too).
     const runnerId = action.runnerId;
     let fromBase = null, toBase = null;
     if (bases.second === runnerId && !bases.third) { fromBase = 'second'; toBase = 'third'; }
     else if (bases.first === runnerId && !bases.second) { fromBase = 'first'; toBase = 'second'; }
-    // Special: if runners on 1st and 2nd, and 2nd steals 3rd, 1st auto-advances
-    else if (bases.first === runnerId && bases.second && !bases.third) {
-        // Runner on 1st can't steal 2nd directly if 2nd is occupied
-        // But if 2nd base runner is stealing 3rd... check if the action targets 2nd base runner
-        return state;
-    }
-    else if (bases.second === runnerId && bases.first && !bases.third) {
-        fromBase = 'second'; toBase = 'third';
-        // Runner on 1st will auto-advance to 2nd if steal succeeds
-    }
 
     if (!fromBase) return state;
 
@@ -45,10 +37,14 @@ export function handleSteal(state, action) {
     const catcherArmVal = fieldingTeam.catcherArm || 0;
     const stealThirdBonus = toBase === 'third' ? 5 : 0;
 
-    // Check for G icon available on catcher (for steal defense)
+    // The throw is the catcher's, so only his Gold Glove can back it, and
+    // only when he is a catcher by trade (no G out of position).
     const catcher = fieldingTeam.lineup.find(p => (p.assignedPosition || '').replace(/-\d+$/, '') === 'C');
     const catcherGPlayers = [];
-    if (catcher && playerHasIcon(catcher, 'G') && canUseIcon(fieldingTeam, catcher.cardId, 'G')) {
+    if (catcher
+        && playerHasIcon(catcher, 'G')
+        && canUseIcon(fieldingTeam, catcher.cardId, 'G')
+        && gIconEligible(catcher, catcher.assignedPosition)) {
         catcherGPlayers.push({ cardId: catcher.cardId, name: catcher.name, position: 'C' });
     }
 
@@ -84,7 +80,8 @@ export function handleSteal(state, action) {
     }
 
     const pendingSteal = {
-        // Primary stealer fields kept for legacy code paths.
+        // Primary stealer fields: part of the client's StealAttempt shape.
+        // The engine itself resolves from `targets` only.
         runnerId, runnerName: runner.name, runnerSpeed: runner.speed,
         fromBase, toBase, catcherArm: catcherArmVal, stealThirdBonus,
         catcherGPlayers, sbAvailable: leadSbAvailable,
@@ -186,11 +183,7 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const steal = state.pendingSteal;
     if (!steal) return state;
 
-    const targets = steal.targets && steal.targets.length > 0 ? steal.targets : [{
-        runnerId: steal.runnerId, runnerName: steal.runnerName, runnerSpeed: steal.runnerSpeed,
-        fromBase: steal.fromBase, toBase: steal.toBase, throwBonus: steal.stealThirdBonus,
-        outcome: 'steal', sbAvailable: false,
-    }];
+    const targets = steal.targets || [];
     // Categorize targets by their resolved outcome.
     const sbTargets = targets.filter(t => t.outcome === 'sb');
     const stealTargets = targets.filter(t => t.outcome === 'steal');
@@ -207,21 +200,18 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     let fieldingTeam = state[fieldingSide];
 
-    const roll = target ? rollD20() : 0;
-    let armTotal = target ? (steal.catcherArm || 0) + (target.throwBonus || 0) : 0;
-    let goldGloveUsed = false;
-
-    if (goldGloveCardId) {
-        const gPlayer = fieldingTeam.lineup.find(p => p.cardId === goldGloveCardId);
-        if (gPlayer
-            && playerHasIcon(gPlayer, 'G')
-            && canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
-            && gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            armTotal += 10;
-            goldGloveUsed = true;
-            fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
-        }
+    // A Gold Glove goes with a throw and must be one offered with this
+    // steal (the catcher's). Anything else is refused outright rather than
+    // resolved without the bonus the sender asked for.
+    const goldGloveUsed = !!goldGloveCardId;
+    if (goldGloveUsed) {
+        const offered = (steal.catcherGPlayers || []).some(g => g.cardId === goldGloveCardId);
+        if (!target || !offered || !canUseIcon(fieldingTeam, goldGloveCardId, 'G')) return state;
+        fieldingTeam = recordIconUse(fieldingTeam, goldGloveCardId, 'G');
     }
+
+    const roll = target ? rollD20() : 0;
+    const armTotal = target ? (steal.catcherArm || 0) + (target.throwBonus || 0) + (goldGloveUsed ? 10 : 0) : 0;
 
     const defenseTotal = target ? roll + armTotal : 0;
     const safe = target ? !(defenseTotal > target.runnerSpeed) : true;
@@ -231,13 +221,20 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const logs = [];
     let battingTeam = { ...state[battingSide] };
 
-    // 1. SB-icon advances first — those runners are auto-safe regardless of throw.
+    // Lift every runner who is going off his base before putting anyone
+    // down. On a double steal the trailing runner's target is the base the
+    // lead runner is leaving, so moving them one at a time lets whichever
+    // goes first overwrite (or later be cleared in place of) the other.
+    const caught = target && !safe ? target : null;
+    const going = [...sbTargets, ...stealTargets];
+    for (const t of going) bases[t.fromBase] = null;
+    for (const t of going) {
+        if (t !== caught) bases[t.toBase] = t.runnerId;
+    }
+
+    // 1. SB-icon runners are safe whatever the catcher does.
     for (const sbT of sbTargets) {
         battingTeam = recordIconUse(battingTeam, sbT.runnerId, 'SB');
-        if (bases[sbT.fromBase] === sbT.runnerId) {
-            bases[sbT.toBase] = bases[sbT.fromBase];
-            bases[sbT.fromBase] = null;
-        }
         logs.push(`SB icon used! ${sbT.runnerName} automatically reaches ${sbT.toBase}.`);
     }
 
@@ -248,14 +245,9 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     } : null;
     if (target) {
         if (safe) {
-            if (bases[target.fromBase] === target.runnerId) {
-                bases[target.toBase] = bases[target.fromBase];
-                bases[target.fromBase] = null;
-            }
             logs.push(`${target.runnerName} steals ${target.toBase}! Spd ${target.runnerSpeed} vs d20(${roll})+Arm(${armTotal})=${defenseTotal}`);
         } else {
             outs++;
-            bases[target.fromBase] = null;
             logs.push(`${target.runnerName} caught stealing! Spd ${target.runnerSpeed} vs d20(${roll})+Arm(${armTotal})=${defenseTotal}`);
             fieldingTeam = { ...fieldingTeam, outsRecordedByCurrentPitcher: (fieldingTeam.outsRecordedByCurrentPitcher || 0) + 1 };
         }
@@ -263,11 +255,7 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
 
     // 3. Other 'steal' targets (catcher didn't throw at them) reach safely.
     for (const other of otherStealTargets) {
-        if (bases[other.fromBase] === other.runnerId) {
-            bases[other.toBase] = bases[other.fromBase];
-            bases[other.fromBase] = null;
-            logs.push(`${other.runnerName} reaches ${other.toBase} on the throw.`);
-        }
+        logs.push(`${other.runnerName} reaches ${other.toBase} on the throw.`);
     }
 
     // 'stay' outcomes: do nothing.
@@ -293,19 +281,31 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
         ? [...(state.runnersAlreadyStole || []), ...tagged]
         : (state.runnersAlreadyStole || []);
 
-    let newState = {
+    // A runner who is put out is no longer any pitcher's responsibility.
+    let runnerResponsiblePitcher = state.runnerResponsiblePitcher;
+    if (caught && runnerResponsiblePitcher && caught.runnerId in runnerResponsiblePitcher) {
+        runnerResponsiblePitcher = { ...runnerResponsiblePitcher };
+        delete runnerResponsiblePitcher[caught.runnerId];
+    }
+
+    const newState = {
         ...state, bases, outs,
         [fieldingSide]: fieldingTeam,
         [battingSide]: battingTeam,
         pendingSteal: null, pendingStealResult,
         stealUsedThisPreAtBat: true,
         runnersAlreadyStole,
-        // Only stamp roll metadata if a roll actually happened (for animation).
-        ...(target ? { lastRoll: roll, lastRollType: 'fielding', rollSequence: getRollSequence() } : {}),
+        runnerResponsiblePitcher,
+        // A throw is a roll the client animates and describes from
+        // pendingStealResult; at most one pending fielding result is set at
+        // a time, so it replaces the other two. No throw, no roll: lastRoll
+        // and the other results stay as they were.
+        ...(target ? { lastRoll: roll, lastRollType: 'steal', pendingDpResult: null, pendingExtraBaseResult: null } : {}),
         gameLog: [...state.gameLog, ...logs],
     };
 
-    if (outs >= 3) return endHalfInning(newState);
+    // The batter at the plate has not had his turn: he leads off next time.
+    if (outs >= 3) return endHalfInning(newState, { batterCompleted: false });
 
     return enterPreAtBat(newState);
 }

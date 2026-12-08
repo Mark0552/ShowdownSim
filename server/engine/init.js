@@ -2,9 +2,8 @@
  * Game state initialization.
  */
 
-import { rollD20, getRollSequence } from './dice.js';
-import { getFieldingFromSlot, computeFieldingTotals, buildFieldingAt, buildRoster } from './fielding.js';
-import { enterPreAtBat } from './phases/substitutions.js';
+import { rollD20 } from './dice.js';
+import { placeAtSlot, refreshDefense } from './defense.js';
 import { enterDefenseSetupOrPreAtBat } from './phases/defenseSetup.js';
 
 /**
@@ -24,15 +23,15 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
 
     const logs = [];
     let startPhase = 'sp_roll'; // default: wait for SP roll button
-    let spRollResult = null;
 
-    if (seriesContext && seriesContext.gameNumber > 1) {
+    const gameNumber = Number.isInteger(seriesContext?.gameNumber) ? seriesContext.gameNumber : 1;
+    if (gameNumber > 1) {
         // Series game 2+: auto-select starters based on rotation
-        const homeSpNum = ((seriesContext.homeStarterOffset + seriesContext.gameNumber - 2) % 4) + 1;
-        const awaySpNum = ((seriesContext.awayStarterOffset + seriesContext.gameNumber - 2) % 4) + 1;
+        const homeSpNum = rotationSpot(seriesContext.homeStarterOffset, gameNumber);
+        const awaySpNum = rotationSpot(seriesContext.awayStarterOffset, gameNumber);
         selectStarter(homeTeam, homeSpNum);
         selectStarter(awayTeam, awaySpNum);
-        logs.push(`Series Game ${seriesContext.gameNumber}`);
+        logs.push(`Series Game ${gameNumber}`);
         logs.push(`Home: ${homeTeam.pitcher.name} (SP${homeSpNum})`);
         logs.push(`Away: ${awayTeam.pitcher.name} (SP${awaySpNum})`);
         logs.push('Play ball!');
@@ -47,8 +46,8 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
             const opponentHistory = rh.opponent || rh.away || {};
             const creatorUserId = seriesContext.creatorUserId;
             const homeIsCreator = creatorUserId ? homeUserId === creatorUserId : true;
-            applyRelieverFatigue(homeTeam, homeIsCreator ? creatorHistory : opponentHistory, seriesContext.gameNumber);
-            applyRelieverFatigue(awayTeam, homeIsCreator ? opponentHistory : creatorHistory, seriesContext.gameNumber);
+            applyRelieverFatigue(homeTeam, homeIsCreator ? creatorHistory : opponentHistory, gameNumber);
+            applyRelieverFatigue(awayTeam, homeIsCreator ? opponentHistory : creatorHistory, gameNumber);
         }
     } else {
         // Game 1 or single game: wait for ROLL_STARTERS button
@@ -91,7 +90,7 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
         stealUsedThisPreAtBat: false,
         runnersAlreadyStole: [],
         outsBeforeSwing: 0,
-        spRoll: spRollResult,
+        spRoll: null,
         lastRoll: null,
         lastRollType: null,
         rollSequence: 0,
@@ -141,12 +140,21 @@ export function handleRollStarters(state) {
         spRoll: spRoll,
         lastRoll: spRoll,
         lastRollType: 'sp',
-        rollSequence: getRollSequence(),
     };
 
     // Game 1: home defense takes the field first — route through the
     // defense-setup check so OOP alignment can be fixed before play.
     return enterDefenseSetupOrPreAtBat(postRollState);
+}
+
+/**
+ * Rotation spot (1-4) for a series game after the first: the spot game 1's
+ * roll picked, moved on one per game. A missing offset counts as SP1 so the
+ * result is always a rotation spot.
+ */
+function rotationSpot(game1Spot, gameNumber) {
+    const start = Number.isInteger(game1Spot) ? game1Spot : 1;
+    return ((start + gameNumber - 2) % 4) + 1;
 }
 
 /**
@@ -185,9 +193,8 @@ function selectStarter(team, spNum) {
     // Re-init pitcher stats
     team.pitcherStats[selected.cardId] = team.pitcherStats[selected.cardId] || { ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0 };
 
-    // Phase 1: keep fieldingAt + roster in sync after starter selection
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
+    // fieldingAt.P and the roster follow the pitcher
+    refreshDefense(team);
 }
 
 /**
@@ -200,7 +207,7 @@ function applyRelieverFatigue(team, history, currentGameNum) {
     if (!history) return;
     for (const p of team.bullpen) {
         if (p.role === 'Starter') continue;
-        const gamesPlayed = history[p.cardId] || [];
+        const gamesPlayed = Array.isArray(history[p.cardId]) ? history[p.cardId] : [];
         let consecutive = 0;
         for (let g = currentGameNum - 1; g >= 1; g--) {
             if (gamesPlayed.includes(g)) consecutive++;
@@ -212,18 +219,48 @@ function applyRelieverFatigue(team, history, currentGameNum) {
     }
 }
 
-function buildTeam(data, userId) {
-    const slots = data.slots || [];
+const LINEUP_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
 
-    const batters = slots
-        .filter(s => s.battingOrder != null && s.card.type === 'hitter')
-        .sort((a, b) => a.battingOrder - b.battingOrder)
-        .map(s => toPlayer(s));
+/**
+ * Roster slots that carry a card. In lineup mode the data is whatever the
+ * client sent, so anything that is not a slot with a card object is dropped
+ * here rather than tripping the code that reads it.
+ */
+function usableSlots(data) {
+    const slots = Array.isArray(data?.slots) ? data.slots : [];
+    return slots
+        .filter(s => s && typeof s === 'object' && s.card && typeof s.card === 'object' && (s.card.id || s.card.name))
+        .map(s => (typeof s.assignedPosition === 'string' ? s : { ...s, assignedPosition: '' }));
+}
 
-    if (batters.length === 0) {
-        slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench')
-            .forEach(s => batters.push(toPlayer(s)));
+/**
+ * The lineup hitters in batting order. battingOrder 1-9 is a hitter's spot.
+ * A hitter saved without a usable one takes a spot nobody claimed: the team
+ * builder leaves battingOrder empty on a card dropped onto a filled slot, and
+ * the spot left open is the one the replaced card batted in. He must not be
+ * left out of the game.
+ */
+function inBattingOrder(lineupSlots) {
+    const spots = new Array(9).fill(null);
+    const unplaced = [];
+    for (const s of lineupSlots) {
+        const i = s.battingOrder - 1;
+        if (Number.isInteger(i) && i >= 0 && i < 9 && !spots[i]) spots[i] = s;
+        else unplaced.push(s);
     }
+    const orderOf = (s) => (typeof s.battingOrder === 'number' && !Number.isNaN(s.battingOrder) ? s.battingOrder : Infinity);
+    unplaced.sort((a, b) => (orderOf(a) === orderOf(b) ? 0 : orderOf(a) < orderOf(b) ? -1 : 1));
+    for (let i = 0; i < spots.length && unplaced.length > 0; i++) {
+        if (!spots[i]) spots[i] = unplaced.shift();
+    }
+    return spots.filter(Boolean);
+}
+
+function buildTeam(data, userId) {
+    const slots = usableSlots(data);
+
+    const batters = inBattingOrder(slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench'))
+        .map(s => toPlayer(s));
 
     // Initially pick Starter-1 (will be overridden by selectStarter)
     const starterSlot = slots.find(s => s.card.type === 'pitcher' && s.assignedPosition === 'Starter-1')
@@ -245,17 +282,21 @@ function buildTeam(data, userId) {
         .filter(s => s.assignedPosition === 'bench' && s.card.type === 'hitter')
         .map(s => toPlayer(s));
 
+    // A lineup is always nine distinct players covering the nine slots: the
+    // batting order wraps at 9 and a base holds a card id. A short lineup is
+    // filled with placeholders, never with a second copy of a real player.
+    const openSlots = LINEUP_SLOTS.filter(slot => !batters.some(b => b.assignedPosition === slot));
     while (batters.length < 9) {
-        batters.push(batters[batters.length - 1] || {
-            cardId: 'empty', name: 'Empty', onBase: 8, speed: 10,
+        const n = batters.length + 1;
+        batters.push({
+            cardId: `empty-${n}`, name: 'Empty', onBase: 8, speed: 10,
             chart: { SO: '1-10', GB: '11-15', FB: '16-18', W: '19', S: '20' },
-            icons: [], imagePath: '', type: 'hitter',
-            assignedPosition: 'DH', fielding: 0, arm: 0, isBackup: false,
+            icons: [], imagePath: '', type: 'hitter', positions: [],
+            assignedPosition: openSlots.shift() || 'DH', fielding: 0, arm: 0, isBackup: false,
         });
     }
 
-    const lineup = batters.slice(0, 9);
-    const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
+    const lineup = batters;
 
     // Initialize per-player stats
     const batterStats = {};
@@ -272,36 +313,32 @@ function buildTeam(data, userId) {
         userId, lineup, pitcher, bullpen, bench,
         currentBatterIndex: 0, runsPerInning: [0], hits: 0,
         usedPlayers: [], iconUsage: {},
-        inningsPitched: 0, pitcherEntryInning: 1,
-        totalInfieldFielding, totalOutfieldFielding, catcherArm,
+        pitcherEntryInning: 1, pitcherEntryLead: 0,
         batterStats, pitcherStats,
         // Archive of players who've been substituted out — preserves their
         // full PlayerSlot data so the box score can still display their stats
         // and tooltip after they've left the active lineup/bullpen.
         archivedPlayers: {},
     };
-    // Phase 1 (substitution refactor): defensive alignment + roster lookup
-    // derived from the lineup. Will be kept in sync after substitutions and
-    // become primary state in later phases.
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
-    return team;
+    // Fielding totals, the defensive alignment (fieldingAt) and the roster
+    // lookup are derived from the lineup; every substitution refreshes them
+    // the same way.
+    return refreshDefense(team);
 }
 
 function toPlayer(slot) {
     const c = slot.card;
     const assignedPos = slot.assignedPosition || '';
-    const rawFielding = getFieldingFromSlot(c.positions || [], assignedPos);
-    const normalizedPos = assignedPos.replace(/-\d+$/, '');
-    const isCatcher = normalizedPos === 'C';
-    return {
+    // The engine walks these three on every play; a card that arrives with
+    // the wrong shape gets an empty one instead of throwing mid-game.
+    const positions = Array.isArray(c.positions) ? c.positions.filter(p => p && typeof p === 'object') : [];
+    const icons = Array.isArray(c.icons) ? c.icons : [];
+    const chart = c.chart && typeof c.chart === 'object' ? c.chart : {};
+    return placeAtSlot({
         cardId: c.id || c.name, name: c.name, onBase: c.onBase || 0, speed: c.speed || 8,
-        chart: c.chart || {}, icons: c.icons || [], imagePath: c.imagePath || '',
+        chart, icons, imagePath: c.imagePath || '',
         type: c.type, control: c.control, ip: c.ip, role: c.role,
-        assignedPosition: assignedPos,
-        fielding: isCatcher ? 0 : rawFielding,
-        arm: isCatcher ? rawFielding : 0,
-        positions: c.positions || [],
+        positions,
         isBackup: !!slot.isBackup,
         // Card metadata for tooltip display
         cardNumber: c.cardNum || c['#'] || c.cardNumber,
@@ -311,5 +348,5 @@ function toPlayer(slot) {
         year: c.year || c['Yr.'],
         hand: c.hand || c.H,
         expansion: c.expansion,
-    };
+    }, assignedPos);
 }
