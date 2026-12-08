@@ -73,6 +73,7 @@ import { supabase } from '../lib/supabase';
 import { getGame } from '../lib/games';
 import { getSeries, ensureNextSeriesGame, syncSeriesWinsFromGames, finalizeSeriesGame } from '../lib/series';
 import { computeRunnerMovements } from '../engine/movements';
+import { saveGameStats } from '../lib/stats';
 
 // --- Fake socket -------------------------------------------------------------
 
@@ -585,6 +586,36 @@ describe('GamePage socket lifecycle', () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
 
         expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+});
+
+describe('GamePage game over', () => {
+    it('saves the final stats once, even when the final state arrives again', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.mocked(saveGameStats).mockClear();
+        const final = finalState();
+
+        act(() => ws.receive({ type: 'game_state', state: final, turn: 'home', runnerMovements: [] }));
+        await screen.findByText('Stats saved');
+        // A rejoin re-sends the final board.
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await Promise.resolve(); });
+
+        expect(saveGameStats).toHaveBeenCalledTimes(1);
+        expect(saveGameStats).toHaveBeenCalledWith('g1', null, final);
+    });
+
+    it('does not count an over-looking state without a winner as the end of the game', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.mocked(saveGameStats).mockClear();
+
+        act(() => ws.receive({ type: 'game_state', state: playState({ isOver: true }), turn: 'home' }));
+        await act(async () => { await Promise.resolve(); });
+        expect(saveGameStats).not.toHaveBeenCalled();
+
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await screen.findByText('Stats saved');
+        expect(saveGameStats).toHaveBeenCalledTimes(1);
     });
 });
 

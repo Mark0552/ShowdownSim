@@ -426,61 +426,65 @@ export default function GamePage({ gameId, onBack }: Props) {
         };
     }, [gameId, connectWs]);
 
-    // Save stats + sync series wins when the game ends. Stats upsert on
-    // (game_id, user_id, card_id) so a repeat save (both players online,
-    // reconnect after over, etc.) doesn't duplicate. Small retry on
-    // transient errors so a flaky connection at game-end doesn't silently
-    // lose stats. Toast the result either way.
+    // The game has really ended. The extra guards (a winnerId, a lineup)
+    // keep a transient state during series game-2 init, where a flag might
+    // briefly look over-ish, from counting as a finished game.
+    const gameFinished = !!gameState?.isOver && !!gameState.winnerId
+        && (gameState.homeTeam?.lineup?.length || 0) > 0;
+
+    // Save stats once the game ends. Stats upsert on (game_id, user_id,
+    // card_id) so a repeat save (both players online, reconnect after over,
+    // etc.) doesn't duplicate. Small retry on transient errors so a flaky
+    // connection at game-end doesn't silently lose stats. Toast the result
+    // either way. statsSavedRef makes later states (a rejoin re-sends the
+    // final one) a no-op.
     useEffect(() => {
-        if (!gameState?.isOver) return;
-        // Extra guards: a winnerId and a non-zero score confirm this is a real
-        // finished game, not a transient state during series game-2 init
-        // where a flag might briefly look over-ish.
-        if (!gameState.winnerId) return;
-        if ((gameState.homeTeam?.lineup?.length || 0) === 0) return;
-        if (!statsSavedRef.current) {
-            statsSavedRef.current = true;
-            (async () => {
-                for (let attempt = 0; attempt < 3; attempt++) {
-                    try {
-                        await saveGameStats(gameId, gameRow?.series_id || null, gameState);
-                        showToast('Stats saved', 'ok', 2500);
-                        return;
-                    } catch (e: any) {
-                        if (attempt === 2) {
-                            console.error('Failed to save stats after retries', e);
-                            showToast(`Stats save failed: ${e?.message || 'unknown error'}`, 'err');
-                        }
-                        await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
+        if (!gameFinished || !gameState || statsSavedRef.current) return;
+        statsSavedRef.current = true;
+        const finalState = gameState;
+        const seriesId = gameRow?.series_id || null;
+        (async () => {
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    await saveGameStats(gameId, seriesId, finalState);
+                    showToast('Stats saved', 'ok', 2500);
+                    return;
+                } catch (e: any) {
+                    if (attempt === 2) {
+                        console.error('Failed to save stats after retries', e);
+                        showToast(`Stats save failed: ${e?.message || 'unknown error'}`, 'err');
                     }
+                    await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
                 }
-            })();
-        }
-        if (gameRow?.series_id) {
-            const seriesId = gameRow.series_id;
-            const gameNumber = gameRow.game_number || 1;
-            let cancelled = false;
-            // Consolidate wins + reliever history + starter offset into a
-            // single call. The server broadcasts the final state before its
-            // DB write lands, so the first read can miss this game's result:
-            // retry until the tally accounts for every game played so far,
-            // otherwise the board keeps offering READY UP on a decided series.
-            (async () => {
-                for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
-                    try {
-                        const fresh = await finalizeSeriesGame(seriesId);
-                        if (cancelled) return;
-                        setSeriesRow(fresh);
-                        if ((fresh.home_wins || 0) + (fresh.away_wins || 0) >= gameNumber) return;
-                    } catch (e) {
-                        console.error(e);
-                    }
-                    await new Promise(r => setTimeout(r, 1500));
+            }
+        })();
+    }, [gameFinished, gameState, gameId, gameRow?.series_id, showToast]);
+
+    // Sync the series when a series game ends: wins + reliever history +
+    // starter offset in a single call. The server broadcasts the final state
+    // before its DB write lands, so the first read can miss this game's
+    // result: retry until the tally accounts for every game played so far,
+    // otherwise the board keeps offering READY UP on a decided series.
+    const finishedSeriesId = gameRow?.series_id;
+    const finishedGameNumber = gameRow?.game_number || 1;
+    useEffect(() => {
+        if (!gameFinished || !finishedSeriesId) return;
+        let cancelled = false;
+        (async () => {
+            for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
+                try {
+                    const fresh = await finalizeSeriesGame(finishedSeriesId);
+                    if (cancelled) return;
+                    setSeriesRow(fresh);
+                    if ((fresh.home_wins || 0) + (fresh.away_wins || 0) >= finishedGameNumber) return;
+                } catch (e) {
+                    console.error(e);
                 }
-            })();
-            return () => { cancelled = true; };
-        }
-    }, [gameState?.isOver, gameId, gameRow?.series_id]);
+                await new Promise(r => setTimeout(r, 1500));
+            }
+        })();
+        return () => { cancelled = true; };
+    }, [gameFinished, finishedSeriesId, finishedGameNumber]);
 
     // Keep readyNext in sync with the DB's home_ready_next / away_ready_next
     // columns via both realtime AND a 3s poll. The poll is the authoritative
@@ -598,7 +602,6 @@ export default function GamePage({ gameId, onBack }: Props) {
                     } catch (e) {
                         // Swallow the "series already advanced by the
                         // other client" path; only log unexpected failures.
-                        // eslint-disable-next-line no-console
                         console.warn('Auto-advance hiccup', e);
                         advancingRef.current = false;
                         setAdvanceCountdown(null);
