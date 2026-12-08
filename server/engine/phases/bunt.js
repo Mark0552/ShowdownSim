@@ -65,9 +65,11 @@ export function handleSacBunt(state) {
     fieldingTeamUpdated.outsRecordedByCurrentPitcher = (fieldingTeamUpdated.outsRecordedByCurrentPitcher || 0) + 1;
 
     let newState = {
-        ...state, bases, outs, score: newScore, lastOutcome: 'SAC',
+        // A popped-up bunt is reported as 'PU' so the client can tell it
+        // from a sacrifice that moved the runners.
+        ...state, bases, outs, score: newScore, lastOutcome: chartResult === 'PU' ? 'PU' : 'SAC',
         [battingSide]: battingTeam, [fieldingSide]: fieldingTeamUpdated,
-        lastRoll: roll, lastRollType: 'fielding', rollSequence: getRollSequence(),
+        lastRoll: roll, lastRollType: 'bunt', rollSequence: getRollSequence(),
         gameLog: [...state.gameLog, ...logs],
     };
 

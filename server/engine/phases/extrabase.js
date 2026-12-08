@@ -233,7 +233,7 @@ export function handleExtraBaseThrow(state, action) {
     let newState = {
         ...state, bases, outs, score: newScore, pendingExtraBaseResult,
         [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
-        lastRoll: roll, lastRollType: 'fielding', rollSequence: getRollSequence(),
+        lastRoll: roll, lastRollType: 'extra_base', rollSequence: getRollSequence(),
         gameLog: [...state.gameLog, ...logs],
     };
 
