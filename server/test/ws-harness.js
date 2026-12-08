@@ -186,7 +186,21 @@ export async function startFakeSupabase() {
             const matches = rows.filter(row => filters.every(([col, expr]) =>
                 expr.startsWith('eq.') && String(row[col]) === expr.slice(3)));
 
-            if (req.method === 'GET') {
+            if (req.method === 'GET' && (req.headers.accept || '').includes('vnd.pgrst.object')) {
+                // `.single()`: exactly one row as an object, anything else is 406.
+                if (matches.length === 1) {
+                    res.writeHead(200, { 'Content-Type': 'application/vnd.pgrst.object+json' });
+                    res.end(JSON.stringify(matches[0]));
+                } else {
+                    res.writeHead(406, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        code: 'PGRST116',
+                        details: `The result contains ${matches.length} rows`,
+                        hint: null,
+                        message: 'JSON object requested, multiple (or no) rows returned',
+                    }));
+                }
+            } else if (req.method === 'GET') {
                 res.writeHead(200, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify(matches));
             } else if (req.method === 'PATCH') {

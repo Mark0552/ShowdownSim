@@ -50,6 +50,47 @@ const supabase = SUPABASE_SERVICE_KEY
     ? createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
     : null;
 
+// Per-request limit on Supabase calls; fetch has no timeout of its own.
+const DB_TIMEOUT_MS = Number(process.env.DB_TIMEOUT_MS) || 8000;
+// Waits before the second and third attempt of a failed read.
+const DB_READ_RETRY_DELAYS_MS = [200, 600];
+
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Run a Supabase read and return its data, or throw.
+ *
+ * supabase-js resolves to { data, error } instead of throwing, so an
+ * unchecked failed read is indistinguishable from "no such row" or "no saved
+ * state" - and acting on that can replace a game in progress with a new one.
+ * Transient failures (network, timeout, 5xx) are retried; whatever still
+ * fails is thrown so no caller can mistake it for an empty result.
+ *
+ * @param what        short label for the logs
+ * @param buildQuery  returns a fresh query builder; called once per attempt
+ */
+async function dbRead(what, buildQuery) {
+    for (let attempt = 0; ; attempt++) {
+        let error;
+        let status = 0;
+        try {
+            const result = await buildQuery().abortSignal(AbortSignal.timeout(DB_TIMEOUT_MS));
+            if (!result.error) return result.data;
+            ({ error, status } = result);
+        } catch (err) {
+            error = err;
+        }
+        console.warn(`Supabase read failed (${what}, attempt ${attempt + 1}): ${error.message}`);
+        // A 4xx means the request itself is wrong (an id that is not a uuid,
+        // say); asking again cannot help.
+        const retryable = !(status >= 400 && status < 500) || status === 408 || status === 429;
+        if (!retryable || attempt >= DB_READ_RETRY_DELAYS_MS.length) {
+            throw new Error(`Supabase read failed (${what}): ${error.message}`);
+        }
+        await sleep(DB_READ_RETRY_DELAYS_MS[attempt]);
+    }
+}
+
 /**
  * Fallback for seriesContext when series.reliever_history hasn't been synced
  * yet. Scans every finished game's bullpen + archivedPlayers for non-starter
@@ -158,6 +199,15 @@ class Room {
         // draft state is initialized. Both must be present + ready to start.
         this.draftReady = { home: false, away: false };
         this.cleanupTimer = null;
+        this.pendingJoins = 0;   // joins still loading; the room must outlive them
+        this.joinQueue = Promise.resolve();
+    }
+
+    /** Run async join work for this room one call at a time, in arrival order. */
+    exclusive(fn) {
+        const run = this.joinQueue.then(fn);
+        this.joinQueue = run.catch(() => {});
+        return run;
     }
 
     /**
@@ -238,7 +288,7 @@ wss.on('close', () => clearInterval(heartbeat));
 
 wss.on('connection', (ws) => {
     // What this socket has joined; filled in by handleJoinGame.
-    const conn = { ws, userId: null, room: null, windowStart: 0, messagesInWindow: 0 };
+    const conn = { ws, userId: null, room: null, joining: false, windowStart: 0, messagesInWindow: 0 };
 
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
@@ -346,11 +396,12 @@ function getOrCreateRoom(gameId) {
  * must not delete a room the players have since come back to.
  */
 function scheduleRoomCleanup(room) {
-    if (room.players.size > 0) return;
+    // A join still loading will call this again when it settles.
+    if (room.players.size > 0 || room.pendingJoins > 0) return;
     clearTimeout(room.cleanupTimer);
     room.cleanupTimer = null;
     const drop = () => {
-        if (room.players.size === 0 && rooms.get(room.gameId) === room) {
+        if (room.players.size === 0 && room.pendingJoins === 0 && rooms.get(room.gameId) === room) {
             rooms.delete(room.gameId);
         }
     };
@@ -369,6 +420,8 @@ function scheduleRoomCleanup(room) {
 // ============================================================================
 
 const ROLES = new Set(['home', 'away']);
+// games.status values in which a draft-mode game has not started play yet.
+const DRAFT_PHASES = new Set(['waiting', 'lineup_select', 'drafting', 'setting_lineup']);
 
 function isId(value) {
     return typeof value === 'string' && value.length > 0 && value.length <= 64;
@@ -398,6 +451,11 @@ async function handleJoinGame(conn, msg) {
         send(ws, { type: 'error', message: 'Missing or invalid gameId, userId, or role' });
         return;
     }
+    // A join can cost several database reads, so one at a time per socket.
+    if (conn.joining) {
+        send(ws, { type: 'error', message: 'A join is already in progress on this connection' });
+        return;
+    }
 
     // One socket holds one seat: joining another game (or as someone else)
     // gives up the seat it had, so the old room is not left with a ghost.
@@ -406,6 +464,50 @@ async function handleJoinGame(conn, msg) {
     }
 
     const room = getOrCreateRoom(gameId);
+    conn.joining = true;
+    room.pendingJoins++;
+    try {
+        await room.exclusive(() => joinRoom(conn, room, { userId, role, lineupData, seriesContext }));
+    } catch (err) {
+        // Nothing was restored or initialised. The player has to come back
+        // in, so they must not be left looking seated to their opponent.
+        console.error(`Join failed for game ${gameId}: ${err.message}`);
+        if (conn.room === room) leaveRoom(conn);
+        send(ws, { type: 'error', message: 'Could not load the game. Please try again.' });
+    } finally {
+        conn.joining = false;
+        room.pendingJoins--;
+        scheduleRoomCleanup(room);
+    }
+}
+
+/**
+ * The body of a join. Runs under the room's lock (Room.exclusive): two
+ * players (re)joining at the same moment must not both restore or
+ * initialise the game, or the slower one overwrites whatever happened after
+ * the faster one finished.
+ */
+async function joinRoom(conn, room, { userId, role, lineupData, seriesContext }) {
+    const { ws } = conn;
+
+    // The games row matters only while the room holds no state. Once it
+    // does, memory is ahead of the database (saves are asynchronous), so a
+    // reconnect neither waits on the row nor is routed by its status.
+    let row = null;
+    if (supabase && !room.state) {
+        row = await fetchGameRow(room.gameId);
+        if (!row) {
+            send(ws, { type: 'error', message: 'Game not found' });
+            return;
+        }
+        // Drafted games take the draft path only before play starts. Once
+        // they are in progress or finished they hold an ordinary play state
+        // and are restored like any other game.
+        room.mode = row.mode === 'draft' && DRAFT_PHASES.has(row.status) ? 'draft' : 'lineup';
+    }
+    // The socket may have closed while the row was loading; seating it now
+    // would leave a seat with nobody behind it.
+    if (ws.readyState !== WebSocket.OPEN) return;
 
     const replaced = room.addPlayer(userId, role, ws);
     conn.userId = userId;
@@ -416,298 +518,200 @@ async function handleJoinGame(conn, msg) {
         // the seat from each other in a loop.
         send(replaced, { type: 'error', message: 'This game was opened in another tab or device.' });
     }
+    send(ws, { type: 'joined', gameId: room.gameId, role, players: room.players.size });
 
-    // Store lineup data on the room
-    if (isLineupShaped(lineupData)) {
-        if (role === 'home') room.homeLineup = lineupData;
-        if (role === 'away') room.awayLineup = lineupData;
+    // Lineups (and series context) only feed initializeGame.
+    if (!room.state) {
+        if (isLineupShaped(lineupData)) {
+            if (role === 'home') room.homeLineup = lineupData;
+            if (role === 'away') room.awayLineup = lineupData;
+        }
+        if (seriesContext) room.seriesContext = seriesContext;
     }
 
-    send(ws, { type: 'joined', gameId, role, players: room.players.size });
-
-    // Store series context if provided
-    if (seriesContext) room.seriesContext = seriesContext;
-
-    // Fork: draft-mode games take a separate path from lineup-mode, but
-    // ONLY while they're still in the pre-play phases (waiting / lineup_select
-    // / drafting / setting_lineup). Once status='in_progress' or 'finished',
-    // the game has a normal play state and must use the lineup-mode logic
-    // below — otherwise reconnecting to an in-progress drafted game gets
-    // routed to handleDraftJoin, which sends 'draft_waiting' that the
-    // GamePage can't act on, and both clients hang on the loading screen.
-    if (supabase) {
-        try {
-            const { data: gameRow } = await supabase
-                .from('games')
-                .select('mode, status, state')
-                .eq('id', gameId).single();
-            const draftPhases = new Set(['waiting', 'lineup_select', 'drafting', 'setting_lineup']);
-            if (gameRow?.mode === 'draft' && draftPhases.has(gameRow.status)) {
-                room.mode = 'draft';
-                await handleDraftJoin(ws, userId, room, gameRow);
-                return; // do NOT fall through to lineup-mode logic
-            }
-            // mode='draft' + in_progress/finished falls through. The play
-            // state is in gameRow.state and the lineup-mode logic below will
-            // restore it via the same loadedState check used for everyone.
-        } catch { /* fall through to lineup-mode logic */ }
-    }
-
-    // Track whether we just set room.state here (so we broadcast to all
-    // current room members — the other player has been waiting). If state
-    // was already set when we entered (typical reconnect mid-game), we
-    // only need to send game_state to the joining ws.
+    // True when this join is the one that produced the state, in which case
+    // players who joined earlier are still waiting for it.
     let stateJustSet = false;
-
-    // Try to start or resume the game once both players are present. We try
-    // the DB-load path BEFORE checking for lineupData so a reconnect after
-    // a server restart can recover even when the client couldn't source
-    // lineupData (drafted games have no lineup-table row, and non-draft
-    // games can lose their lineup row if the user edited/deleted it).
-    if (room.homeUserId && room.awayUserId && !room.state) {
-        // Try to load existing state from Supabase first (reconnection after room expired).
-        // Also fetch the game row's series_id + game_number so we can build an
-        // authoritative seriesContext server-side — the client's seriesContext
-        // has occasionally arrived undefined due to a race (series row not yet
-        // synced when the game-2 lobby navigation fires), causing the server
-        // to fall through to sp_roll and then persist that bad state.
-        let loadedState = null;
-        let dbSeriesId = null;
-        let dbGameNumber = 1;
-        if (supabase) {
-            try {
-                const { data } = await supabase
-                    .from('games')
-                    .select('state, status, series_id, game_number')
-                    .eq('id', gameId).single();
-                if (data) {
-                    dbSeriesId = data.series_id || null;
-                    dbGameNumber = data.game_number || 1;
-                    // Load saved state regardless of status. handleAction already
-                    // blocks actions on isOver games, so restoring a finished
-                    // state is safe — the client just sees the game-over UI and
-                    // the ready-up button. Skipping this load for finished
-                    // games would fall through to initializeGame() and
-                    // overwrite the row with a fresh sp_roll, which previously
-                    // obliterated finished game 1 of a live series whenever
-                    // someone opened the awaiting-next lobby entry.
-                    if (data.state
-                        && data.state.awayTeam?.lineup && data.state.homeTeam?.lineup) {
-                        loadedState = data.state;
-                    }
-                    // Fallback: a freshly-created series-game-2 row only has
-                    // {homeLineup, awayLineup} in state (no homeTeam yet), so
-                    // loadedState stays null above. If the client's join_game
-                    // didn't include lineupData (e.g. a timing race where the
-                    // client read gameRow before its state was fully synced,
-                    // or a drafted game with no lineups-table row to fall
-                    // back on), room.homeLineup / awayLineup would still be
-                    // null when the init gate evaluates — and BOTH clients
-                    // would hang on "Waiting for opponent..." forever. Pull
-                    // the lineup data straight off the DB state here as a
-                    // server-side fallback so the init can proceed.
-                    if (data.state) {
-                        if (!room.homeLineup && data.state.homeLineup) room.homeLineup = data.state.homeLineup;
-                        if (!room.awayLineup && data.state.awayLineup) room.awayLineup = data.state.awayLineup;
-                    }
-                }
-                // Self-heal: series game 2+ should never be in sp_roll. If a
-                // prior race persisted one, discard so we re-init fresh with
-                // the authoritative seriesContext below.
-                if (loadedState && dbGameNumber > 1 && loadedState.phase === 'sp_roll') {
-                    console.warn(`Discarding corrupt sp_roll state for series game ${dbGameNumber} (${gameId})`);
-                    loadedState = null;
-                }
-            } catch (e) { /* no saved state, start fresh */ }
+    if (!room.state && row) {
+        if (room.mode === 'draft') {
+            stateJustSet = restoreDraftState(room, row);
+        } else if (room.homeUserId && room.awayUserId) {
+            stateJustSet = restorePlayState(room, row);
         }
-
-        // Build authoritative seriesContext from DB — only for games 2+.
-        // Ignores client-sent seriesContext so races can't produce sp_roll.
-        let authoritativeSeriesContext = null;
-        if (!loadedState && dbSeriesId && dbGameNumber > 1 && supabase) {
-            try {
-                const { data: series } = await supabase
-                    .from('series')
-                    .select('home_user_id, starter_offset, reliever_history')
-                    .eq('id', dbSeriesId).single();
-                let offset = series?.starter_offset || 0;
-                // Fallback: if series.starter_offset hasn't been synced yet
-                // (race: game-1 game-over effect didn't commit before game-2
-                // advance), derive it from game-1's saved state directly.
-                if (!offset) {
-                    try {
-                        const { data: game1 } = await supabase
-                            .from('games')
-                            .select('state')
-                            .eq('series_id', dbSeriesId)
-                            .eq('game_number', 1)
-                            .single();
-                        if (game1?.state) {
-                            offset = deriveStarterOffsetFromGame1(game1.state) || 0;
-                        }
-                    } catch { /* fall through */ }
-                }
-                if (!offset) offset = 1;
-
-                // Same race for reliever_history — the client's sync is
-                // fire-and-forget at game-over, and the advance countdown is
-                // only 2s. Derive from finished games directly when the
-                // stored history is empty / absent.
-                let relieverHistory = series?.reliever_history;
-                const emptyHistory = !relieverHistory
-                    || (Object.keys(relieverHistory.creator || {}).length === 0
-                        && Object.keys(relieverHistory.opponent || {}).length === 0
-                        && Object.keys(relieverHistory.home || {}).length === 0
-                        && Object.keys(relieverHistory.away || {}).length === 0);
-                if (emptyHistory && series?.home_user_id) {
-                    try {
-                        const { data: siblingGames } = await supabase
-                            .from('games')
-                            .select('game_number, status, state, home_user_id, away_user_id')
-                            .eq('series_id', dbSeriesId);
-                        if (siblingGames && siblingGames.length > 0) {
-                            relieverHistory = deriveRelieverHistoryFromGames(siblingGames, series.home_user_id);
-                        }
-                    } catch { /* fall through */ }
-                }
-                if (!relieverHistory) relieverHistory = { creator: {}, opponent: {} };
-
-                authoritativeSeriesContext = {
-                    gameNumber: dbGameNumber,
-                    homeStarterOffset: offset,
-                    awayStarterOffset: offset,
-                    relieverHistory,
-                    creatorUserId: series?.home_user_id || null,
-                };
-            } catch (e) {
-                console.warn(`Series context fetch failed for game ${gameId}:`, e.message);
-                // Fallback: still prevent sp_roll by supplying a minimal context.
-                // offset=1 is arbitrary but the rotation formula will still
-                // produce deterministic starters; better than re-rolling.
-                authoritativeSeriesContext = {
-                    gameNumber: dbGameNumber,
-                    homeStarterOffset: 1,
-                    awayStarterOffset: 1,
-                    relieverHistory: { creator: {}, opponent: {} },
-                    creatorUserId: null,
-                };
-            }
-        }
-
-        if (loadedState) {
-            room.state = loadedState;
-            stateJustSet = true;
-            // Re-populate room.homeLineup / room.awayLineup from the loaded
-            // state when present, so a subsequent series advance has the
-            // raw lineup data on hand for ensureNextSeriesGame.
-            if (loadedState.homeLineup && !room.homeLineup) room.homeLineup = loadedState.homeLineup;
-            if (loadedState.awayLineup && !room.awayLineup) room.awayLineup = loadedState.awayLineup;
-            console.log(`Restored game ${gameId} from Supabase`);
-        } else if (room.homeLineup && room.awayLineup) {
-            const ctx = authoritativeSeriesContext || room.seriesContext;
-            try {
-                room.state = initializeGame(room.homeLineup, room.awayLineup, room.homeUserId, room.awayUserId, ctx);
-            } catch (err) {
-                console.error(`Could not initialise game ${gameId}:`, err);
-                // Drop the lineups so a rejoin with good data can start the game.
-                room.homeLineup = null;
-                room.awayLineup = null;
-                room.broadcast({ type: 'error', message: 'Could not start the game: a lineup is invalid.' });
-                return;
-            }
-            stateJustSet = true;
-            // Stamp the raw lineup data onto the play state so future
-            // reconnects can source lineupData from state.homeLineup /
-            // awayLineup even when the lineups-table row is gone (deleted)
-            // or never existed (drafts have no lineup-table row at all).
-            // Mirrors what startPlayFromSubmittedLineups does for the
-            // initial draft handoff. Without this, server restarts mid-
-            // series-game-2+ leave both clients hanging on "Waiting for
-            // opponent..." because the lineup gate (next-join check)
-            // can't be satisfied.
-            room.state.homeLineup = room.homeLineup;
-            room.state.awayLineup = room.awayLineup;
-            saveState(gameId, room.state);
-        }
-        // else: still missing lineups and no DB state → fall through to "waiting"
+    }
+    if (!room.state && room.mode !== 'draft') {
+        stateJustSet = await initializeIfReady(room, row);
     }
 
-    if (room.state) {
-        if (stateJustSet) {
-            // First time state was set — broadcast to ALL current room
-            // members so the player who joined earlier (and was waiting)
-            // also picks up the state.
-            room.broadcast({
-                type: 'game_state',
-                state: room.state,
-                turn: whoseTurn(room.state),
-            });
+    if (!room.state) {
+        if (room.mode === 'draft') {
+            // Pre-draft: waiting for both players to mark ready.
+            send(ws, { type: 'draft_waiting', ready: room.draftReady, players: room.players.size });
         } else {
-            // State was already set on the room — just send to the joining
-            // player and notify others they reconnected.
-            send(ws, {
-                type: 'game_state',
-                state: room.state,
-                turn: whoseTurn(room.state),
-            });
-            room.broadcast({ type: 'player_joined', userId });
+            send(ws, { type: 'waiting', message: 'Waiting for opponent...' });
         }
-    } else {
-        send(ws, { type: 'waiting', message: 'Waiting for opponent...' });
+        return;
     }
+    if (stateJustSet) {
+        room.broadcast(stateMessage(room));
+    } else {
+        send(ws, stateMessage(room));
+        room.broadcast({ type: 'player_joined', userId });
+    }
+}
+
+/** The room's state as the message a client expects for that kind of state. */
+function stateMessage(room) {
+    const state = room.state;
+    if (state.type === 'draft') {
+        return { type: 'draft_state', state, turn: whoseDraftTurn(state) };
+    }
+    if (state.type === 'setting_lineup') {
+        return { type: 'draft_complete', state };
+    }
+    return { type: 'game_state', state, turn: whoseTurn(state) };
+}
+
+function fetchGameRow(gameId) {
+    return dbRead(`game ${gameId}`, () => supabase
+        .from('games')
+        .select('mode, status, state, series_id, game_number')
+        .eq('id', gameId)
+        .maybeSingle());
+}
+
+/**
+ * Adopt the play state saved on the games row, if it has one. Also picks up
+ * lineups stored on the row: a freshly created next-series-game row holds
+ * nothing else, and drafted teams exist nowhere else, so a client may have
+ * had no lineup data to send.
+ *
+ * Finished games are restored like any other. Actions on them are refused,
+ * and treating them as "no saved state" would start a new game over the
+ * final result.
+ */
+function restorePlayState(room, row) {
+    const saved = row.state;
+    if (!saved || typeof saved !== 'object') return false;
+    if (!room.homeLineup && isLineupShaped(saved.homeLineup)) room.homeLineup = saved.homeLineup;
+    if (!room.awayLineup && isLineupShaped(saved.awayLineup)) room.awayLineup = saved.awayLineup;
+    if (!saved.homeTeam?.lineup || !saved.awayTeam?.lineup) return false;
+
+    // Series games 2+ get their starters from the rotation and never pass
+    // through sp_roll. A saved sp_roll state there was initialised without
+    // its series context; start the game again with it.
+    if ((row.game_number || 1) > 1 && saved.phase === 'sp_roll') {
+        console.warn(`Discarding corrupt sp_roll state for series game ${row.game_number} (${room.gameId})`);
+        return false;
+    }
+
+    room.state = saved;
+    console.log(`Restored game ${room.gameId} from Supabase`);
+    return true;
+}
+
+/** Resume a draft (or its set-lineup step) saved on the games row. */
+function restoreDraftState(room, row) {
+    const saved = row.state;
+    const resumable = saved && (
+        (row.status === 'drafting' && saved.type === 'draft')
+        || (row.status === 'setting_lineup' && saved.type === 'setting_lineup'));
+    if (!resumable) return false;
+    room.state = saved;
+    room.draftReady = { home: true, away: true };
+    return true;
+}
+
+/**
+ * Start a new game once both players have joined and both lineups are
+ * known. Only reached when there was no saved play state to restore.
+ */
+async function initializeIfReady(room, row) {
+    if (!room.homeUserId || !room.awayUserId || !room.homeLineup || !room.awayLineup) return false;
+
+    const seriesContext = (row && await buildSeriesContext(row)) || room.seriesContext;
+    if (room.state) return false;
+
+    let state;
+    try {
+        state = initializeGame(room.homeLineup, room.awayLineup, room.homeUserId, room.awayUserId, seriesContext);
+    } catch (err) {
+        console.error(`Could not initialise game ${room.gameId}:`, err);
+        // Drop the lineups so a rejoin with good data can start the game.
+        room.homeLineup = null;
+        room.awayLineup = null;
+        room.broadcast({ type: 'error', message: 'Could not start the game: a lineup is invalid.' });
+        return false;
+    }
+    // Keep the raw lineups on the play state. Drafted teams are stored
+    // nowhere else and a saved lineup can be edited or deleted mid-series,
+    // so this is what reconnects after a restart and the next series game
+    // are built from.
+    state.homeLineup = room.homeLineup;
+    state.awayLineup = room.awayLineup;
+    room.state = state;
+    saveState(room.gameId, room.state);
+    return true;
+}
+
+/**
+ * Series context for games 2+ (which starter is up, which relievers are
+ * tired), built from the database so it never depends on what a client
+ * sends. Returns null for single games and for game 1.
+ */
+async function buildSeriesContext(row) {
+    const seriesId = row.series_id;
+    const gameNumber = row.game_number || 1;
+    if (!seriesId || gameNumber <= 1) return null;
+
+    const series = await dbRead(`series ${seriesId}`, () => supabase
+        .from('series')
+        .select('home_user_id, starter_offset, reliever_history')
+        .eq('id', seriesId)
+        .maybeSingle());
+
+    // The clients sync starter_offset and reliever_history after each game,
+    // but the next game can start before that lands; fall back to deriving
+    // them from the finished games themselves.
+    let offset = series?.starter_offset || 0;
+    if (!offset) {
+        const game1 = await dbRead(`game 1 of series ${seriesId}`, () => supabase
+            .from('games')
+            .select('state')
+            .eq('series_id', seriesId)
+            .eq('game_number', 1)
+            .maybeSingle());
+        offset = deriveStarterOffsetFromGame1(game1?.state) || 1;
+    }
+
+    let relieverHistory = series?.reliever_history;
+    const emptyHistory = !relieverHistory
+        || (Object.keys(relieverHistory.creator || {}).length === 0
+            && Object.keys(relieverHistory.opponent || {}).length === 0
+            && Object.keys(relieverHistory.home || {}).length === 0
+            && Object.keys(relieverHistory.away || {}).length === 0);
+    if (emptyHistory && series?.home_user_id) {
+        const siblingGames = await dbRead(`games of series ${seriesId}`, () => supabase
+            .from('games')
+            .select('game_number, status, state, home_user_id, away_user_id')
+            .eq('series_id', seriesId));
+        if (siblingGames && siblingGames.length > 0) {
+            relieverHistory = deriveRelieverHistoryFromGames(siblingGames, series.home_user_id);
+        }
+    }
+
+    return {
+        gameNumber,
+        homeStarterOffset: offset,
+        awayStarterOffset: offset,
+        relieverHistory: relieverHistory || { creator: {}, opponent: {} },
+        creatorUserId: series?.home_user_id || null,
+    };
 }
 
 // ============================================================================
 // DRAFT MODE
 // ============================================================================
-
-/**
- * Draft-mode counterpart of the lineup-mode bottom of handleJoinGame.
- * Restores draft state from the DB on reconnect, or waits for both players
- * to send READY_FOR_DRAFT before initialising it.
- *
- * The play state machine is not involved here — room.state holds the draft
- * state (with state.type === 'draft') until the draft completes.
- */
-async function handleDraftJoin(ws, userId, room, gameRow) {
-    // Restore draft state from DB on reconnect (status='drafting' or
-    // 'setting_lineup' — both have a JSONB state we can resume from).
-    if (!room.state && gameRow.state) {
-        if (gameRow.status === 'drafting' && gameRow.state.type === 'draft') {
-            room.state = gameRow.state;
-            room.draftReady = { home: true, away: true };
-        } else if (gameRow.status === 'setting_lineup' && gameRow.state.type === 'setting_lineup') {
-            room.state = gameRow.state;
-            room.draftReady = { home: true, away: true };
-        }
-    }
-
-    // Reconnect path: send the appropriate state message and notify opponent.
-    if (room.state?.type === 'draft') {
-        send(ws, {
-            type: 'draft_state',
-            state: room.state,
-            turn: whoseDraftTurn(room.state),
-        });
-        room.broadcast({ type: 'player_joined', userId });
-        return;
-    }
-    if (room.state?.type === 'setting_lineup') {
-        send(ws, {
-            type: 'draft_complete',
-            state: room.state,
-        });
-        room.broadcast({ type: 'player_joined', userId });
-        return;
-    }
-
-    // Pre-draft: waiting for both players to mark ready.
-    send(ws, {
-        type: 'draft_waiting',
-        ready: room.draftReady,
-        players: room.players.size,
-    });
-}
 
 /**
  * Both players have signalled READY_FOR_DRAFT. Build the initial draft
