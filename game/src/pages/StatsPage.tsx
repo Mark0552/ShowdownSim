@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getGameHistory, getCareerBattingStats, getCareerPitchingStats } from '../lib/stats';
+import { getGameHistory, getCareerBattingStats, getCareerPitchingStats, comparePitchingRows } from '../lib/stats';
 import { supabase } from '../lib/supabase';
 import { getUser } from '../lib/auth';
 import { getSeriesByIds } from '../lib/series';
@@ -124,13 +124,7 @@ export default function StatsPage({ onBack }: Props) {
         return (a.card_id || '').localeCompare(b.card_id || '');
     });
 
-    const sortedPitching = [...pitchingStats].sort((a, b) => {
-        const av = sortKey === 'era' ? (a.ip > 0 ? (a.r * 9) / (a.ip / 3) : 99) : (a[sortKey] ?? 0);
-        const bv = sortKey === 'era' ? (b.ip > 0 ? (b.r * 9) / (b.ip / 3) : 99) : (b[sortKey] ?? 0);
-        const primary = sortDir === 'desc' ? bv - av : av - bv;
-        if (primary !== 0) return primary;
-        return (a.card_id || '').localeCompare(b.card_id || '');
-    });
+    const sortedPitching = [...pitchingStats].sort((a, b) => comparePitchingRows(a, b, sortKey, sortDir));
 
     const fmt3 = (n: number) => n === 0 ? '.000' : n.toFixed(3).replace(/^0/, '');
     const fmtAvg = (h: number, ab: number) => ab === 0 ? '.000' : fmt3(h / ab);

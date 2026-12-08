@@ -191,6 +191,35 @@ export async function getCareerBattingStats() {
     return Array.from(map.values());
 }
 
+/**
+ * The number a career pitching row sorts by for a column. ERA and WHIP are
+ * derived — the aggregate has no such fields — and a pitcher who has not
+ * recorded an out has neither, which is reported as null.
+ */
+export function pitchingSortValue(row: any, key: string): number | null {
+    if (key === 'era') return row.ip > 0 ? (row.r * 9) / (row.ip / 3) : null;
+    if (key === 'whip') return row.ip > 0 ? ((row.h || 0) + (row.bb || 0)) / (row.ip / 3) : null;
+    return row[key] ?? 0;
+}
+
+/**
+ * Order two career pitching rows by a column. Rows with no value for the
+ * column (see pitchingSortValue) go last in either direction, so a pitcher
+ * with no innings never tops the ERA or WHIP list. Ties fall back to card id
+ * to keep the order stable.
+ */
+export function comparePitchingRows(a: any, b: any, key: string, dir: 'asc' | 'desc'): number {
+    const av = pitchingSortValue(a, key);
+    const bv = pitchingSortValue(b, key);
+    if (av === null || bv === null) {
+        if (av !== bv) return av === null ? 1 : -1;
+    } else {
+        const primary = dir === 'desc' ? bv - av : av - bv;
+        if (primary !== 0) return primary;
+    }
+    return (a.card_id || '').localeCompare(b.card_id || '');
+}
+
 // Get career pitching stats aggregated by card
 export async function getCareerPitchingStats() {
     const user = await getUser();
