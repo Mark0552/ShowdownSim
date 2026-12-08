@@ -383,10 +383,10 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 setMyGames(prev => prev.filter(g => g.id !== game.id));
             } catch (err: any) {
                 // The game still exists, so don't leave the user believing
-                // it was cancelled. It stays reachable under My Games.
-                setError(game.home_user_id === userId
-                    ? (err?.message || 'Could not cancel the game.')
-                    : 'Only the host can cancel this game. It stays in My Games until they do.');
+                // it was cancelled. It stays reachable under My Games. The
+                // reason is deleteGame's own: a network failure is worth
+                // retrying, a refused delete says it was not permitted.
+                setError(err?.message || 'Could not cancel the game.');
             }
             // Clear shortly after — long enough for the realtime DELETE
             // handler to no-op, short enough not to swallow a truly
