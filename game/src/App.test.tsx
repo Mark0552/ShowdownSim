@@ -10,6 +10,14 @@ const page = vi.hoisted(() => (name: string) => ({
             {props.onLogin && <button onClick={props.onLogin}>log in</button>}
             {props.onEditLineup && <button onClick={() => props.onEditLineup(null)}>new lineup</button>}
             {props.onBack && <button onClick={props.onBack}>back</button>}
+            {props.leaveGuardRef && (
+                // Stands in for the builder holding unsaved edits and the
+                // user answering its "leave without saving?" prompt.
+                <>
+                    <button onClick={() => { props.leaveGuardRef.current = () => false; }}>refuse to leave</button>
+                    <button onClick={() => { props.leaveGuardRef.current = () => true; }}>agree to leave</button>
+                </>
+            )}
         </div>
     ),
 }));
@@ -115,6 +123,57 @@ describe('App hash routing', () => {
         navigateTo('builder');
 
         expect(await shownPage()).toBe('lineups');
+    });
+
+    describe('browser Back out of the lineup builder', () => {
+        const openBuilder = async () => {
+            signedIn();
+            window.location.hash = 'lineups';
+            render(<App />);
+            await waitFor(async () => expect(await shownPage()).toBe('lineups'));
+            fireEvent.click(screen.getByText('new lineup'));
+            expect(await shownPage()).toBe('builder');
+        };
+
+        it('stays in the builder when its unsaved-changes prompt is declined', async () => {
+            await openBuilder();
+            fireEvent.click(screen.getByText('refuse to leave'));
+
+            navigateTo('lineups');
+
+            expect(await shownPage()).toBe('builder');
+            expect(window.location.hash).toBe('#builder');
+        });
+
+        it('leaves when the prompt is accepted', async () => {
+            await openBuilder();
+            fireEvent.click(screen.getByText('agree to leave'));
+
+            navigateTo('lineups');
+
+            expect(await shownPage()).toBe('lineups');
+        });
+
+        it('leaves without asking when the builder has nothing to say', async () => {
+            await openBuilder();
+
+            navigateTo('menu');
+
+            expect(await shownPage()).toBe('menu');
+        });
+
+        it('is not consulted once the builder was left through its own back button', async () => {
+            await openBuilder();
+            // The stub leaves its refusing guard behind; only the builder
+            // being on screen makes it count.
+            fireEvent.click(screen.getByText('refuse to leave'));
+            fireEvent.click(screen.getByText('back'));
+            expect(await shownPage()).toBe('lineups');
+
+            navigateTo('stats');
+
+            expect(await shownPage()).toBe('stats');
+        });
     });
 
     it('ignores hash navigation while signed out', async () => {

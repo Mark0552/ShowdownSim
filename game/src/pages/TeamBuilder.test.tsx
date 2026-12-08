@@ -49,19 +49,25 @@ const POOL: Card[] = [SS_A, BENCH_BAT, ACE, SETUP_MAN];
 
 const add = (card: Card, slotKey: string): TeamAction => ({ type: 'ADD_TO_SLOT', card, slotKey });
 
+type LeaveGuardRef = { current: (() => boolean) | null };
+
 /** Mirrors App: the team is loaded first, then the builder mounts. */
-function Harness({ cards, setup, onBack }: { cards: Card[]; setup: TeamAction[]; onBack: () => void }) {
+function Harness({ cards, setup, onBack, leaveGuardRef }: {
+    cards: Card[]; setup: TeamAction[]; onBack: () => void; leaveGuardRef?: LeaveGuardRef;
+}) {
     const teamStore = useTeamStore();
     const dragStore = useDragStore();
     const { dispatch } = teamStore;
     const [ready, setReady] = useState(false);
     useEffect(() => { setup.forEach(dispatch); setReady(true); }, [setup, dispatch]);
     if (!ready) return null;
-    return <TeamBuilder cards={cards} teamStore={teamStore} dragStore={dragStore} onBack={onBack} />;
+    return <TeamBuilder cards={cards} teamStore={teamStore} dragStore={dragStore} onBack={onBack} leaveGuardRef={leaveGuardRef} />;
 }
 
-function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL, onBack: () => void = () => {}) {
-    const { container } = render(<Harness cards={cards} setup={setup} onBack={onBack} />);
+function renderBuilder(
+    setup: TeamAction[] = [], cards: Card[] = POOL, onBack: () => void = () => {}, leaveGuardRef?: LeaveGuardRef,
+) {
+    const { container, unmount } = render(<Harness cards={cards} setup={setup} onBack={onBack} leaveGuardRef={leaveGuardRef} />);
     const all = (selector: string) => Array.from(container.querySelectorAll<HTMLElement>(selector));
     const one = (selector: string) => {
         const el = container.querySelector<HTMLElement>(selector);
@@ -70,7 +76,7 @@ function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL, onBack: (
     };
     const names = (selector: string) => all(selector).map(el => el.textContent ?? '');
     return {
-        container, all, one,
+        container, all, one, unmount,
         /** Names listed in the catalog, in display order. */
         catalog: () => names('.catalog-card .catalog-card-name'),
         catalogTile: (name: string) => {
@@ -263,6 +269,66 @@ describe('leaving the builder', () => {
         back();
         expect(confirm).not.toHaveBeenCalled();
         expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    describe('by a way the parent sees first', () => {
+        function openWithGuard(confirmAnswer: boolean) {
+            const leaveGuardRef: LeaveGuardRef = { current: null };
+            const confirm = vi.fn(() => confirmAnswer);
+            vi.stubGlobal('confirm', confirm);
+            const builder = renderBuilder(setup, POOL, () => {}, leaveGuardRef);
+            return { ...builder, confirm, mayLeave: () => leaveGuardRef.current!(), leaveGuardRef };
+        }
+
+        test('the guard lets an unchanged roster go without asking', () => {
+            const { mayLeave, confirm } = openWithGuard(false);
+            expect(mayLeave()).toBe(true);
+            expect(confirm).not.toHaveBeenCalled();
+        });
+
+        test('the guard asks about unsaved changes and passes the answer on', () => {
+            const declined = openWithGuard(false);
+            fireEvent.click(declined.rosterCell('Shortstop A').querySelector('.mobile-ctl-x')!);
+            expect(declined.mayLeave()).toBe(false);
+            expect(declined.confirm).toHaveBeenCalledTimes(1);
+            declined.unmount();
+
+            const accepted = openWithGuard(true);
+            fireEvent.click(accepted.rosterCell('Shortstop A').querySelector('.mobile-ctl-x')!);
+            expect(accepted.mayLeave()).toBe(true);
+        });
+
+        test('the guard is withdrawn when the builder closes', () => {
+            const { leaveGuardRef, unmount } = openWithGuard(false);
+            expect(leaveGuardRef.current).toBeTypeOf('function');
+            unmount();
+            expect(leaveGuardRef.current).toBeNull();
+        });
+    });
+
+    describe('by reloading or closing the tab', () => {
+        const unloadIsHeldUp = () => {
+            const event = new Event('beforeunload', { cancelable: true });
+            window.dispatchEvent(event);
+            return event.defaultPrevented;
+        };
+
+        test('the browser is asked to confirm only while something is unsaved', () => {
+            const { one, catalogTile, unmount } = open(false);
+            expect(unloadIsHeldUp()).toBe(false);
+
+            fireEvent.click(one('.bench-card.empty'));
+            fireEvent.click(catalogTile('Bench Bat'));
+            expect(unloadIsHeldUp()).toBe(true);
+
+            fireEvent.click(one('.tb-toast-undo'));
+            expect(unloadIsHeldUp()).toBe(false);
+
+            fireEvent.click(one('.bench-card.empty'));
+            fireEvent.click(catalogTile('Bench Bat'));
+            unmount();
+            expect(unloadIsHeldUp()).toBe(false);
+        });
     });
 });
 
