@@ -12,7 +12,8 @@
     text-align: center;
     color: var(--text-dim);
 }
-.draft-error button {
+.draft-error button,
+.draft-loading button {
     margin-top: 16px;
     padding: 8px 16px;
     background: var(--accent);
@@ -88,6 +89,43 @@
     font-size: 14px;
 }
 
+/* A banner's inline action (Reconnect) or dismiss (x). */
+.draft-banner-btn {
+    margin-left: 12px;
+    padding: 2px 10px;
+    background: transparent;
+    color: inherit;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+/* Something the server refused. The draft carries on, so it is dismissible. */
+.draft-notice-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid #fbbf24;
+    color: #fbbf24;
+    padding: 10px 16px;
+    border-radius: 4px;
+    margin-bottom: 12px;
+    font-size: 14px;
+}
+
+.draft-relief-banner {
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid #fbbf24;
+    color: #fbbf24;
+    padding: 10px 16px;
+    border-radius: 4px;
+    text-align: center;
+    margin-bottom: 12px;
+    font-size: 14px;
+}
+
 /* BODY */
 .draft-body {
     flex: 1;
@@ -102,39 +140,6 @@
     flex-direction: column;
     gap: 12px;
     min-height: 0;
-}
-.draft-pool-controls {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-}
-.draft-search {
-    flex: 1;
-    padding: 8px 12px;
-    background: var(--bg-card);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    font-size: 14px;
-    outline: none;
-}
-.draft-search:focus { border-color: var(--accent); }
-.draft-filter-row {
-    display: flex;
-    gap: 4px;
-}
-.draft-filter-btn {
-    padding: 8px 14px;
-    background: var(--bg-card);
-    color: var(--text-dim);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    cursor: pointer;
-    font-size: 13px;
-}
-.draft-filter-btn.active {
-    color: var(--accent);
-    border-color: var(--accent);
 }
 
 .draft-grid {
@@ -155,13 +160,9 @@
     gap: 4px;
     transition: transform 0.1s, border-color 0.1s;
 }
-.draft-card:hover:not(:disabled):not(.greyed) {
+.draft-card:hover:not(:disabled) {
     border-color: var(--accent);
     transform: translateY(-2px);
-}
-.draft-card.greyed {
-    opacity: 0.35;
-    cursor: not-allowed;
 }
 .draft-card img {
     width: 100%;
@@ -273,7 +274,6 @@
 .draft-history-item.mine { background: rgba(74, 222, 128, 0.08); }
 .draft-history-num { color: var(--text-dim); }
 .draft-history-actor { color: var(--accent); font-weight: 700; }
-.draft-history-name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .draft-history-bucket { color: var(--text-muted); font-size: 10px; }
 
 /* MODAL */
@@ -457,33 +457,6 @@
     letter-spacing: 0.5px;
     text-transform: uppercase;
 }
-.setlineup-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-}
-.setlineup-table th {
-    text-align: left;
-    color: var(--text-dim);
-    font-weight: 500;
-    padding: 4px 8px;
-    border-bottom: 1px solid var(--border);
-    font-size: 11px;
-    text-transform: uppercase;
-}
-.setlineup-table td {
-    padding: 6px 8px;
-    color: var(--text);
-    vertical-align: middle;
-}
-.setlineup-table select {
-    background: var(--bg-card);
-    color: var(--text);
-    border: 1px solid var(--border);
-    padding: 4px 8px;
-    border-radius: 3px;
-    cursor: pointer;
-}
 .setlineup-thumb {
     width: 36px;
     height: 50px;
@@ -600,7 +573,11 @@
     .draft-points-value { font-size: 16px; }
     .draft-points-meta { font-size: 10px; }
 
-    .draft-paused-banner { font-size: 12px; padding: 8px 12px; }
+    .draft-paused-banner,
+    .draft-notice-banner,
+    .draft-relief-banner { font-size: 12px; padding: 8px 12px; }
+    /* Thumb-sized hit area for Reconnect / dismiss. */
+    .draft-banner-btn { min-height: 36px; min-width: 36px; }
 
     /* Body: single column. Reorder so roster mini sits at the top
        (key reference while picking), then pool, then history. */
@@ -622,33 +599,6 @@
     .draft-roster-row { margin-bottom: 6px; }
     .draft-roster-row-label { font-size: 10px; }
     .draft-roster-name { font-size: 11px; padding: 3px 6px; min-height: 24px; }
-
-    /* Pool controls: search full-width, filter buttons wrap. */
-    .draft-pool-controls {
-        flex-direction: column;
-        gap: 8px;
-        align-items: stretch;
-        position: sticky;
-        top: 0;
-        z-index: 5;
-        background: var(--bg-primary);
-        padding: 8px 0;
-    }
-    .draft-search {
-        font-size: 16px; /* prevent iOS zoom-on-focus */
-        padding: 10px 12px;
-        min-height: 44px;
-    }
-    .draft-filter-row {
-        flex-wrap: wrap;
-        gap: 4px;
-    }
-    .draft-filter-btn {
-        flex: 1 1 auto;
-        padding: 8px 10px;
-        font-size: 12px;
-        min-height: 36px;
-    }
 
     /* Pool grid: 3 cards across at ~393px (auto-fill 120px). Make cards
        a touch larger for tappability. */
@@ -702,15 +652,6 @@
     .setlineup-slot-name { max-width: 80px; font-size: 10px; }
     .setlineup-slot-empty { padding: 32px 0; font-size: 10px; }
 
-    /* Position-assignment table: shrink padding + move pitcher select
-       below name on a single column for narrow viewports. */
-    .setlineup-table th,
-    .setlineup-table td { padding: 4px 6px; font-size: 12px; }
-    .setlineup-table select {
-        padding: 6px 8px;
-        font-size: 13px;
-        min-height: 36px;
-    }
     .setlineup-thumb { width: 30px; height: 42px; }
 
     /* Bench / bullpen readonly grid: 1 col on phone. */

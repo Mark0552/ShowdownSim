@@ -1,13 +1,12 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import type { Card, HitterCard, FieldPosition } from '../types/cards';
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
+import type { Card, HitterCard } from '../types/cards';
 import type { DraftState, DraftBucket } from '../types/draft';
-import type { GameRow, PlayerRole } from '../types/game';
+import type { PlayerRole } from '../types/game';
 import type { Team, RosterSlot } from '../types/team';
 import { getGame, getMyRole } from '../lib/games';
 import { getUser } from '../lib/auth';
 import { loadCards } from '../data/cardData';
-import { canPlayPosition } from '../data/parsePosition';
-import { checkEligibility, buildAvailablePool } from '../logic/draftConstraints';
+import { teamEligibility, hitterFitsSlot, effectiveCost, type EligibilityResult } from '../logic/draftConstraints';
 import { STARTER_HITTER_CAP, STARTER_PITCHER_CAP, FLEX_CAP } from '../types/draft';
 import { DEFAULT_FILTERS, getFilterOptions, filterCards, type FilterState } from '../data/filters';
 import FilterBar from '../components/catalog/FilterBar';
@@ -18,6 +17,8 @@ const WS_URL = 'wss://showdownsim-production.up.railway.app';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000;
 const HOVER_DELAY_MS = 400;
+/** Where the app switches to its phone layout (and CardTooltip to an overlay). */
+const PHONE_LAYOUT = '(max-width: 899px)';
 
 interface Props {
     gameId: string;
@@ -29,12 +30,18 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const [allCards, setAllCards] = useState<Card[]>([]);
     const [cardsLoaded, setCardsLoaded] = useState(false);
 
-    const [, setGameRow] = useState<GameRow | null>(null);
     const [myRole, setMyRole] = useState<PlayerRole | null>(null);
     const [draftState, setDraftState] = useState<DraftState | null>(null);
     const [turn, setTurn] = useState<PlayerRole | null>(null);
+    /** Could not enter the draft at all (not logged in, not a participant, no such game). */
     const [error, setError] = useState('');
-    const [status, setStatus] = useState('Connecting...');
+    /** Something the server refused or that could not be sent. The draft carries on. */
+    const [notice, setNotice] = useState('');
+    /** What the connection is doing, for the loading screen and the reconnect banner. */
+    const [status, setStatus] = useState('Connecting…');
+    /** The server has confirmed our join on the current socket. */
+    const [connected, setConnected] = useState(false);
+    const [reconnectFailed, setReconnectFailed] = useState(false);
     const [opponentDisconnected, setOpponentDisconnected] = useState(false);
     const [settingLineup, setSettingLineup] = useState<{
         homeLineup: Team;
@@ -51,6 +58,15 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const reconnectAttemptRef = useRef(0);
     const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connDataRef = useRef<{ userId: string; role: PlayerRole } | null>(null);
+    /** pickIndex of the last draft state received; null until the first one. */
+    const lastPickIndexRef = useRef<number | null>(null);
+
+    // The parent passes a new onPlayStart function on every render. Reading it
+    // through a ref keeps connectWs, and so the socket effect below, from
+    // depending on it: otherwise any re-render of the app shell would close
+    // the socket and rejoin, which the opponent sees as a disconnect.
+    const onPlayStartRef = useRef(onPlayStart);
+    useEffect(() => { onPlayStartRef.current = onPlayStart; });
 
     useEffect(() => {
         loadCards().then(({ all }) => {
@@ -60,6 +76,15 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     }, []);
 
     // ----- WebSocket -----
+
+    /** Send a draft action if the socket is open. Returns whether it went out. */
+    const sendAction = useCallback((action: object): boolean => {
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        ws.send(JSON.stringify({ type: 'action', action }));
+        return true;
+    }, []);
+
     const connectWs = useCallback(() => {
         if (!connDataRef.current || !mountedRef.current) return;
         const { userId, role } = connDataRef.current;
@@ -73,34 +98,59 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         ws.onopen = () => {
             if (!mountedRef.current) return;
             reconnectAttemptRef.current = 0;
-            setStatus('Joining draft...');
+            setStatus('Joining draft…');
             ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role }));
             // READY_FOR_DRAFT is sent on 'draft_waiting' below — sending it now
             // races the server's mode-detection.
         };
 
+        // Opponent presence. The server pauses the draft (rejects every action)
+        // unless both players are connected, and it only says so in passing:
+        //   - 'joined' carries the head count at the moment we joined;
+        //   - 'player_left' is the opponent going away;
+        //   - 'player_joined' goes to the whole room, so it is the opponent
+        //     arriving only when the id is not our own;
+        //   - 'draft_ready_update' means the opponent readied up, which the
+        //     server only accepts with both players present.
+        // A state message by itself says nothing about presence (the server
+        // also sends the current state to a player who joins alone), but one
+        // that shows an action went through does: a pick counted since the
+        // last state we saw, or a lineup submission. Those keep a missed
+        // signal from leaving the page paused while the draft moves on.
         ws.onmessage = (event) => {
             if (!mountedRef.current) return;
             const msg = JSON.parse(event.data);
             switch (msg.type) {
                 case 'joined':
                     setMyRole(msg.role as PlayerRole);
-                    setStatus(msg.players < 2 ? 'Waiting for opponent...' : 'Connected.');
+                    setConnected(true);
+                    setReconnectFailed(false);
+                    setOpponentDisconnected(msg.players < 2);
+                    setStatus(msg.players < 2 ? 'Waiting for opponent to join…' : 'Connected.');
                     break;
-                case 'draft_waiting':
-                    setStatus('Waiting for both players to ready up...');
-                    if (wsRef.current?.readyState === WebSocket.OPEN) {
-                        wsRef.current.send(JSON.stringify({
-                            type: 'action',
-                            action: { type: 'READY_FOR_DRAFT' },
-                        }));
-                    }
+                case 'draft_waiting': {
+                    // Readying up alone is rejected by the server. When the
+                    // opponent arrives and readies up, 'draft_ready_update'
+                    // below sends ours.
+                    const alone = msg.players < 2;
+                    setOpponentDisconnected(alone);
+                    setStatus(alone ? 'Waiting for opponent to join…' : 'Waiting for both players to ready up…');
+                    if (!alone) sendAction({ type: 'READY_FOR_DRAFT' });
+                    break;
+                }
+                case 'draft_ready_update':
+                    setOpponentDisconnected(false);
+                    setStatus('Waiting for both players to ready up…');
+                    if (!msg.ready?.[role]) sendAction({ type: 'READY_FOR_DRAFT' });
                     break;
                 case 'draft_state':
+                    if (lastPickIndexRef.current !== null && msg.state.pickIndex > lastPickIndexRef.current) {
+                        setOpponentDisconnected(false);
+                    }
+                    lastPickIndexRef.current = msg.state.pickIndex;
                     setDraftState(msg.state);
                     setTurn(msg.turn);
-                    setOpponentDisconnected(false);
-                    setStatus('');
+                    setNotice('');
                     break;
                 case 'draft_complete':
                     setDraftState(msg.state.draft);
@@ -110,9 +160,10 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                         homeSubmitted: msg.state.homeSubmitted,
                         awaySubmitted: msg.state.awaySubmitted,
                     });
-                    setStatus('Draft complete — set your lineup.');
+                    setNotice('');
                     break;
                 case 'set_lineup_update':
+                    setOpponentDisconnected(false);
                     setSettingLineup({
                         homeLineup: msg.state.homeLineup,
                         awayLineup: msg.state.awayLineup,
@@ -121,39 +172,50 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     });
                     break;
                 case 'game_state':
-                    onPlayStart(gameId);
+                    onPlayStartRef.current(gameId);
                     break;
                 case 'player_left':
                     setOpponentDisconnected(true);
-                    setStatus('Draft paused — opponent disconnected.');
                     break;
                 case 'player_joined':
-                    setOpponentDisconnected(false);
-                    setStatus('');
+                    if (msg.userId !== userId) setOpponentDisconnected(false);
                     break;
                 case 'error':
-                    setError(msg.message);
+                    // A refusal ("Not your pick", "Draft is paused", a rejected
+                    // lineup) leaves the draft exactly where it was.
+                    setNotice(msg.message);
                     break;
             }
         };
 
         ws.onclose = () => {
             if (!mountedRef.current) return;
+            setConnected(false);
             const attempt = reconnectAttemptRef.current;
             if (attempt < MAX_RECONNECT_ATTEMPTS) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
                 reconnectAttemptRef.current = attempt + 1;
-                setStatus(`Reconnecting in ${Math.round(delay / 1000)}s... (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
+                setStatus(`Connection lost — reconnecting in ${Math.round(delay / 1000)}s… (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
                 reconnectTimerRef.current = setTimeout(() => {
                     if (mountedRef.current) connectWs();
                 }, delay);
             } else {
-                setStatus('Unable to reconnect. Refresh the page.');
+                setStatus('Connection lost.');
+                setReconnectFailed(true);
             }
         };
 
         ws.onerror = () => { /* onclose handles */ };
-    }, [gameId, onPlayStart]);
+    }, [gameId, sendAction]);
+
+    /** Start over after the automatic attempts have run out. */
+    const reconnectNow = () => {
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectAttemptRef.current = 0;
+        setReconnectFailed(false);
+        setStatus('Reconnecting…');
+        connectWs();
+    };
 
     useEffect(() => {
         mountedRef.current = true;
@@ -162,7 +224,6 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 const user = await getUser();
                 if (!user) throw new Error('Not logged in');
                 const game = await getGame(gameId);
-                setGameRow(game);
                 const role = getMyRole(game, user.id);
                 if (!role) throw new Error('Not a participant');
                 setMyRole(role);
@@ -196,28 +257,23 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         return s;
     }, [draftState]);
 
-    const availablePool = useMemo(() => {
-        if (!cardsLoaded || !draftState) return [];
-        return buildAvailablePool(allCards, draftedSet);
-    }, [cardsLoaded, allCards, draftState, draftedSet]);
-
     const myTeam = draftState && myRole ? draftState[myRole] : null;
     const oppTeam = draftState && myRole ? draftState[myRole === 'home' ? 'away' : 'home'] : null;
     const isMyTurn = turn === myRole;
+    /** The server will take an action from us: we are joined and the opponent is there. */
+    const canAct = connected && !opponentDisconnected;
 
     /** Map of cardId -> eligibility result for the picker (myTeam). */
     const eligibility = useMemo(() => {
-        const map = new Map<string, { eligible: boolean; buckets: DraftBucket[]; reason?: string }>();
-        if (!myTeam || !draftState || !cardsLoaded) return map;
-        for (const c of allCards) {
-            if (draftedSet.has(c.id)) {
-                map.set(c.id, { eligible: false, buckets: [], reason: 'drafted' });
-                continue;
-            }
-            map.set(c.id, checkEligibility(c, myTeam, allCards, draftedSet, availablePool));
-        }
-        return map;
-    }, [allCards, draftedSet, availablePool, myTeam, draftState, cardsLoaded]);
+        if (!myTeam || !cardsLoaded) return new Map<string, EligibilityResult>();
+        return teamEligibility(myTeam, allCards, draftedSet);
+    }, [allCards, draftedSet, myTeam, cardsLoaded]);
+
+    /** True when my only legal picks are ones the engine opened by relaxing the cap. */
+    const capRelaxed = useMemo(() => {
+        for (const r of eligibility.values()) if (r.capRelaxed) return true;
+        return false;
+    }, [eligibility]);
 
     /** Visible pool: filter via FilterBar, then drop ineligible cards entirely. */
     const filterOptions = useMemo(() => getFilterOptions(allCards), [allCards]);
@@ -229,25 +285,20 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 
     // ----- Pick action -----
     const sendPick = (cardId: string, bucket: DraftBucket) => {
-        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-            setError('Not connected');
-            return;
+        if (!sendAction({ type: 'DRAFT_PICK', cardId, bucket })) {
+            setNotice('Not connected — your pick was not sent.');
         }
-        wsRef.current.send(JSON.stringify({
-            type: 'action',
-            action: { type: 'DRAFT_PICK', cardId, bucket },
-        }));
         setPendingCard(null);
     };
 
-    const handleCardClick = (card: Card) => {
-        if (!isMyTurn || opponentDisconnected) return;
+    const handleCardClick = useCallback((card: Card) => {
+        if (!isMyTurn || !canAct) return;
         const r = eligibility.get(card.id);
         if (!r || !r.eligible) return;
         // ALWAYS confirm — even single-bucket picks. Modal gives the user a
         // chance to back out before the action commits.
         setPendingCard({ card, buckets: r.buckets });
-    };
+    }, [isMyTurn, canAct, eligibility]);
 
     // ----- Render -----
     if (error) {
@@ -260,13 +311,51 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
             </div>
         );
     }
+
+    const noticeBanner = notice && (
+        <div className="draft-notice-banner" role="alert">
+            <span>{notice}</span>
+            <button className="draft-banner-btn" onClick={() => setNotice('')} aria-label="Dismiss">✕</button>
+        </div>
+    );
+
     if (!cardsLoaded || !draftState || !myRole) {
         return (
             <div className="draft-page">
-                <div className="draft-loading">{status || 'Loading…'}</div>
+                <div className="draft-header">
+                    <button className="draft-back" onClick={onBack}>&larr; Leave</button>
+                    <div />
+                    <div />
+                </div>
+                {noticeBanner}
+                <div className="draft-loading">
+                    <p>{status || 'Loading…'}</p>
+                    {reconnectFailed && <button onClick={reconnectNow}>Reconnect</button>}
+                </div>
             </div>
         );
     }
+
+    // Shown on the draft and set-lineup screens. Our own connection comes
+    // first: while it is down, nothing is known about the opponent.
+    const banners = (
+        <>
+            {!connected && (
+                <div className="draft-paused-banner" role="status">
+                    <span>{status}</span>
+                    {reconnectFailed && (
+                        <button className="draft-banner-btn" onClick={reconnectNow}>Reconnect</button>
+                    )}
+                </div>
+            )}
+            {connected && opponentDisconnected && (
+                <div className="draft-paused-banner">
+                    Draft paused — waiting for opponent to reconnect…
+                </div>
+            )}
+            {noticeBanner}
+        </>
+    );
 
     if (settingLineup) {
         const myLineup = myRole === 'home' ? settingLineup.homeLineup : settingLineup.awayLineup;
@@ -274,19 +363,21 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         const oppSubmitted = myRole === 'home' ? settingLineup.awaySubmitted : settingLineup.homeSubmitted;
         return (
             <SetLineupScreen
+                // Remounted only when the roster itself changes: the screen
+                // keeps the player's unsent edits in local state, and the
+                // server re-sends this same lineup (as a new object) whenever
+                // the opponent submits or this client reconnects.
+                key={myLineup.slots.map(s => s.card.id).sort().join('\n')}
                 lineup={myLineup}
                 allCards={allCards}
                 mySubmitted={mySubmitted}
                 oppSubmitted={oppSubmitted}
+                canSubmit={canAct}
+                banners={banners}
                 onSubmit={(edited) => {
-                    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
-                        setError('Not connected');
-                        return;
+                    if (!sendAction({ type: 'SUBMIT_LINEUP', lineup: edited })) {
+                        setNotice('Not connected — your lineup was not sent.');
                     }
-                    wsRef.current.send(JSON.stringify({
-                        type: 'action',
-                        action: { type: 'SUBMIT_LINEUP', lineup: edited },
-                    }));
                 }}
                 onLeave={onBack}
             />
@@ -312,9 +403,12 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 </div>
             </div>
 
-            {opponentDisconnected && (
-                <div className="draft-paused-banner">
-                    Draft paused — waiting for opponent to reconnect…
+            {banners}
+
+            {capRelaxed && (
+                <div className="draft-relief-banner">
+                    No remaining card fits under your points cap, so the cap is lifted for this pick.
+                    Only the cheapest ways to finish your roster are shown.
                 </div>
             )}
 
@@ -334,8 +428,8 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                             <DraftPoolCard
                                 key={card.id}
                                 card={card}
-                                onClick={() => handleCardClick(card)}
-                                disabled={!isMyTurn || opponentDisconnected}
+                                onPick={handleCardClick}
+                                disabled={!isMyTurn || !canAct}
                             />
                         ))}
                         {visibleCards.length === 0 && (
@@ -369,62 +463,77 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 // Sub-components
 // ===========================================================================
 
-/** Card with a 400ms hover tooltip and click handler. Used in the draft grid. */
-function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () => void; disabled: boolean }) {
-    const [hover, setHover] = useState(false);
+/**
+ * Delayed hover tooltip for one card element.
+ *
+ * Off on phone-width screens. Touch browsers fire mouseenter on a tap and no
+ * mouseleave after it, and at that width CardTooltip is a centred overlay
+ * that takes taps, so it would open over whatever the tap itself just opened
+ * with nothing to dismiss it. `hide` is also meant for the element's click
+ * handler, so that a click never leaves a tooltip pending behind it.
+ */
+function useHoverCard() {
+    const [open, setOpen] = useState(false);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onEnter = () => {
+    const show = useCallback(() => {
+        if (window.matchMedia?.(PHONE_LAYOUT).matches) return;
         if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onLeave = () => {
+        timer.current = setTimeout(() => setOpen(true), HOVER_DELAY_MS);
+    }, []);
+    const hide = useCallback(() => {
         if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
+        setOpen(false);
+    }, []);
     useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    return { open, show, hide };
+}
+
+/**
+ * Card with a hover tooltip and click handler. Used in the draft grid, which
+ * starts out showing nearly the whole pool (~1,200 cards): images load only
+ * as they scroll into view, and the memo keeps a filter keystroke from
+ * re-rendering every card that is still listed.
+ */
+const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled }: {
+    card: Card; onPick: (card: Card) => void; disabled: boolean;
+}) {
+    const tip = useHoverCard();
     return (
         <>
             <button
                 className={`draft-card ${disabled ? 'disabled' : ''}`}
-                onClick={() => !disabled && onClick()}
+                onClick={() => {
+                    tip.hide();
+                    if (!disabled) onPick(card);
+                }}
                 disabled={disabled}
-                onMouseEnter={onEnter}
-                onMouseLeave={onLeave}
+                onMouseEnter={tip.show}
+                onMouseLeave={tip.hide}
             >
-                <img src={card.imagePath} alt={card.name} />
+                <img src={card.imagePath} alt={card.name} loading="lazy" decoding="async" />
                 <div className="draft-card-meta">
                     <span className="draft-card-name">{card.name}</span>
                     <span className="draft-card-pts">{card.points} pts</span>
                 </div>
             </button>
-            {hover && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} />}
         </>
     );
-}
+});
 
 /** Inline name span with hover tooltip — used in roster panels and pick history. */
 function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?: boolean }) {
-    const [hover, setHover] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onEnter = () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onLeave = () => {
-        if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    const tip = useHoverCard();
     return (
         <>
             <span
                 className={`draft-roster-name ${mine ? 'mine' : ''}`}
-                onMouseEnter={onEnter}
-                onMouseLeave={onLeave}
+                onMouseEnter={tip.show}
+                onMouseLeave={tip.hide}
             >
                 {card.name}{suffix ? <em> {suffix}</em> : null}
             </span>
-            {hover && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} />}
         </>
     );
 }
@@ -519,7 +628,7 @@ function ConfirmPickModal({ card, buckets, onConfirm, onCancel }: {
     const labelFor = (b: DraftBucket) => {
         switch (b) {
             case 'starterHitter':  return `Starting Lineup — ${card.points} pts`;
-            case 'benchHitter':    return `Bench — ${Math.ceil(card.points / 5)} pts`;
+            case 'benchHitter':    return `Bench — ${effectiveCost(card, b)} pts`;
             case 'starterPitcher': return `Starting Rotation — ${card.points} pts`;
             case 'reliefPitcher':  return `Bullpen — ${card.points} pts`;
         }
@@ -562,40 +671,34 @@ const HITTER_SLOTS_LABELS: { key: string; label: string }[] = [
     { key: 'CF', label: 'CF' },
     { key: 'DH', label: 'DH' },
 ];
-const SP_SLOT_KEYS = ['Starter-1', 'Starter-2', 'Starter-3', 'Starter-4'];
 
-function eligibleSlotsForHitter(card: HitterCard): string[] {
-    const out: string[] = [];
-    for (const { key } of HITTER_SLOTS_LABELS) {
-        if (key === '1B' || key === 'DH') { out.push(key); continue; }
-        if (key === 'LF-RF-1' || key === 'LF-RF-2') {
-            if (canPlayPosition(card.positions, 'LF-RF')) out.push(key);
-            continue;
-        }
-        if (canPlayPosition(card.positions, key as FieldPosition)) out.push(key);
-    }
-    return out;
-}
+/** The three editable rows of the set-lineup screen. */
+type RowKind = 'pos' | 'bat' | 'rot';
 
 interface SetLineupProps {
     lineup: Team;
     allCards: Card[];
     mySubmitted: boolean;
     oppSubmitted: boolean;
+    /** False while the server would refuse a submission (we or the opponent are disconnected). */
+    canSubmit: boolean;
+    /** Connection / pause / server-message banners, rendered under the header. */
+    banners: React.ReactNode;
     onSubmit: (lineup: Team) => void;
     onLeave: () => void;
 }
 
-function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit, onLeave }: SetLineupProps) {
-    // Hydrate slot.card from canonical pool (server may send partial card objects).
-    const byId = useMemo(() => new Map(allCards.map(c => [c.id, c])), [allCards]);
-    const hydratedSlots = useMemo<RosterSlot[]>(() => lineup.slots.map(s => {
-        const full = byId.get(s.card.id) || s.card;
-        return { ...s, card: full };
-    }), [lineup, byId]);
-
-    const [slots, setSlots] = useState<RosterSlot[]>(hydratedSlots);
-    useEffect(() => { setSlots(hydratedSlots); }, [hydratedSlots]);
+function SetLineupScreen({
+    lineup, allCards, mySubmitted, oppSubmitted, canSubmit, banners, onSubmit, onLeave,
+}: SetLineupProps) {
+    // The working copy the player edits, seeded once from the server's lineup
+    // (see the `key` where this screen is rendered). Each card is swapped for
+    // the client's own copy, which carries the image path this deployment
+    // serves from.
+    const [slots, setSlots] = useState<RosterSlot[]>(() => {
+        const byId = new Map(allCards.map(c => [c.id, c]));
+        return lineup.slots.map(s => ({ ...s, card: byId.get(s.card.id) || s.card }));
+    });
 
     // Group slots
     const startingHitters = slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench');
@@ -627,9 +730,23 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
     // pickedCard.kind tracks which row the pick came from so cross-row taps
     // are no-ops (positions and batting-order are different views of the
     // same hitters — swapping cross-row doesn't make sense).
-    const [pickedCard, setPickedCard] = useState<{ kind: 'pos' | 'bat' | 'rot'; cardId: string } | null>(null);
-    const dragRef = useRef<{ kind: 'pos' | 'bat' | 'rot'; cardId: string } | null>(null);
+    const [pickedCard, setPickedCard] = useState<{ kind: RowKind; cardId: string } | null>(null);
+    const dragRef = useRef<{ kind: RowKind; cardId: string } | null>(null);
     const [dragging, setDragging] = useState(false); // suppresses tooltip during drag/pick
+
+    /**
+     * The card being dragged, if it may be dropped on a slot in row `kind`.
+     * The two hitter rows show the same nine players and accept each other's
+     * cards; the rotation row only trades with itself. Letting a hitter and a
+     * pitcher swap would hand each the other's slot key, and the pitcher
+     * would vanish from every row with no way to drag it back. Drags that did
+     * not start on one of these cards are ignored altogether.
+     */
+    const draggedInto = (kind: RowKind): string | null => {
+        const dragged = dragRef.current;
+        if (!dragged || (dragged.kind === 'rot') !== (kind === 'rot')) return null;
+        return dragged.cardId;
+    };
 
     const swapPositions = (cardA: string, cardB: string) => {
         setSlots(prev => {
@@ -674,7 +791,7 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
     /** Tap-to-select place handler. Called when a slot in row `kind`
      *  is tapped while a card is picked. Routes to the matching swap
      *  function. Cross-row taps are silently dropped (no-op). */
-    const placePicked = (kind: 'pos' | 'bat' | 'rot', targetCardId: string) => {
+    const placePicked = (kind: RowKind, targetCardId: string) => {
         if (!pickedCard) return;
         if (pickedCard.kind !== kind) return; // cross-row drop = no-op
         if (pickedCard.cardId === targetCardId) { setPickedCard(null); return; } // same card = deselect
@@ -693,9 +810,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
             posSeen.add(s.assignedPosition);
             if (s.card.type === 'hitter') {
                 const pos = s.assignedPosition;
-                const ok = pos === '1B' || pos === 'DH'
-                    || eligibleSlotsForHitter(s.card as HitterCard).includes(pos);
-                if (!ok) errors.push(`${s.card.name} cannot play ${pos.replace(/-\d$/, '')}`);
+                if (!hitterFitsSlot(s.card as HitterCard, pos)) {
+                    errors.push(`${s.card.name} cannot play ${pos.replace(/-\d$/, '')}`);
+                }
             }
         }
         const orderSeen = new Set<number>();
@@ -717,6 +834,7 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                     </div>
                     <div />
                 </div>
+                {banners}
                 <div className="setlineup-waiting">
                     <div className="waiting-spinner" />
                     <p>{oppSubmitted ? 'Starting game…' : 'Waiting for opponent to submit lineup…'}</p>
@@ -736,6 +854,8 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                 <div />
             </div>
 
+            {banners}
+
             <div className="setlineup-body" onClick={() => setPickedCard(null)}>
                 <DragRow
                     title="Position Assignment"
@@ -752,15 +872,13 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                                 pickedCard={pickedCard}
                                 onPick={(cardId) => setPickedCard({ kind: 'pos', cardId })}
                                 onTapPlace={(targetCardId) => placePicked('pos', targetCardId)}
-                                eligible={!occupant ? true
-                                    : occupant.card.type === 'hitter'
-                                        ? (key === '1B' || key === 'DH'
-                                            || eligibleSlotsForHitter(occupant.card as HitterCard).includes(key))
-                                        : true}
+                                eligible={!occupant || occupant.card.type !== 'hitter'
+                                    || hitterFitsSlot(occupant.card as HitterCard, key)}
                                 onDragStart={(cardId) => { dragRef.current = { kind: 'pos', cardId }; setDragging(true); }}
                                 onDragEnd={() => { dragRef.current = null; setDragging(false); }}
-                                onDrop={(droppedCardId) => {
-                                    if (!occupant) return; // nothing to swap with — keep simple model
+                                onDrop={() => {
+                                    const droppedCardId = draggedInto('pos');
+                                    if (!droppedCardId || !occupant) return; // nothing to swap with — keep simple model
                                     if (occupant.card.id === droppedCardId) return;
                                     swapPositions(occupant.card.id, droppedCardId);
                                 }}
@@ -786,8 +904,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                             eligible={true}
                             onDragStart={(cardId) => { dragRef.current = { kind: 'bat', cardId }; setDragging(true); }}
                             onDragEnd={() => { dragRef.current = null; setDragging(false); }}
-                            onDrop={(droppedCardId) => {
-                                if (s.card.id === droppedCardId) return;
+                            onDrop={() => {
+                                const droppedCardId = draggedInto('bat');
+                                if (!droppedCardId || s.card.id === droppedCardId) return;
                                 reorderBatting(droppedCardId, s.card.id);
                             }}
                             draggingNow={dragging}
@@ -811,8 +930,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                             eligible={true}
                             onDragStart={(cardId) => { dragRef.current = { kind: 'rot', cardId }; setDragging(true); }}
                             onDragEnd={() => { dragRef.current = null; setDragging(false); }}
-                            onDrop={(droppedCardId) => {
-                                if (s.card.id === droppedCardId) return;
+                            onDrop={() => {
+                                const droppedCardId = draggedInto('rot');
+                                if (!droppedCardId || s.card.id === droppedCardId) return;
                                 reorderRotation(droppedCardId, s.card.id);
                             }}
                             draggingNow={dragging}
@@ -848,8 +968,8 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
             <div className="setlineup-submit-row">
                 <button
                     className="setlineup-submit-btn"
-                    disabled={!valid}
-                    onClick={() => valid && onSubmit({ ...lineup, slots })}
+                    disabled={!valid || !canSubmit}
+                    onClick={() => valid && canSubmit && onSubmit({ ...lineup, slots })}
                 >SUBMIT LINEUP</button>
             </div>
         </div>
@@ -872,14 +992,15 @@ interface DragSlotProps {
     eligible: boolean;
     /** Which row this slot belongs to. Tap-to-select uses this to gate
      *  cross-row taps as no-ops. */
-    kind: 'pos' | 'bat' | 'rot';
+    kind: RowKind;
     /** Currently-picked card (set when a card was tapped to pick). */
-    pickedCard: { kind: 'pos' | 'bat' | 'rot'; cardId: string } | null;
+    pickedCard: { kind: RowKind; cardId: string } | null;
     onPick: (cardId: string) => void;
     onTapPlace: (targetCardId: string) => void;
     onDragStart: (cardId: string) => void;
     onDragEnd: () => void;
-    onDrop: (droppedCardId: string) => void;
+    /** Something was dropped on this slot; the parent knows what is being dragged. */
+    onDrop: () => void;
     draggingNow: boolean;
 }
 
@@ -887,25 +1008,17 @@ function DragSlot({
     label, slot, eligible, kind, pickedCard, onPick, onTapPlace,
     onDragStart, onDragEnd, onDrop, draggingNow,
 }: DragSlotProps) {
-    const [hover, setHover] = useState(false);
+    const tip = useHoverCard();
     const [over, setOver] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const isPicked = !!slot && pickedCard?.cardId === slot.card.id;
     const sameRowPicked = !!pickedCard && pickedCard.kind === kind;
     const isTapDropTarget = sameRowPicked && !isPicked && !!slot;
 
-    const onMouseEnter = () => {
-        if (draggingNow || pickedCard || !slot) return;
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onMouseLeave = () => {
-        if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
-    useEffect(() => { if (draggingNow || pickedCard) setHover(false); }, [draggingNow, pickedCard]);
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    // No tooltips while a card is being dragged or is picked for a tap-swap.
+    const busy = draggingNow || !!pickedCard;
+    const hideTip = tip.hide;
+    useEffect(() => { if (busy) hideTip(); }, [busy, hideTip]);
 
     /** Click handler for tap-to-select. Routes to pick or place based on
      *  whether something is already picked. Stop propagation so the
@@ -915,6 +1028,7 @@ function DragSlot({
      *  valid swap as branches inside one function. */
     const handleCardClick = (e: React.MouseEvent) => {
         e.stopPropagation();
+        tip.hide();
         if (!slot) return;
         if (pickedCard) onTapPlace(slot.card.id);
         else onPick(slot.card.id);
@@ -928,8 +1042,7 @@ function DragSlot({
             onDrop={(e) => {
                 e.preventDefault();
                 setOver(false);
-                const cardId = e.dataTransfer.getData('text/plain');
-                if (cardId) onDrop(cardId);
+                onDrop();
             }}
         >
             <div className="setlineup-slot-label">{label}</div>
@@ -944,8 +1057,8 @@ function DragSlot({
                         onDragStart(slot.card.id);
                     }}
                     onDragEnd={onDragEnd}
-                    onMouseEnter={onMouseEnter}
-                    onMouseLeave={onMouseLeave}
+                    onMouseEnter={() => { if (!busy) tip.show(); }}
+                    onMouseLeave={tip.hide}
                 >
                     <img src={slot.card.imagePath} alt="" />
                     <div className="setlineup-slot-name">{slot.card.name}</div>
@@ -953,33 +1066,23 @@ function DragSlot({
             ) : (
                 <div className="setlineup-slot-empty">empty</div>
             )}
-            {hover && slot && !pickedCard && <CardTooltip card={slot.card} />}
+            {tip.open && slot && !pickedCard && <CardTooltip card={slot.card} />}
         </div>
     );
 }
 
 function ReadonlyCardRow({ slot, tag }: { slot: RosterSlot; tag?: string }) {
-    const [hover, setHover] = useState(false);
-    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const onEnter = () => {
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setHover(true), HOVER_DELAY_MS);
-    };
-    const onLeave = () => {
-        if (timer.current) { clearTimeout(timer.current); timer.current = null; }
-        setHover(false);
-    };
-    useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+    const tip = useHoverCard();
     return (
         <div
             className="setlineup-readonly-row"
-            onMouseEnter={onEnter}
-            onMouseLeave={onLeave}
+            onMouseEnter={tip.show}
+            onMouseLeave={tip.hide}
         >
             <img src={slot.card.imagePath} alt="" className="setlineup-thumb" />
             <span>{slot.card.name}</span>
             <span className="setlineup-readonly-tag">{tag || slot.assignedPosition}</span>
-            {hover && <CardTooltip card={slot.card} />}
+            {tip.open && <CardTooltip card={slot.card} />}
         </div>
     );
 }

@@ -8,15 +8,18 @@
  * (lineup-mode games skip drafting + setting_lineup.)
  *
  * This module exports:
- *   - initializeDraft(allCards): build empty DraftState for a new draft
- *   - applyPick(state, pick, allCards): validated pick application
- *   - isDraftComplete(state)
- *   - whoseDraftTurn(state)
+ *   - initializeDraft(): empty DraftState for a new draft
+ *   - applyDraftPick(state, action, allCards): validated pick application
+ *   - isDraftComplete(state) / whoseDraftTurn(state)
+ *   - buildLineupFromDraftedTeam(team, allCards): default lineup after the draft
+ *   - validateSubmittedLineup(lineup, draftTeam, allCards): the gate between
+ *     a client-submitted lineup and the play engine
  */
 
 import {
-    STARTER_HITTER_CAP, STARTER_PITCHER_CAP, FLEX_CAP, TOTAL_PICKS_PER_TEAM,
-    checkEligibility, simulatePick, buildAvailablePool,
+    TOTAL_PICKS_PER_TEAM, HITTER_SLOTS,
+    checkEligibility, simulatePick,
+    hitterFitsSlot, assignHittersToSlots,
 } from './draftConstraints.js';
 
 const POINTS_CAP = 5000;
@@ -91,9 +94,7 @@ export function applyDraftPick(state, action, allCards) {
     if (!card) throw new Error(`Unknown card: ${action.cardId}`);
 
     const team = state[action.actor];
-    const drafted = collectDraftedIds(state);
-    const pool = buildAvailablePool(allCards, drafted);
-    const result = checkEligibility(card, team, allCards, drafted, pool);
+    const result = checkEligibility(card, team, allCards, collectDraftedIds(state));
     if (!result.eligible) {
         throw new Error(`Pick rejected: ${result.reason || 'ineligible'}`);
     }
@@ -138,175 +139,152 @@ function collectDraftedIds(state) {
 // set-lineup screen lets each player override before submitting.
 // ---------------------------------------------------------------------------
 
-const HITTER_SLOTS = ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', '1B', 'DH'];
-// Order matters: try the strict-fit slots first (C, 2B, 3B, SS, OF, CF), then
-// fall back to 1B and DH which accept any hitter. This greedy assignment is
-// guaranteed to succeed because the constraint engine never lets a draft
-// reach completion in a state where bipartite matching would fail.
+// Seat preference for the default lineup: position-restricted slots first, so
+// each hitter lands at a natural position where possible and 1B / DH (which
+// accept anyone) take whoever is left. A seating always exists because the
+// constraint engine never lets a draft complete with an unseatable nine.
+const DEFAULT_SEAT_ORDER = ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', '1B', 'DH'];
 
-function canPlayPosition(positions, target) {
-    if (!Array.isArray(positions)) return false;
-    if (target === 'LF-RF') return positions.some(p => p.position === 'LF' || p.position === 'RF');
-    return positions.some(p => p.position === target);
-}
-function hitterFitsSlot(card, slot) {
-    if (slot === '1B' || slot === 'DH') return true;
-    if (slot === 'LF-RF-1' || slot === 'LF-RF-2') return canPlayPosition(card.positions, 'LF-RF');
-    return canPlayPosition(card.positions, slot);
-}
-
-/** Greedy bipartite assignment via augmenting paths — same shape as the
- *  matching check in draftConstraints. Returns null if no full assignment
- *  exists (shouldn't happen for completed drafts; defensive). */
-function assignHittersToSlots(hitters) {
-    const slotAssigned = HITTER_SLOTS.map(() => null); // holds hitter index
-    function tryAssign(idx, visited) {
-        for (let s = 0; s < HITTER_SLOTS.length; s++) {
-            if (visited[s]) continue;
-            if (!hitterFitsSlot(hitters[idx], HITTER_SLOTS[s])) continue;
-            visited[s] = true;
-            const occupant = slotAssigned[s];
-            if (occupant === null || tryAssign(occupant, visited)) {
-                slotAssigned[s] = idx;
-                return true;
-            }
-        }
-        return false;
+/**
+ * The image path to store for a card in a submitted lineup. The web client
+ * rewrites each card's path to sit under its deployment base (e.g.
+ * '/ShowdownSim/cards/...'), which the server cannot derive, so a
+ * site-relative prefix in front of the canonical path is kept. Anything else
+ * (another host, another file) is replaced by the canonical path.
+ */
+function submittedImagePath(submitted, canonical) {
+    const path = String(canonical || '').replace(/\\/g, '/');
+    if (typeof submitted === 'string' && submitted.endsWith(path)) {
+        const prefix = submitted.slice(0, submitted.length - path.length);
+        if (/^(?:\/(?:[\w.-]+\/)*)?$/.test(prefix)) return submitted;
     }
-    for (let h = 0; h < hitters.length; h++) {
-        if (!tryAssign(h, HITTER_SLOTS.map(() => false))) return null;
-    }
-    const result = {};
-    for (let s = 0; s < HITTER_SLOTS.length; s++) {
-        const hIdx = slotAssigned[s];
-        if (hIdx !== null) result[HITTER_SLOTS[s]] = hitters[hIdx].id;
-    }
-    return result;
+    return path;
 }
 
 /**
- * Validate a player-submitted lineup for a drafted team. Returns the
- * normalised lineup on success, or throws an Error.
+ * Validate a player-submitted lineup for a drafted team and rebuild it from
+ * the server's own data. Throws an Error with a user-readable message when
+ * the submission is not acceptable.
  *
- * Required:
- *   - lineup.slots is an array of exactly 20 entries
- *   - the set of card ids equals the set of drafted card ids for this team
- *   - each starter hitter has assignedPosition in the 9 starting slot keys
- *   - each starter pitcher has assignedPosition 'Starter-1'..'Starter-4'
- *     (each used exactly once)
- *   - each relief pitcher has assignedPosition 'Reliever' or 'Closer'
- *   - each bench hitter has assignedPosition 'bench'
- *   - 9 batters have batting order 1..9 (each used exactly once); the rest null
- *   - position eligibility: each starter hitter can play their assigned
- *     position (with the standard 1B/DH-accept-anything carve-out)
+ * The client decides only where its starting hitters play, the batting order
+ * and the rotation order. Everything else is taken from the server's record:
+ * card data from the pool (a submission cannot alter stats), and starter vs
+ * bench from the bucket the card was drafted into (that choice set what the
+ * card cost, so it cannot be changed afterwards).
+ *
+ * `lineup` is sanitised IN PLACE and returned, so a caller that keeps the
+ * object it passed in holds the rebuilt lineup too.
+ *
+ * Required of the submission:
+ *   - lineup.slots has one entry per drafted card, no repeats, no others
+ *   - each hitter drafted as a starter has a distinct assignedPosition among
+ *     the 9 starting slots that the card can play (1B / DH accept anyone)
+ *     and a distinct whole-number battingOrder 1..9
+ *   - each hitter drafted to the bench has assignedPosition 'bench'
+ *   - each starting pitcher has a distinct 'Starter-1'..'Starter-4'
+ *   - each relief pitcher has 'Reliever' or 'Closer'
+ *   - bench hitters and pitchers have no battingOrder
  */
-const STARTING_HITTER_SLOT_KEYS = new Set([
-    'C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH',
-]);
-
 export function validateSubmittedLineup(lineup, draftTeam, allCards) {
     if (!lineup || !Array.isArray(lineup.slots)) {
         throw new Error('Invalid lineup: missing slots');
     }
-    if (lineup.slots.length !== 20) {
-        throw new Error(`Invalid lineup: expected 20 slots, got ${lineup.slots.length}`);
+    if (lineup.slots.length !== TOTAL_PICKS_PER_TEAM) {
+        throw new Error(`Invalid lineup: expected ${TOTAL_PICKS_PER_TEAM} slots, got ${lineup.slots.length}`);
     }
 
-    const draftedIds = new Set([
-        ...draftTeam.starterHitters,
-        ...draftTeam.benchHitters,
-        ...draftTeam.starterPitchers,
-        ...draftTeam.reliefPitchers,
-    ]);
-    const lineupIds = new Set();
-    for (const slot of lineup.slots) {
-        if (!slot.card?.id) throw new Error('Slot missing card.id');
-        if (lineupIds.has(slot.card.id)) {
-            throw new Error(`Duplicate card in lineup: ${slot.card.id}`);
-        }
-        lineupIds.add(slot.card.id);
-    }
-    if (draftedIds.size !== lineupIds.size) {
-        throw new Error('Lineup card set does not match drafted card set');
-    }
-    for (const id of draftedIds) {
-        if (!lineupIds.has(id)) throw new Error(`Drafted card missing from lineup: ${id}`);
-    }
+    const bucketOf = new Map();
+    for (const id of draftTeam.starterHitters) bucketOf.set(id, 'starterHitter');
+    for (const id of draftTeam.benchHitters) bucketOf.set(id, 'benchHitter');
+    for (const id of draftTeam.starterPitchers) bucketOf.set(id, 'starterPitcher');
+    for (const id of draftTeam.reliefPitchers) bucketOf.set(id, 'reliefPitcher');
 
     const byId = new Map(allCards.map(c => [c.id, c]));
+    const seen = new Set();
     const usedHitterSlots = new Set();
     const usedSpSlots = new Set();
     const usedBattingOrders = new Set();
-    let starterHitterCount = 0;
-    let starterPitcherCount = 0;
-    let reliefCount = 0;
-    let benchCount = 0;
+    const slots = [];
 
     for (const slot of lineup.slots) {
-        const cardSrc = byId.get(slot.card.id);
-        if (!cardSrc) throw new Error(`Unknown card: ${slot.card.id}`);
-        const pos = slot.assignedPosition;
+        const id = slot?.card?.id;
+        if (typeof id !== 'string' || !id) throw new Error('Slot missing card.id');
+        if (seen.has(id)) throw new Error(`Duplicate card in lineup: ${id}`);
+        seen.add(id);
 
-        if (cardSrc.type === 'hitter') {
+        const bucket = bucketOf.get(id);
+        if (!bucket) throw new Error(`Card is not on your drafted roster: ${id}`);
+        const card = byId.get(id);
+        if (!card) throw new Error(`Unknown card: ${id}`);
+
+        let pos = slot.assignedPosition;
+        const battingOrder = slot.battingOrder ?? null;
+
+        if (bucket === 'starterHitter') {
             if (pos === 'bench') {
-                benchCount++;
-                if (slot.battingOrder != null) {
-                    throw new Error('Bench hitters must have null battingOrder');
-                }
-                continue;
+                throw new Error(`${card.name} was drafted as a starter and cannot be moved to the bench`);
             }
-            if (!STARTING_HITTER_SLOT_KEYS.has(pos)) {
-                throw new Error(`Hitter ${cardSrc.name} has invalid slot '${pos}'`);
+            if (!HITTER_SLOTS.includes(pos)) {
+                throw new Error(`Hitter ${card.name} has invalid slot '${pos}'`);
             }
-            if (usedHitterSlots.has(pos)) {
-                throw new Error(`Slot '${pos}' assigned twice`);
-            }
+            if (usedHitterSlots.has(pos)) throw new Error(`Slot '${pos}' assigned twice`);
             usedHitterSlots.add(pos);
-            starterHitterCount++;
-
-            // Position eligibility (1B and DH accept any hitter)
-            if (pos !== '1B' && pos !== 'DH') {
-                const target = pos.replace(/-\d$/, ''); // 'LF-RF-1' -> 'LF-RF'
-                const eligible = (cardSrc.positions || []).some(p => {
-                    if (target === 'LF-RF') return p.position === 'LF' || p.position === 'RF';
-                    return p.position === target;
-                });
-                if (!eligible) {
-                    throw new Error(`${cardSrc.name} cannot play ${target}`);
-                }
+            if (!hitterFitsSlot(card, pos)) {
+                throw new Error(`${card.name} cannot play ${pos.replace(/-\d$/, '')}`);
             }
-
-            if (typeof slot.battingOrder !== 'number' || slot.battingOrder < 1 || slot.battingOrder > 9) {
-                throw new Error(`Starter hitter ${cardSrc.name} needs batting order 1-9`);
+            if (!Number.isInteger(battingOrder) || battingOrder < 1 || battingOrder > 9) {
+                throw new Error(`Starter hitter ${card.name} needs batting order 1-9`);
             }
-            if (usedBattingOrders.has(slot.battingOrder)) {
-                throw new Error(`Batting order ${slot.battingOrder} assigned twice`);
+            if (usedBattingOrders.has(battingOrder)) {
+                throw new Error(`Batting order ${battingOrder} assigned twice`);
             }
-            usedBattingOrders.add(slot.battingOrder);
+            usedBattingOrders.add(battingOrder);
+        } else if (bucket === 'benchHitter') {
+            if (pos !== 'bench') {
+                throw new Error(`${card.name} was drafted to the bench and cannot start`);
+            }
+            if (battingOrder !== null) throw new Error('Bench hitters must have null battingOrder');
         } else {
-            // Pitcher
-            if (cardSrc.role === 'Starter') {
-                const m = pos && pos.match(/^Starter-([1-4])$/);
-                if (!m) throw new Error(`SP ${cardSrc.name} needs slot Starter-1..4 (got '${pos}')`);
+            if (bucket === 'starterPitcher') {
+                if (typeof pos !== 'string' || !/^Starter-[1-4]$/.test(pos)) {
+                    throw new Error(`SP ${card.name} needs slot Starter-1..4 (got '${pos}')`);
+                }
                 if (usedSpSlots.has(pos)) throw new Error(`Slot '${pos}' assigned twice`);
                 usedSpSlots.add(pos);
-                starterPitcherCount++;
             } else {
                 if (pos !== 'Reliever' && pos !== 'Closer') {
-                    throw new Error(`Relief pitcher ${cardSrc.name} needs slot 'Reliever' or 'Closer' (got '${pos}')`);
+                    throw new Error(`Relief pitcher ${card.name} needs slot 'Reliever' or 'Closer' (got '${pos}')`);
                 }
-                reliefCount++;
+                pos = card.role === 'Closer' ? 'Closer' : 'Reliever';
             }
-            if (slot.battingOrder != null) {
-                throw new Error('Pitchers must have null battingOrder');
-            }
+            if (battingOrder !== null) throw new Error('Pitchers must have null battingOrder');
         }
+
+        slots.push({
+            // A deep copy: the pool's card objects are shared by every game.
+            card: {
+                ...structuredClone(card),
+                imagePath: submittedImagePath(slot.card.imagePath, card.imagePath),
+            },
+            assignedPosition: pos,
+            battingOrder,
+            isBackup: bucket === 'benchHitter',
+        });
     }
 
-    if (starterHitterCount !== 9) throw new Error(`Need 9 starting hitters, got ${starterHitterCount}`);
-    if (starterPitcherCount !== 4) throw new Error(`Need 4 starting pitchers, got ${starterPitcherCount}`);
-    if (reliefCount + benchCount !== 7) throw new Error(`Need 7 flex (relief + bench), got ${reliefCount + benchCount}`);
+    // Every slot is a distinct card from the roster, so equal sizes mean the
+    // whole roster is present.
+    if (seen.size !== bucketOf.size) {
+        throw new Error('Lineup card set does not match drafted card set');
+    }
 
+    const name = typeof lineup.name === 'string' && lineup.name.trim()
+        ? lineup.name.trim().slice(0, 60)
+        : 'Drafted Team';
+    for (const key of Object.keys(lineup)) delete lineup[key];
+    lineup.name = name;
+    lineup.slots = slots;
+    lineup.rules = 'AL';
     return lineup;
 }
 
@@ -333,7 +311,7 @@ export function buildLineupFromDraftedTeam(team, allCards, defaultName = 'Drafte
     const sps                = team.starterPitchers.map(id => byId.get(id)).filter(Boolean);
     const rps                = team.reliefPitchers.map(id => byId.get(id)).filter(Boolean);
 
-    const positionAssignment = assignHittersToSlots(starterHitterCards) || {};
+    const positionAssignment = assignHittersToSlots(starterHitterCards, DEFAULT_SEAT_ORDER) || {};
 
     const slots = [];
 
