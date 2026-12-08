@@ -272,7 +272,7 @@ export default function PricingPage({ onBack }: Props) {
                     </>
                 )}
 
-                {hoverCard && <CardTooltip card={hoverCard} />}
+                {hoverCard && <CardTooltip card={hoverCard} onClose={hidePopup} />}
             </div>
         </div>
     );

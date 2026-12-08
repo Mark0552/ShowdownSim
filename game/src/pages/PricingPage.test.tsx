@@ -1,0 +1,55 @@
+/**
+ * Component tests for the Pricing page, rendered against the real catalog
+ * with the card fetch replaced by an in-test stand-in.
+ */
+
+import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import PricingPage from './PricingPage';
+import type { RawHitter, RawPitcher } from '../sim/simEngine';
+
+const DATA_DIR = resolve(__dirname, '../../../simulation');
+const HITTERS: RawHitter[] = JSON.parse(readFileSync(resolve(DATA_DIR, 'hitters.json'), 'utf8'));
+const PITCHERS: RawPitcher[] = JSON.parse(readFileSync(resolve(DATA_DIR, 'pitchers.json'), 'utf8'));
+
+function okJson(body: unknown) {
+    return { ok: true, status: 200, json: async () => body };
+}
+
+/** Serve the two card files; anything else is a test bug. */
+function cardFetch(url: string) {
+    if (url.endsWith('hitters.json')) return okJson(HITTERS);
+    if (url.endsWith('pitchers.json')) return okJson(PITCHERS);
+    throw new Error(`unexpected fetch: ${url}`);
+}
+
+beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => cardFetch(url)));
+});
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+describe('PricingPage', () => {
+    test('fits all three models once the catalog loads', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        const starters = PITCHERS.filter(p => p.Position === 'Starter').length;
+        screen.getByRole('button', { name: `Starters (${starters})` });
+        screen.getByRole('button', { name: `Bullpen (${PITCHERS.length - starters})` });
+    });
+
+    test('opens a card popup from a name cell and closes it from its own button', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        fireEvent.mouseEnter(document.querySelector('td.name-cell')!);
+        await waitFor(() => expect(document.querySelector('.card-tooltip')).not.toBeNull());
+        // The popup needs its own way out: on a phone no mouseleave follows the tap.
+        const popup = document.querySelector('.card-tooltip') as HTMLElement;
+        fireEvent.click(within(popup).getByRole('button', { name: 'Close' }));
+        expect(document.querySelector('.card-tooltip')).toBeNull();
+    });
+});

@@ -337,7 +337,7 @@ export default function SimulationPage({ onBack }: Props) {
                     </div>
                 )}
 
-                {hoverCard && <CardTooltip card={hoverCard} />}
+                {hoverCard && <CardTooltip card={hoverCard} onClose={hidePopup} />}
 
                 {results && phase === 'done' && (
                     <div className="sim-results">
