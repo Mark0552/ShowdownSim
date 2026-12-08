@@ -452,12 +452,38 @@
     transform: scale(1.04);
     z-index: 1;
 }
-/* Other cards in the same row while one is picked — show as available
-   tap targets. */
+/* Other cards in the same row while one is picked: a neutral blue "tap
+   here", so it cannot be mistaken for the red of an invalid slot. A swap
+   that would leave either hitter out of position is marked OOP. */
 .setlineup-slot.tap-target {
-    border-color: var(--accent);
+    border-color: #8aade0;
     border-style: solid;
-    background: rgba(138, 173, 224, 0.08);
+    background: rgba(138, 173, 224, 0.1);
+}
+.setlineup-slot.tap-target.bad {
+    border-color: var(--error);
+    background: rgba(248, 113, 113, 0.08);
+}
+.setlineup-slot.tap-target.bad::after {
+    content: 'OOP';
+    position: absolute;
+    top: 28px; /* on the card's top corner, clear of the slot label */
+    right: 6px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--error);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+}
+/* An occupant who cannot play the slot: said in words, not border colour
+   alone. */
+.setlineup-slot-warn {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--error);
+    text-align: center;
 }
 .setlineup-slot-label {
     font-size: 12px;
@@ -768,6 +794,7 @@
         padding: 4px 3px;
     }
     .setlineup-slot-label { font-size: 10px; }
+    .setlineup-slot.tap-target.bad::after { top: 22px; right: 4px; }
     .setlineup-slot-card { width: 100%; }
     .setlineup-slot-card img { width: 100%; }
     /* Names get two lines rather than an ellipsis at this width. */

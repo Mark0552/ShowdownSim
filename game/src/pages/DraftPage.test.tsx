@@ -403,6 +403,33 @@ describe('set-lineup screen', () => {
         expect(onPlayStart).toHaveBeenCalledWith('game-1');
     });
 
+    test('a picked hitter is ringed only in its own row, and out-of-position swaps are marked', async () => {
+        await mountSetLineup();
+        fireEvent.click(cardOf(row('Position Assignment'), 'Dana Hitter'));
+
+        expect(slotOf(row('Position Assignment'), 'Dana Hitter')).toHaveClass('picked');
+        // The same hitter in Batting Order cannot take a tap from this pick.
+        expect(slotOf(row('Batting Order'), 'Dana Hitter')).not.toHaveClass('picked');
+        expect(slotOf(row('Batting Order'), 'Shay Short')).not.toHaveClass('tap-target');
+
+        // Every other slot in the row is a target. The DH (a first baseman)
+        // and Finn can trade 1B and DH, but neither Dana nor the catcher
+        // could then play where they land.
+        const first = slotOf(row('Position Assignment'), 'Finn First');
+        expect(first).toHaveClass('tap-target');
+        expect(first).not.toHaveClass('bad');
+        expect(slotOf(row('Position Assignment'), 'Cal Catcher')).toHaveClass('tap-target', 'bad');
+    });
+
+    test('a slot whose occupant cannot play it says so in words', async () => {
+        await mountSetLineup();
+        fireEvent.click(cardOf(row('Position Assignment'), 'Cal Catcher'));
+        fireEvent.click(cardOf(row('Position Assignment'), 'Shay Short'));
+
+        expect(within(slotOf(row('Position Assignment'), 'Cal Catcher')).getByText("can't play SS")).toBeInTheDocument();
+        expect(within(slotOf(row('Position Assignment'), 'Shay Short')).getByText("can't play C")).toBeInTheDocument();
+    });
+
     test('an illegal position swap is flagged and blocks submit until it is undone', async () => {
         await mountSetLineup();
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));

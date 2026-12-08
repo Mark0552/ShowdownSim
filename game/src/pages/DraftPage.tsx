@@ -939,6 +939,19 @@ function SetLineupScreen({
         setPickedCard(null);
     };
 
+    /** Whether a card may play a slot key (pitchers never sit in these rows). */
+    const fitsSlot = (card: Card, slotKey: string) =>
+        card.type !== 'hitter' || hitterFitsSlot(card as HitterCard, slotKey);
+    /** While a hitter is picked in Position Assignment: the occupant of
+     *  `slotKey` cannot swap with it without one of them ending up out of
+     *  position. */
+    const pickedForPos = pickedCard?.kind === 'pos'
+        ? startingHitters.find(s => s.card.id === pickedCard.cardId)
+        : undefined;
+    const swapWouldMisplace = (slotKey: string, occupant: RosterSlot | undefined): boolean =>
+        !!pickedForPos && !!occupant && occupant.card.id !== pickedForPos.card.id
+        && (!fitsSlot(pickedForPos.card, slotKey) || !fitsSlot(occupant.card, pickedForPos.assignedPosition));
+
     // ----- Validation -----
     const errors: string[] = [];
     {
@@ -1010,8 +1023,8 @@ function SetLineupScreen({
                                 pickedCard={pickedCard}
                                 onPick={(cardId) => setPickedCard({ kind: 'pos', cardId })}
                                 onTapPlace={(targetCardId) => placePicked('pos', targetCardId)}
-                                eligible={!occupant || occupant.card.type !== 'hitter'
-                                    || hitterFitsSlot(occupant.card as HitterCard, key)}
+                                eligible={!occupant || fitsSlot(occupant.card, key)}
+                                tapBad={swapWouldMisplace(key, occupant)}
                                 onDragStart={(cardId) => { dragRef.current = { kind: 'pos', cardId }; setDragging(true); }}
                                 onDragEnd={() => { dragRef.current = null; setDragging(false); }}
                                 onDrop={() => {
@@ -1135,7 +1148,11 @@ function DragRow({ title, subtitle, className, children }: {
 interface DragSlotProps {
     label: string;
     slot: RosterSlot | null;
+    /** False when the occupant cannot play this slot: flagged in red, with a note. */
     eligible: boolean;
+    /** While another card in the row is picked: swapping with this one would
+     *  leave one of the two out of position. */
+    tapBad?: boolean;
     /** Which row this slot belongs to. Tap-to-select uses this to gate
      *  cross-row taps as no-ops. */
     kind: RowKind;
@@ -1151,13 +1168,15 @@ interface DragSlotProps {
 }
 
 function DragSlot({
-    label, slot, eligible, kind, pickedCard, onPick, onTapPlace,
+    label, slot, eligible, tapBad, kind, pickedCard, onPick, onTapPlace,
     onDragStart, onDragEnd, onDrop, draggingNow,
 }: DragSlotProps) {
     const tip = useHoverCard();
     const [over, setOver] = useState(false);
 
-    const isPicked = !!slot && pickedCard?.cardId === slot.card.id;
+    // The same hitter appears in two rows; only the row it was picked in
+    // shows the ring (a tap in the other row does nothing).
+    const isPicked = !!slot && pickedCard?.kind === kind && pickedCard.cardId === slot.card.id;
     const sameRowPicked = !!pickedCard && pickedCard.kind === kind;
     const isTapDropTarget = sameRowPicked && !isPicked && !!slot;
 
@@ -1182,7 +1201,7 @@ function DragSlot({
 
     return (
         <div
-            className={`setlineup-slot ${over ? 'over' : ''} ${!eligible ? 'invalid' : ''} ${isPicked ? 'picked' : ''} ${isTapDropTarget ? 'tap-target' : ''}`}
+            className={`setlineup-slot ${over ? 'over' : ''} ${!eligible ? 'invalid' : ''} ${isPicked ? 'picked' : ''} ${isTapDropTarget ? 'tap-target' : ''} ${isTapDropTarget && tapBad ? 'bad' : ''}`}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}
             onDragLeave={() => setOver(false)}
             onDrop={(e) => {
@@ -1208,6 +1227,7 @@ function DragSlot({
                 >
                     <img src={slot.card.imagePath} alt="" />
                     <div className="setlineup-slot-name">{slot.card.name}</div>
+                    {!eligible && <div className="setlineup-slot-warn">can't play {label}</div>}
                 </div>
             ) : (
                 <div className="setlineup-slot-empty">empty</div>
