@@ -228,9 +228,10 @@ test('the one-pass pool check gives exactly the per-card definition', () => {
 });
 
 test('checking the whole pool does not redo the per-team work for every card', () => {
-    // Recomputing the pool split, the sorts and the seating per card made one
-    // pass take about a second; sharing them makes it a few milliseconds. The
-    // limit is loose enough for a slow machine and far below the old cost.
+    // The client runs this pass inside render after every pick. Redoing the
+    // pool split, the sorts and the seating for each card costs about a
+    // second per pass; shared, it is a few milliseconds. The limit is loose
+    // enough for a slow machine and far below the per-card cost.
     const team = emptyTeam();
     const drafted = new Set();
     teamEligibility(team, cards, drafted); // warm up
