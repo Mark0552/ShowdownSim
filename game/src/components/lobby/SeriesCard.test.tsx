@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, cleanup, fireEvent } from '@testing-library/react';
 import type { GameRow, SeriesRow } from '../../types/game';
 import SeriesCard from './SeriesCard';
 
@@ -85,5 +85,22 @@ describe('SeriesCard finished games', () => {
 
         expect(container.querySelector('.series-game.final')).toBeNull();
         expect(container.querySelector('.series-game-result')).toBeNull();
+    });
+});
+
+describe('SeriesCard clickable games', () => {
+    it('shows a View button on each game that opens, and none in the lobby', () => {
+        const onGameClick = vi.fn();
+        const { container, getAllByRole, rerender } = render(
+            <SeriesCard series={series({ home_wins: 1 })} games={[finishedGame(1, 'creator')]} userId="creator" onGameClick={onGameClick} />,
+        );
+
+        const view = getAllByRole('button', { name: 'View' });
+        expect(view).toHaveLength(1);
+        fireEvent.click(view[0]);
+        expect(onGameClick).toHaveBeenCalledWith(expect.objectContaining({ id: 'g1' }));
+
+        rerender(<SeriesCard series={series({ home_wins: 1 })} games={[finishedGame(1, 'creator')]} userId="creator" />);
+        expect(container.querySelector('.series-game-view')).toBeNull();
     });
 });
