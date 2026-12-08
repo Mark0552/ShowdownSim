@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { act, fireEvent, render } from '@testing-library/react';
 import type { GameAction, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import ActionButtons, { finalScoreLine } from './ActionButtons';
 
@@ -415,6 +415,66 @@ describe('desktop G-icon rows stay on the board', () => {
         }
         // Substitutions on the first row, the steal choices on the second.
         expect(new Set(rects.map(r => r.y)).size).toBe(2);
+    });
+});
+
+describe('phone G band', () => {
+    // jsdom has no layout: give the band a 40px view and stack its options
+    // 38px tall, 4px apart, from wherever it is scrolled to.
+    const layOut = (container: HTMLElement) => {
+        const list = container.querySelector('.gb-m-actions-sub-list') as HTMLElement;
+        const box = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 300, width: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+        list.getBoundingClientRect = () => box(600, 40);
+        Array.from(list.children).forEach((option, i) => {
+            (option as HTMLElement).getBoundingClientRect = () => box(600 + i * 42 - list.scrollTop, 38);
+        });
+        return list;
+    };
+    const gbState = (gCount: number) => makeState({
+        phase: 'gb_decision', lastOutcome: 'GB', bases: { first: 'a1', second: 'a2', third: 'a3' },
+        gbOptions: {
+            hasRunnerFirst: true, hasRunnerSecond: true, hasRunnerThird: true,
+            canDP: true, canForceHome: true, canHoldThird: false, canHoldRunners: false, canAdvanceRunners: false,
+            gPlayers: ['1B', '3B', '2B'].slice(0, gCount).map((position, i) => ({ cardId: `h${i + 2}`, name: `Glove ${i + 1}`, position })),
+        },
+    });
+    const moreButton = (container: HTMLElement) => container.querySelector('.gb-m-actions-more');
+
+    it('says how many G options are out of view and scrolls the next one in', () => {
+        const { container } = renderActions(gbState(3), 'html', 'home');
+        const list = layOut(container);
+        // Nothing measured yet in jsdom: no cue until the band reports overflow.
+        expect(moreButton(container)).toBeNull();
+        act(() => { fireEvent.scroll(list); });
+        expect(moreButton(container)?.textContent).toBe('+2MORE ▾');
+        expect(moreButton(container)?.getAttribute('aria-label')).toBe('Show 2 more G options');
+
+        // Scrolls by exactly what brings the second option fully into view.
+        act(() => { fireEvent.click(moreButton(container)!); });
+        expect(list.scrollTop).toBe(40);
+        act(() => { fireEvent.scroll(list); });
+        expect(moreButton(container)?.textContent).toBe('+1MORE ▾');
+
+        // At the end it points back up, and takes the band to the top.
+        act(() => { fireEvent.click(moreButton(container)!); });
+        expect(list.scrollTop).toBe(82);
+        act(() => { fireEvent.scroll(list); });
+        expect(moreButton(container)?.textContent).toBe('+2MORE ▴');
+        act(() => { fireEvent.click(moreButton(container)!); });
+        expect(list.scrollTop).toBe(0);
+    });
+
+    it('shows no cue when every option is in view', () => {
+        const { container } = renderActions(gbState(1), 'html', 'home');
+        act(() => { fireEvent.scroll(layOut(container)); });
+        expect(moreButton(container)).toBeNull();
+    });
+
+    it('is not a G play: the cue never sends an action', () => {
+        const { container, onAction } = renderActions(gbState(3), 'html', 'home');
+        act(() => { fireEvent.scroll(layOut(container)); });
+        act(() => { fireEvent.click(moreButton(container)!); });
+        expect(onAction).not.toHaveBeenCalled();
     });
 });
 
