@@ -842,6 +842,83 @@ describe('connection', () => {
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
 
+    test('a pick confirmed on a new socket before the server seats it is not sent', async () => {
+        const { socket } = await mountPicking();
+        fireEvent.click(poolCard('Free Starter'));
+        vi.useFakeTimers();
+        socket.drop();
+        act(() => { vi.advanceTimersByTime(1000); });
+        const next = FakeSocket.instances[1];
+        next.open();
+        // Open, but the join is still loading the game on the server.
+        fireEvent.click(screen.getByRole('button', { name: 'Starting Rotation — 250 pts' }));
+
+        expect(next.actions().filter(a => a.type === 'DRAFT_PICK')).toHaveLength(0);
+        expect(screen.getByRole('alert')).toHaveTextContent('Not connected — your pick was not sent.');
+    });
+
+    test('a stale action is released without a notice', async () => {
+        const { socket } = await mountSetLineup();
+        fireEvent.click(screen.getByRole('button', { name: 'SUBMIT LINEUP' }));
+        socket.receive({ type: 'action_rejected', message: '' });
+
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
+    });
+
+    test('losing the seat to another tab ends the draft here, with a way back, and never reconnects', async () => {
+        const { socket } = await mountPicking();
+        fireEvent.click(poolCard('Free Starter'));
+        vi.useFakeTimers();
+
+        socket.receive({ type: 'error', message: 'This game was opened in another tab or device.', fatal: true });
+
+        expect(screen.getByText('This game was opened in another tab or device.')).toBeInTheDocument();
+        expect(screen.queryByText('YOUR PICK')).not.toBeInTheDocument();
+        expect(screen.queryByText('Confirm this pick?')).not.toBeInTheDocument();
+        expect(socket.readyState).toBe(FakeSocket.CLOSED);
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(FakeSocket.instances).toHaveLength(1);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Lobby' }));
+        expect(onBack).toHaveBeenCalled();
+    });
+
+    test('a join that fails for now is tried again, and gives up after the usual attempts', async () => {
+        const { socket } = await mountDraft();
+        vi.useFakeTimers();
+        const retryable = { type: 'error', message: 'Could not load the game. Please try again.', fatal: false, retryable: true };
+
+        socket.receive(retryable);
+        expect(socket.readyState).toBe(FakeSocket.CLOSED);
+        expect(screen.queryByRole('button', { name: 'Back to Lobby' })).not.toBeInTheDocument();
+        expect(screen.getByText(/Could not load the draft — reconnecting in 1s/)).toBeInTheDocument();
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(FakeSocket.instances).toHaveLength(2);
+
+        // Every later attempt opens and then fails the same way.
+        for (let attempt = 1; attempt < 10; attempt++) {
+            const latest = FakeSocket.instances[FakeSocket.instances.length - 1];
+            latest.open();
+            latest.receive(retryable);
+            act(() => { vi.advanceTimersByTime(15_000); });
+        }
+        const last = FakeSocket.instances[FakeSocket.instances.length - 1];
+        last.open();
+        last.receive(retryable);
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(FakeSocket.instances).toHaveLength(11);
+        expect(screen.getByText('Could not load the draft.')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+        expect(FakeSocket.instances).toHaveLength(12);
+        const next = FakeSocket.instances[11];
+        next.open();
+        next.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        next.receive({ type: 'draft_state', state: draftState(), turn: 'home' });
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+    });
+
     test('the loading screen can be left, and shows what the server says', async () => {
         const { socket } = await mountDraft();
         socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
