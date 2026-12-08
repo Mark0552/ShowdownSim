@@ -17,17 +17,20 @@ export function handlePitch(state, action) {
     }
     if (state.phase !== 'pitch') return state;
 
-    // If useIcon20 flag is set, activate the 20 icon inline before rolling
+    // The 20 icon is spent together with the pitch it applies to: +3 for
+    // this roll only, once per half-inning. It is kept out of
+    // controlModifier, which carries the RP bonus for the rest of the inning.
+    let icon20Bonus = 0;
     if (action?.useIcon20) {
         const fSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
         const fTeam = state[fSide];
         const p = fTeam.pitcher;
         if (playerHasIcon(p, '20') && canUseIcon(fTeam, p.cardId, '20') && !state.icon20UsedThisInning) {
             const updatedTeam = recordIconUse(fTeam, p.cardId, '20');
+            icon20Bonus = 3;
             state = {
                 ...state,
                 [fSide]: updatedTeam,
-                controlModifier: (state.controlModifier || 0) + 3,
                 icon20UsedThisInning: true,
                 gameLog: [...state.gameLog, `20 icon: +3 control for this pitch`],
             };
@@ -54,11 +57,12 @@ export function handlePitch(state, action) {
     const inningsPitching = state.inning - (fieldingTeam.pitcherEntryInning || 1) + 1;
     const fatiguePenalty = Math.max(0, inningsPitching - effectiveIp);
     // RP bonus only applies if this pitcher is the one who activated it
-    let controlMod = state.controlModifier || 0;
-    if (controlMod > 0 && state.rpActivePitcherId && state.rpActivePitcherId !== pitcher.cardId) {
+    let inningBonus = state.controlModifier || 0;
+    if (inningBonus > 0 && state.rpActivePitcherId && state.rpActivePitcherId !== pitcher.cardId) {
         // RP bonus is +3; strip it since this pitcher didn't activate it
-        controlMod = Math.max(0, controlMod - 3);
+        inningBonus = Math.max(0, inningBonus - 3);
     }
+    const controlMod = inningBonus + icon20Bonus;
     const effectiveControl = Math.max(0, baseControl - fatiguePenalty + controlMod);
     const total = roll + effectiveControl;
     const usePitcherChart = total > batter.onBase;
@@ -70,13 +74,6 @@ export function handlePitch(state, action) {
     if (controlMod > 0) controlStr += ` + ${controlMod}(icon)`;
     logs.push(`Pitch: ${controlStr} = ${total} vs OB ${batter.onBase} -> ${chartOwner}'s chart`);
 
-    // After the pitch, strip the 20 icon's +3 (it only applies to one pitch)
-    // If RP is also active, controlMod includes both (+6); strip only the 20 portion (+3)
-    let newControlModifier = controlMod;
-    if (state.icon20UsedThisInning && controlMod > 0) {
-        newControlModifier = Math.max(0, controlMod - 3);
-    }
-
     return {
         ...state,
         phase: 'swing',
@@ -87,7 +84,7 @@ export function handlePitch(state, action) {
         lastOutcome: null,
         lastSwingRoll: 0,
         fatiguePenalty,
-        controlModifier: newControlModifier,
+        controlModifier: inningBonus,
         pendingDpResult: null,
         extraBaseEligible: null,
         pendingExtraBaseResult: null,

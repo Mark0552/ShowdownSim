@@ -97,6 +97,12 @@ export function batterAt(state, idx) {
 export function playOutcome(state, outcome, { pitchRoll = 10, swingRoll = 10 } = {}) {
     state = skipToPitch(state);
     state = act(state, { type: 'ROLL_PITCH' }, [pitchRoll]);
+    return swingOutcome(state, outcome, swingRoll);
+}
+
+/** The swing half of `playOutcome`, for a state already in the 'swing' phase. */
+export function swingOutcome(state, outcome, swingRoll = 10) {
+    if (state.phase !== 'swing') throw new Error(`swingOutcome: expected 'swing', got '${state.phase}'`);
     // A popup only exists on pitcher charts; triples and S+ only on hitter charts.
     const usePitcherChart = outcome === 'PU';
     const chart = { [outcome]: '1-20' };
