@@ -349,6 +349,19 @@ function send(ws, message) {
     }
 }
 
+/**
+ * Refuse an action without ending the session.
+ *
+ * The clients treat `error` as fatal: they drop the board for an error page.
+ * That is right when a connection cannot go on, and wrong for an action that
+ * merely arrived at the wrong moment (double tap, the turn just changed, the
+ * opponent just dropped), which is no fault at all. Those get this separate
+ * message type instead, which a client is free to ignore.
+ */
+function rejectAction(ws, message) {
+    send(ws, { type: 'action_rejected', message });
+}
+
 // A connection that dies without a FIN (phone asleep, signal lost) still
 // looks open from here. Ping every socket each round and terminate the ones
 // that did not answer the previous ping; that runs the normal close path, so
@@ -1083,13 +1096,13 @@ function handleAction(conn, msg) {
     }
 
     if (room.state.isOver) {
-        send(ws, { type: 'error', message: 'Game is over' });
+        rejectAction(ws, 'Game is over');
         return;
     }
 
     // Block actions if opponent is disconnected
     if (room.players.size < 2) {
-        send(ws, { type: 'error', message: 'Waiting for opponent to reconnect' });
+        rejectAction(ws, 'Waiting for opponent to reconnect');
         return;
     }
 
@@ -1098,10 +1111,7 @@ function handleAction(conn, msg) {
     const playerRole = room.getRole(userId);
 
     if (playerRole !== expectedTurn) {
-        send(ws, {
-            type: 'error',
-            message: `Not your turn. Waiting for ${expectedTurn} team.`,
-        });
+        rejectAction(ws, `Not your turn. Waiting for ${expectedTurn} team.`);
         return;
     }
 

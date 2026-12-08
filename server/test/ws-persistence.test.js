@@ -176,6 +176,11 @@ describe('restoring a saved game', () => {
         const restored = await away.next('game_state');
         assert.equal(restored.state.isOver, true);
         assert.equal(restored.turn, null);
+
+        // A late click on a finished game is refused, not treated as a fault.
+        home.action({ type: 'ROLL_PITCH' });
+        assert.match((await home.next('action_rejected')).message, /game is over/i);
+        assert.equal(home.peek('error').length, 0);
         await sleep(50);
         assert.equal(fake.writes('games').length, 0);
         home.close();
