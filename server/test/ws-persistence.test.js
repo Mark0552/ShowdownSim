@@ -336,8 +336,9 @@ describe('acting with cards the sender does not hold', () => {
     }
 
     test('the single-step defensive actions of older clients change nothing', async () => {
-        // Defensive changes are one DEFENSE_SETUP_COMMIT. These two bypassed
-        // its rules, and DEFENSIVE_SUB once reached into the offence's lineup.
+        // A defensive change is one DEFENSE_SETUP_COMMIT, which checks whose
+        // players it names and where they may field. An older client's
+        // single-step action must not be a way around those checks.
         const { home, away, state } = await seventhInningDefence();
         const batter = state.awayTeam.lineup[state.awayTeam.currentBatterIndex];
         home.action({ type: 'DEFENSIVE_SUB', position: batter.assignedPosition, benchCardId: state.awayTeam.bench[0].cardId });
