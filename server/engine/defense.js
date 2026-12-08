@@ -13,7 +13,9 @@
  * 9×7 matching — simple augmenting-path DFS is plenty fast.
  */
 
-import { getFieldingFromSlot, computeFieldingTotals, buildFieldingAt, buildRoster } from './fielding.js';
+import {
+    getFieldingFromSlot, computeFieldingTotals, buildFieldingAt, buildRoster, cardCanPlayNatively,
+} from './fielding.js';
 
 const NATIVE_SLOTS = ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF'];
 
@@ -74,12 +76,7 @@ export function refreshDefense(team) {
 
 /** Does this card's own positions list cover the given fielding slot natively? */
 export function cardCanPlaySlotNatively(card, slotKey) {
-    const norm = normalizeSlot(slotKey);
-    const positions = card?.positions || [];
-    if (norm === 'LF-RF') {
-        return positions.some(p => p.position === 'LF' || p.position === 'RF' || p.position === 'LF-RF');
-    }
-    return positions.some(p => p.position === norm);
+    return !!card && cardCanPlayNatively(card, normalizeSlot(slotKey));
 }
 
 /**
