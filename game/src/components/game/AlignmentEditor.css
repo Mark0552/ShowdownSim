@@ -303,24 +303,34 @@
     font-weight: 600;
 }
 
+/* ACCEPT has to be reachable without scrolling past the field grid, the
+   bench and the warnings, on both layouts (a banner plus the two grids is
+   taller than the desktop panel). Sticky to the bottom of the modal body,
+   the scroll container. The negative offsets cancel ModalFrame's
+   .mf-body-default padding (16px 18px, 12px on the phone) so the bar
+   spans the body edge to edge and sits flush on its bottom border, and
+   the background is solid so cards never show through or below it.
+   Same recipe as SubstitutionModal's .sm-footer-sticky. */
 .ae-actions {
     display: flex;
     gap: 10px;
     justify-content: flex-end;
+    align-items: center;
+    position: sticky;
+    bottom: -16px;
+    margin: 8px -18px -16px;
+    padding: 12px 18px 14px;
+    background: #0a1628;
+    border-top: 1px solid #1f4068;
+    /* Above a picked cell (.ae-cell-picked, z-index 1). */
+    z-index: 2;
 }
 
-/* On mobile, the ACCEPT button has to be reachable without scrolling
-   to the bottom of the field grid + bench grid + warnings. Position
-   sticky to the bottom of the modal's scroll container, with a backdrop
-   that fades up to opaque so content scrolls cleanly underneath. */
 @media (max-width: 899px) {
     .ae-actions {
-        position: sticky;
-        bottom: -8px;
-        margin: 8px -10px -8px;
-        padding: 10px 10px 12px;
-        background: linear-gradient(to bottom, rgba(10, 22, 40, 0), rgba(10, 22, 40, 0.97) 35%, rgba(10, 22, 40, 1) 100%);
-        z-index: 1;
+        bottom: -12px;
+        margin: 8px -12px -12px;
+        padding: 10px 12px 12px;
     }
     .ae-accept {
         flex: 1;
@@ -344,10 +354,11 @@
         grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 4px;
     }
-    /* Bench: 3 columns instead of 9 — leaves ~110px per cell so names
-       are readable instead of the desktop's 9-col cram. Wraps as needed. */
+    /* Bench: the same 5 columns as the lineup, so a bench card is the
+       same size as the lineup card it would replace (3 columns made each
+       one ~1.5x taller, pushing names and SUB OUT under the Accept bar). */
     .ae-bench-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 4px;
         padding: 4px;
         min-height: 80px;
@@ -389,7 +400,7 @@
 }
 
 .ae-cancel {
-    background: none;
+    background: var(--bg-secondary);
     border: 1px solid var(--border);
     color: var(--text-dim);
     padding: 10px 20px;
