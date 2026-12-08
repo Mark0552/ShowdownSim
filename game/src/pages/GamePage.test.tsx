@@ -7,20 +7,26 @@ import type { GameRow, SeriesRow } from '../types/game';
 // board itself is replaced by a stub that exposes the props under test.
 
 vi.mock('../components/game/GameBoard', () => ({
-    default: (props: any) => (
-        <div
-            data-testid="board"
-            data-my-turn={String(props.isMyTurn)}
-            data-series={JSON.stringify(props.seriesInfo ?? null)}
-            data-my-ready={String(!!props.myReadyForNext)}
-        >
-            <button onClick={() => props.onAction({ type: 'ROLL_PITCH' })}>act</button>
-            <button onClick={() => props.onToggleReadyForNext?.()}>ready</button>
-        </div>
-    ),
+    default: (props: any) => {
+        if (props.state.phase === 'board_crash') throw new Error('render failed');
+        return (
+            <div
+                data-testid="board"
+                data-my-turn={String(props.isMyTurn)}
+                data-series={JSON.stringify(props.seriesInfo ?? null)}
+                data-my-ready={String(!!props.myReadyForNext)}
+                data-movements={JSON.stringify(props.pendingMovements ?? [])}
+            >
+                <button onClick={() => props.onAction({ type: 'ROLL_PITCH' })}>act</button>
+                <button onClick={() => props.onToggleReadyForNext?.()}>ready</button>
+            </div>
+        );
+    },
 }));
 
-vi.mock('../engine/movements', () => ({ computeRunnerMovements: () => [] }));
+/** What the client-side diff returns, when the page falls back to it. */
+const diffResult = vi.hoisted(() => ({ movements: [] as unknown[] }));
+vi.mock('../engine/movements', () => ({ computeRunnerMovements: vi.fn(() => diffResult.movements) }));
 vi.mock('../lib/sounds', () => ({ playSound: vi.fn() }));
 vi.mock('../lib/stats', () => ({ saveGameStats: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
@@ -69,6 +75,8 @@ import GamePage from './GamePage';
 import { supabase } from '../lib/supabase';
 import { getGame } from '../lib/games';
 import { getSeries, ensureNextSeriesGame, syncSeriesWinsFromGames, finalizeSeriesGame } from '../lib/series';
+import { computeRunnerMovements } from '../engine/movements';
+import { saveGameStats } from '../lib/stats';
 
 // --- Fake socket -------------------------------------------------------------
 
@@ -183,6 +191,8 @@ beforeEach(() => {
     readyRow.home_ready_next = false;
     readyRow.away_ready_next = false;
     readyRow.failing = false;
+    diffResult.movements = [];
+    vi.mocked(computeRunnerMovements).mockClear();
     window.location.hash = '';
     vi.mocked(supabase.from).mockClear();
     vi.mocked(supabase.channel).mockClear();
@@ -222,12 +232,12 @@ describe('GamePage series record', () => {
     });
 });
 
-describe('GamePage server errors', () => {
+describe('GamePage server replies', () => {
     it('keeps the board and shows a transient message when the server rejects an action', async () => {
         const { ws } = await mountInGame(gameRow());
         vi.useFakeTimers();
 
-        act(() => ws.receive({ type: 'error', message: 'Not your turn. Waiting for away team.' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Not your turn. Waiting for away team.' }));
 
         expect(screen.getByTestId('board')).toBeTruthy();
         expect(screen.getByText('Not your turn. Waiting for away team.')).toBeTruthy();
@@ -250,6 +260,54 @@ describe('GamePage server errors', () => {
         expect(screen.getByText('Missing gameId, userId, or role')).toBeTruthy();
         expect(screen.getByText('Back to Lobby')).toBeTruthy();
     });
+
+    it('ends the session on an error once the board is up', async () => {
+        const { ws, onBack } = await mountInGame(gameRow());
+
+        act(() => ws.receive({ type: 'error', message: 'That action could not be processed.' }));
+
+        expect(screen.queryByTestId('board')).toBeNull();
+        expect(screen.getByText('That action could not be processed.')).toBeTruthy();
+        expect(ws.readyState).toBe(FakeWebSocket.CLOSED);
+        fireEvent.click(screen.getByText('Back to Lobby'));
+        expect(onBack).toHaveBeenCalled();
+    });
+
+    it('stops reconnecting once another tab has taken the seat', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+
+        act(() => ws.receive({ type: 'error', message: 'This game was opened in another tab or device.' }));
+        expect(screen.getByText('This game was opened in another tab or device.')).toBeTruthy();
+
+        // Neither the socket closing nor the usual recovery triggers bring
+        // this tab back: it would take the seat from the other one.
+        act(() => ws.drop());
+        act(() => { window.dispatchEvent(new Event('online')); });
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        expect(ws.sentOfType('join_game')).toHaveLength(1);
+    });
+});
+
+describe('GamePage board crash', () => {
+    it('replaces a board that fails to render with a way to reload or leave', async () => {
+        const { ws, onBack } = await mountInGame(gameRow());
+
+        act(() => ws.receive({ type: 'game_state', state: playState({ phase: 'board_crash' }), turn: 'home' }));
+
+        expect(screen.queryByTestId('board')).toBeNull();
+        expect(screen.getByRole('alert').textContent).toContain('Something went wrong');
+        expect(screen.getByText('Reload')).toBeTruthy();
+        // The page itself is still up: its own overlays keep working.
+        act(() => ws.receive({ type: 'action_rejected', message: 'Not your turn.' }));
+        expect(screen.getByText('Not your turn.')).toBeTruthy();
+
+        fireEvent.click(screen.getByText('Back to Lobby'));
+        expect(onBack).toHaveBeenCalled();
+    });
 });
 
 describe('GamePage action sending', () => {
@@ -269,10 +327,29 @@ describe('GamePage action sending', () => {
         const { ws } = await mountInGame(gameRow());
 
         fireEvent.click(screen.getByText('act'));
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
         fireEvent.click(screen.getByText('act'));
 
         expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+
+    it('holds actions on a new socket until the server has seated it', async () => {
+        // The server answers an action from a socket it has not seated yet
+        // with an error, which ends the session.
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+        act(() => ws.drop());
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        const next = FakeWebSocket.instances[1];
+        act(() => next.open());
+
+        fireEvent.click(screen.getByText('act'));
+        expect(next.sentOfType('action')).toHaveLength(0);
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+
+        act(() => next.receive({ type: 'joined', gameId: 'g1', role: 'home', players: 2 }));
+        fireEvent.click(screen.getByText('act'));
+        expect(next.sentOfType('action')).toHaveLength(1);
     });
 
     it('unlocks on its own when the server never answers', async () => {
@@ -284,6 +361,46 @@ describe('GamePage action sending', () => {
         fireEvent.click(screen.getByText('act'));
 
         expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+});
+
+describe('GamePage runner movements', () => {
+    const movements = () => JSON.parse(board().getAttribute('data-movements')!);
+    const steal = { cardId: 'h1', imagePath: '', fromBase: 'first', toBase: 'second', segments: 1 };
+
+    it('animates the list an action came with, without diffing', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.mocked(computeRunnerMovements).mockClear();
+
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'away', runnerMovements: [steal] }));
+
+        expect(movements()).toEqual([steal]);
+        expect(computeRunnerMovements).not.toHaveBeenCalled();
+    });
+
+    it('takes an empty list as "nobody moved" rather than diffing the states itself', async () => {
+        // A pinch runner replacing a runner: the client diff once showed it as
+        // an out; the server knows nobody ran.
+        const { ws } = await mountInGame(gameRow());
+        diffResult.movements = [{ ...steal, toBase: 'out', outTarget: 'second' }];
+        vi.mocked(computeRunnerMovements).mockClear();
+
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home', runnerMovements: [] }));
+
+        expect(movements()).toEqual([]);
+        expect(computeRunnerMovements).not.toHaveBeenCalled();
+    });
+
+    it('diffs against the last state shown when a rejoin state comes without a list', async () => {
+        const first = playState();
+        const { ws } = await mountInGame(gameRow(), first);
+        diffResult.movements = [steal];
+        const rejoin = playState({ phase: 'swing' });
+
+        act(() => ws.receive({ type: 'game_state', state: rejoin, turn: 'home' }));
+
+        expect(computeRunnerMovements).toHaveBeenLastCalledWith(first, rejoin);
+        expect(movements()).toEqual([steal]);
     });
 });
 
@@ -349,12 +466,12 @@ describe('GamePage opponent presence', () => {
         vi.useFakeTimers();
         fireEvent.click(screen.getByText('act'));
 
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
         expect(ws.sentOfType('join_game')).toHaveLength(2);
 
         // A second rejection right away does not start a join loop.
         fireEvent.click(screen.getByText('act'));
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
         expect(ws.sentOfType('join_game')).toHaveLength(2);
     });
 
@@ -362,7 +479,7 @@ describe('GamePage opponent presence', () => {
         const { ws } = await mountInGame(gameRow());
         act(() => ws.receive({ type: 'player_left', userId: 'away-id' }));
 
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
 
         expect(ws.sentOfType('join_game')).toHaveLength(1);
     });
@@ -490,6 +607,36 @@ describe('GamePage socket lifecycle', () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
 
         expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+});
+
+describe('GamePage game over', () => {
+    it('saves the final stats once, even when the final state arrives again', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.mocked(saveGameStats).mockClear();
+        const final = finalState();
+
+        act(() => ws.receive({ type: 'game_state', state: final, turn: 'home', runnerMovements: [] }));
+        await screen.findByText('Stats saved');
+        // A rejoin re-sends the final board.
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await Promise.resolve(); });
+
+        expect(saveGameStats).toHaveBeenCalledTimes(1);
+        expect(saveGameStats).toHaveBeenCalledWith('g1', null, final);
+    });
+
+    it('does not count an over-looking state without a winner as the end of the game', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.mocked(saveGameStats).mockClear();
+
+        act(() => ws.receive({ type: 'game_state', state: playState({ isOver: true }), turn: 'home' }));
+        await act(async () => { await Promise.resolve(); });
+        expect(saveGameStats).not.toHaveBeenCalled();
+
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await screen.findByText('Stats saved');
+        expect(saveGameStats).toHaveBeenCalledTimes(1);
     });
 });
 

@@ -26,7 +26,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import type { GameState, GameAction, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import { canBackupEnter, penaltyForAssignment, rawFieldingForAssignment, validPossible } from '../../lib/fielding';
+import { canBackupEnter, penaltyForAssignment, rawFieldingForAssignment, stagedBattingSpots, validPossible } from '../../lib/fielding';
 import { playerSlotToCard } from '../cards/cardAdapters';
 import CardTooltip from '../cards/CardTooltip';
 import './AlignmentEditor.css';
@@ -109,6 +109,11 @@ export default function AlignmentEditor({
     const nativePossible = useMemo(() => validPossible(nativePool), [nativePool]);
 
     const pickedCard = pickedCardId ? byId.get(pickedCardId) : null;
+
+    // Where each card will bat once the change is accepted. A substitute
+    // does not take the field position's spot: the server gives him the
+    // spot of the player he is in for, which the cell spells out.
+    const battingSpots = useMemo(() => stagedBattingSpots(team.lineup, alignment), [team.lineup, alignment]);
 
     // Click a cell. If nothing is picked, pick this cell's card. If
     // something IS picked, treat the click as a placement: swap the picked
@@ -298,6 +303,7 @@ export default function AlignmentEditor({
                             slot={slot}
                             card={card}
                             isPicked={!!card && card.cardId === pickedCardId}
+                            battingSpot={card && origBenchIds.has(card.cardId) ? battingSpots.get(card.cardId) : undefined}
                             onClick={() => handleCellClick(slot, cardId)}
                             onMouseEnter={(id) => !pickedCardId && queueHover(id)}
                             onMouseLeave={() => queueHover(null)}
@@ -366,8 +372,10 @@ export default function AlignmentEditor({
     );
 }
 
+const ORDINAL_SUFFIX = ['TH', 'ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH', 'TH', 'TH'];
+
 function SlotCell({
-    slot, card, displaced, blocked, isPicked,
+    slot, card, displaced, blocked, isPicked, battingSpot,
     dropHighlight, dragPenalty = 0,
     onClick, onMouseEnter, onMouseLeave,
 }: {
@@ -376,6 +384,8 @@ function SlotCell({
     displaced?: boolean;
     blocked?: boolean;
     isPicked?: boolean;
+    /** For a substitute coming off the bench: the spot (1-9) he will bat in. */
+    battingSpot?: number;
     dropHighlight?: boolean;
     dragPenalty?: number;
     onClick: () => void;
@@ -424,6 +434,9 @@ function SlotCell({
             <div className="ae-cell-bottom">
                 {card && <div className="ae-cell-name" title={card.name}>{card.name}</div>}
                 {card && <div className="ae-cell-nat">eligible: {nativePositions}</div>}
+                {battingSpot !== undefined && (
+                    <div className="ae-cell-bats">BATS {battingSpot}{ORDINAL_SUFFIX[battingSpot % 10]}</div>
+                )}
                 {slot && penalty < 0 && <div className="ae-cell-pen">OOP {penalty}</div>}
                 {displaced && <div className="ae-cell-sub">SUB OUT</div>}
                 {blocked && <div className="ae-cell-block">BACKUP — TOO EARLY</div>}

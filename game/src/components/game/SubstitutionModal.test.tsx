@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import SubstitutionModal from './SubstitutionModal';
+import { loadCards } from '../../data/cardData';
 import { makeHitter, makeState, makeTeam } from './panelTestFixtures';
 
 // The modal only uses the card pool for hover tooltips.
 vi.mock('../../data/cardData', () => ({
-    loadCards: () => Promise.resolve({ hitters: [], pitchers: [], all: [] }),
+    loadCards: vi.fn(() => Promise.resolve({ hitters: [], pitchers: [], all: [] })),
 }));
 
 const row = (name: string) => screen.getByText(name).closest('button') as HTMLButtonElement;
@@ -92,5 +93,70 @@ describe('Pinch Run', () => {
         expect(confirm.disabled).toBe(false);
         fireEvent.click(confirm);
         expect(onAction).toHaveBeenCalledWith({ type: 'PINCH_RUN', base: 'second', benchCardId: 'speedy' });
+    });
+});
+
+describe('card pool for the popups', () => {
+    it('keeps the modal working when the pool cannot be loaded', async () => {
+        // An unhandled rejection here fails the run.
+        const failure = new Error('offline');
+        vi.mocked(loadCards).mockRejectedValueOnce(failure);
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const onAction = vi.fn();
+        render(<SubstitutionModal state={makeState({ inning: 8, awayTeam: makeTeam('a', { bench: [makeHitter('sub')] }) })}
+            myRole="away" initialTab="PH" onAction={onAction} onClose={vi.fn()} />);
+        await act(async () => { await Promise.resolve(); });
+
+        expect(logged).toHaveBeenCalledWith(expect.any(String), failure);
+        fireEvent.click(row('sub'));
+        fireEvent.click(screen.getByText('Confirm Pinch Hit'));
+        expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ type: 'PINCH_HIT', benchCardId: 'sub' }));
+        logged.mockRestore();
+    });
+});
+
+describe('card popup on a narrow screen', () => {
+    const card = {
+        id: 'sub', name: 'Sub Hitter', team: 'Team', cardNum: 1, edition: 'UL', year: '04',
+        expansion: 'Base', points: 100, onBase: 10, speed: 12, positions: [], hand: 'R', icons: [],
+        chart: { SO: null, GB: null, FB: null, W: null, S: null, SPlus: null, DB: null, TR: null, HR: null },
+        imagePath: '', type: 'hitter',
+    };
+
+    it('stays open when the pointer moves from the row onto the backdrop', async () => {
+        vi.mocked(loadCards).mockResolvedValueOnce({ hitters: [], pitchers: [], all: [card] } as never);
+        render(<SubstitutionModal state={makeState({ inning: 8, awayTeam: makeTeam('a', { bench: [makeHitter('sub')] }) })}
+            myRole="away" initialTab="PH" onAction={vi.fn()} onClose={vi.fn()} />);
+        await act(async () => { await Promise.resolve(); });
+
+        fireEvent.mouseEnter(row('sub'));
+        const backdrop = document.querySelector('.ct-backdrop');
+        expect(backdrop).not.toBeNull();
+        fireEvent.mouseLeave(row('sub'), { relatedTarget: backdrop });
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+
+        // Leaving for anything else still closes it, as on desktop.
+        fireEvent.mouseLeave(row('sub'), { relatedTarget: document.body });
+        expect(document.querySelector('.card-tooltip')).toBeNull();
+    });
+});
+
+describe('defensive sub batting spot', () => {
+    it('tells where a substitute will bat before the change is accepted', () => {
+        // Home is in the field in the top of the 8th; h7 plays CF and bats 7th.
+        const state = makeState({
+            phase: 'defense_sub', inning: 8,
+            homeTeam: makeTeam('h', { bench: [makeHitter('sub')] }),
+        });
+        render(<SubstitutionModal state={state} myRole="home" initialTab="DS" onAction={vi.fn()} onClose={vi.fn()} />);
+        const cell = (name: string) => screen.getByText(name).closest('.ae-cell') as HTMLElement;
+        expect(cell('sub').textContent).not.toContain('BATS');
+
+        fireEvent.click(cell('sub'));
+        fireEvent.click(cell('h7'));
+
+        expect(cell('sub').textContent).toContain('BATS 7TH');
+        // Players who stay keep their spot and need no label.
+        expect(cell('h1').textContent).not.toContain('BATS');
     });
 });

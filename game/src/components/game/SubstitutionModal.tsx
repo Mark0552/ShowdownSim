@@ -64,7 +64,13 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
     // Card lookup for hover tooltip — cached load
     const [cardsList, setCardsList] = useState<Card[]>([]);
     const [hoveredCard, setHoveredCard] = useState<Card | null>(null);
-    useEffect(() => { loadCards().then(({ all }) => setCardsList(all)); }, []);
+    useEffect(() => {
+        loadCards()
+            .then(({ all }) => setCardsList(all))
+            // The pool only feeds the hover popups; without it every
+            // substitution still works, just without card details.
+            .catch(err => console.error('Card pool unavailable for substitution popups', err));
+    }, []);
     const cardsMap = useMemo(() => {
         const m = new Map<string, Card>();
         for (const c of cardsList) m.set(c.id, c);
@@ -75,6 +81,15 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
         if (c) setHoveredCard(c);
     };
     const hideCard = () => setHoveredCard(null);
+    // On narrow screens the popup comes with a full-screen backdrop, which
+    // appears under a pointer that is still on the row. Leaving the row into
+    // the popup must not close it, or with a mouse it would shut as soon as
+    // it opened; there the backdrop and the popup's × dismiss it.
+    const leaveCard = (e?: { relatedTarget?: EventTarget | null }) => {
+        const to = e?.relatedTarget;
+        if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
+        hideCard();
+    };
 
     if (phase !== 'pre_atbat' && phase !== 'defense_sub') {
         return (
@@ -87,7 +102,7 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
     // Pinch hitters and runners come off the batting side's bench, and the
     // server refuses a backup who is not yet allowed in.
     const backupsBlocked = !canBackupEnter(state.inning, state.halfInning, myRole === 'home');
-    const tabProps = { showCard, hideCard, backupsBlocked };
+    const tabProps = { showCard, hideCard: leaveCard, backupsBlocked };
     // Header title reflects the specific action — the action bar now opens
     // each sub type (PH / PR / PC / DS) directly via its own button, so the
     // tabs row from the old combined-SUBSTITUTIONS UI is gone. Falls back
@@ -99,14 +114,19 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
         <ModalFrame title={headerTitle} onClose={onClose} bodyClassName="mf-body-default sm-body">
             {tab === 'PH' && <PinchHitTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
             {tab === 'PR' && <PinchRunTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
-            {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} showCard={showCard} hideCard={hideCard} />}
+            {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} showCard={showCard} hideCard={leaveCard} />}
             {tab === 'DS' && <DefensiveSubTab state={state} myRole={myRole} team={myTeam} onAction={onAction} onClose={onClose} />}
             {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
         </ModalFrame>
     );
 }
 
-interface HoverProps { showCard: (cardId: string) => void; hideCard: () => void }
+/** hideCard is the row's mouseleave handler; it gets the event so it can
+ *  tell a pointer moving onto the popup from one leaving for elsewhere. */
+interface HoverProps {
+    showCard: (cardId: string) => void;
+    hideCard: (e?: { relatedTarget?: EventTarget | null }) => void;
+}
 /** True while this team's backups are still too early to enter the game. */
 interface BenchProps { backupsBlocked: boolean }
 
@@ -297,7 +317,7 @@ function PlayerList({
         return <div className="sm-empty">No players available.</div>;
     }
     const onEnter = (cardId: string) => () => showCard?.(cardId);
-    const onLeave = () => hideCard?.();
+    const onLeave = (e: React.MouseEvent) => hideCard?.(e);
     return (
         <div className="sm-player-list">
             {players.map(p => {
@@ -347,7 +367,7 @@ function LineupList({
                         onClick={() => onSelect(i)}
                         disabled={tag !== null}
                         onMouseEnter={() => showCard?.(p.cardId)}
-                        onMouseLeave={() => hideCard?.()}
+                        onMouseLeave={(e) => hideCard?.(e)}
                     >
                         <span className="sm-lineup-num">{i + 1}.</span>
                         <span className="sm-lineup-name">

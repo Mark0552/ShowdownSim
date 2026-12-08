@@ -1,11 +1,12 @@
 /**
- * Client-side counterpart of server/engine/movements.js.
+ * Client-side copy of server/engine/movements.js.
  *
  * Computes runner movements by diffing the previous game state against the
- * new one. GamePage uses the server-supplied runnerMovements when that list
- * is non-empty and falls back to this diff otherwise (a reconnect, a race in
- * message delivery — or a play the server found nothing to animate in), so
- * the two implementations have to agree on what a pair of states means.
+ * new one. Every state an action produced arrives with the server's own
+ * list, which GamePage animates as is (even when it is empty); this diff is
+ * used only for a state that has no such list, which is one sent on join or
+ * rejoin. movements.parity.test.ts runs both over the same pairs of states
+ * from real games, so a rule changed on one side only fails the build.
  */
 
 import type { GameState, PlayerSlot } from './gameEngine';
@@ -39,10 +40,11 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
         || oldBases.second !== newBases.second
         || oldBases.third !== newBases.third;
 
-    const oldBattingSide = oldState.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-    const oldTeam = oldState[oldBattingSide];
-    const newBattingSide = newState.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-    const newTeam = newState[newBattingSide];
+    // The team that was at bat for this action, before and after it. After a
+    // third out it is no longer the team at bat, but these are its runners.
+    const battingSide = oldState.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
+    const oldTeam = oldState[battingSide];
+    const newTeam = newState[battingSide];
     if (!oldTeam?.lineup) return [];
 
     const side = oldState.halfInning === 'top' ? 'away' : 'home';
@@ -100,10 +102,9 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
     // play's own result says who, if anyone, the defense actually got.
     const putOutOnFlip = new Set<string>();
     if (halfFlipped) {
-        const steal = newState.pendingStealResult;
-        if (steal && !steal.safe) putOutOnFlip.add(steal.runnerId);
-        const throwHome = newState.pendingExtraBaseResult;
-        if (throwHome && !throwHome.safe) putOutOnFlip.add(throwHome.runnerId);
+        for (const result of [newState.pendingStealResult, newState.pendingExtraBaseResult]) {
+            if (result && result.safe === false) putOutOnFlip.add(result.runnerId);
+        }
         // Double play: the runner forced at second is out without a roll.
         if (oldState.phase === 'gb_decision' && newState.pendingDpResult?.choice === 'dp' && oldBases.first) {
             putOutOnFlip.add(oldBases.first);

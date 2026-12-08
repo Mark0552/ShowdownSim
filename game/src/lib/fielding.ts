@@ -6,6 +6,7 @@
  *   server/engine/fielding.js              position eligibility + penalties
  *   server/engine/defense.js               validPossible
  *   server/engine/phases/substitutions.js  canBackupEnter
+ *   server/engine/phases/defenseSetup.js   stagedBattingSpots
  *
  * fielding.test.ts runs these against the server modules for every card,
  * so a rule changed on one side only fails the build.
@@ -185,4 +186,57 @@ export function validPossible(cards: { positions?: { position: string; fielding:
 export function canBackupEnter(inning: number, halfInning: 'top' | 'bottom', isHomeTeam: boolean): boolean {
     if (inning >= 7) return true;
     return isHomeTeam && inning === 6 && halfInning === 'bottom';
+}
+
+// ============================================================================
+// BATTING ORDER AFTER A DEFENSIVE CHANGE
+// Mirror of the batting-order rule in
+// server/engine/phases/defenseSetup.js::handleDefenseSetupCommit.
+// ============================================================================
+
+const LINEUP_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'] as const;
+
+/**
+ * The batting spot (1-9) each card in a staged defensive alignment will hold
+ * once it is committed, by card id. `lineup` is the current lineup in batting
+ * order. A player who stays keeps his spot, wherever he now plays. A
+ * substitute takes the spot of the player he is in for: start from the
+ * position he takes and follow it back through anyone who only moved (he
+ * took first base, the first baseman took DH, the DH left: he bats where the
+ * DH did). A substitute that cannot be traced that way takes a spot left
+ * over, in slot order.
+ */
+export function stagedBattingSpots(
+    lineup: { cardId: string; assignedPosition?: string }[],
+    alignment: Readonly<Record<string, string | undefined>>,
+): Map<string, number> {
+    const slotOfCard = new Map<string, string>();
+    for (const slot of LINEUP_SLOTS) {
+        const cardId = alignment[slot];
+        if (cardId && !slotOfCard.has(cardId)) slotOfCard.set(cardId, slot);
+    }
+    const oldIds = new Set(lineup.map(p => p.cardId));
+    const oldCardAt = new Map(lineup.map(p => [p.assignedPosition, p.cardId]));
+    const subFor = new Map<string, string>();
+    const untraced: string[] = [];
+    for (const slot of LINEUP_SLOTS) {
+        const cardId = alignment[slot];
+        if (!cardId || oldIds.has(cardId)) continue;
+        let replaced = oldCardAt.get(slotOfCard.get(cardId));
+        for (let hops = 0; replaced !== undefined && slotOfCard.has(replaced) && hops < LINEUP_SLOTS.length; hops++) {
+            replaced = oldCardAt.get(slotOfCard.get(replaced));
+        }
+        if (replaced !== undefined && !slotOfCard.has(replaced) && !subFor.has(replaced)) subFor.set(replaced, cardId);
+        else untraced.push(cardId);
+    }
+    const spots = new Map<string, number>();
+    lineup.forEach((p, i) => {
+        if (slotOfCard.has(p.cardId)) {
+            spots.set(p.cardId, i + 1);
+            return;
+        }
+        const incoming = subFor.get(p.cardId) ?? untraced.shift();
+        if (incoming) spots.set(incoming, i + 1);
+    });
+    return spots;
 }
