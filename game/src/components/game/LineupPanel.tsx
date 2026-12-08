@@ -55,6 +55,8 @@ export function buildIconItems(
 ): IconItem[] {
     if (!player.icons || player.icons.length === 0) return [];
     const usage = team.iconUsage?.[player.cardId] || {};
+    // Mirrors ICON_MAX_USES in server/engine/icons.js: every counted icon
+    // is single-use except V.
     const maxUses: Record<string, number> = { V: 2 };
     const isActivePitcher = team.pitcher.cardId === player.cardId;
     const items: IconItem[] = [];

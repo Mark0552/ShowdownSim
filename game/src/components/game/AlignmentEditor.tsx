@@ -26,7 +26,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import type { GameState, GameAction, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import { canBackupEnter, penaltyForAssignment, rawFieldingForAssignment } from '../../lib/fielding';
+import { canBackupEnter, penaltyForAssignment, rawFieldingForAssignment, validPossible } from '../../lib/fielding';
 import { playerSlotToCard } from '../cards/cardAdapters';
 import CardTooltip from '../cards/CardTooltip';
 import './AlignmentEditor.css';
@@ -106,7 +106,7 @@ export default function AlignmentEditor({
         return pool;
     }, [team.lineup, team.bench, backupsAllowed]);
 
-    const nativePossible = useMemo(() => matchValidPossible(nativePool), [nativePool]);
+    const nativePossible = useMemo(() => validPossible(nativePool), [nativePool]);
 
     const pickedCard = pickedCardId ? byId.get(pickedCardId) : null;
 
@@ -430,36 +430,4 @@ function SlotCell({
             </div>
         </div>
     );
-}
-
-// Client mirror of server/engine/defense.js::validPossible.
-// Given an array of cards, returns true iff 7 of them can cover the 7
-// native-required fielding slots (C, 2B, 3B, SS, LF-RF-1, LF-RF-2, CF).
-function matchValidPossible(cards: PlayerSlot[]): boolean {
-    const NATIVE_SLOTS = ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF'];
-    if (cards.length < NATIVE_SLOTS.length) return false;
-    const match = new Array<number>(NATIVE_SLOTS.length).fill(-1);
-    const canPlay = (card: PlayerSlot, slot: string) => {
-        const norm = slot.replace(/-\d+$/, '');
-        const positions = card.positions || [];
-        if (norm === 'LF-RF') {
-            return positions.some(p => p.position === 'LF' || p.position === 'RF' || p.position === 'LF-RF');
-        }
-        return positions.some(p => p.position === norm);
-    };
-    const augment = (s: number, visited: boolean[]): boolean => {
-        for (let c = 0; c < cards.length; c++) {
-            if (visited[c]) continue;
-            if (!canPlay(cards[c], NATIVE_SLOTS[s])) continue;
-            visited[c] = true;
-            const cur = match.indexOf(c);
-            if (cur === -1 || augment(cur, visited)) { match[s] = c; return true; }
-        }
-        return false;
-    };
-    for (let s = 0; s < NATIVE_SLOTS.length; s++) {
-        const visited = new Array<boolean>(cards.length).fill(false);
-        if (!augment(s, visited)) return false;
-    }
-    return true;
 }
