@@ -684,8 +684,11 @@ async function joinRoom(conn, room, { userId, role, lineupData }) {
 
     if (!room.state) {
         if (room.mode === 'draft') {
-            // Pre-draft: waiting for both players to mark ready.
+            // Pre-draft: waiting for both players to mark ready. Whoever is
+            // already waiting learns the opponent is here now, not only once
+            // they ready up.
             send(ws, { type: 'draft_waiting', ready: room.draftReady, players: room.players.size });
+            room.broadcast({ type: 'player_joined', userId }, userId);
         } else {
             send(ws, { type: 'waiting', message: 'Waiting for opponent...' });
         }

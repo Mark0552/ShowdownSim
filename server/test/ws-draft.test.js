@@ -73,6 +73,21 @@ describe('readying up', () => {
         away.close();
     });
 
+    test('a player waiting before the draft is told when the opponent connects', async () => {
+        const game = seedDraftGame({ status: 'lineup_select' });
+        const home = await join(server, { gameId: game.gameId, userId: game.homeId, role: 'home' });
+        assert.equal((await home.next('draft_waiting')).players, 1);
+
+        // The opponent connects and has not readied up yet.
+        const away = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        assert.equal((await away.next('draft_waiting')).players, 2);
+        assert.equal((await home.next('player_joined')).userId, game.awayId);
+        await away.sync();
+        assert.equal(away.peek('player_joined').length, 0, 'nobody is told about their own arrival');
+        home.close();
+        away.close();
+    });
+
     test('the draft does not start while a player who readied up is away', async () => {
         const game = seedDraftGame({ status: 'lineup_select' });
         const home = await joinAndReady(game, 'home');
