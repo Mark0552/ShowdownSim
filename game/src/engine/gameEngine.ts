@@ -303,7 +303,7 @@ export interface GameState {
     extraBaseEligible: ExtraBaseCandidate[] | null;
     pendingExtraBaseResult: ExtraBaseResult | null;
     iconPrompt: IconPrompt | null;
-    subPhaseStep: 'offense_first' | 'defense' | 'offense_re' | null;
+    subPhaseStep: 'offense_first' | 'defense' | null;
     halfInningClean: boolean;           // for CY icon: true if no runners reached base
     icon20UsedThisInning: boolean;      // 20 icon: once per inning
     rpActiveInning: number | null;      // RP icon: which inning it's active for
@@ -342,7 +342,6 @@ export type GameAction =
     | { type: 'PINCH_HIT'; benchCardId: string; lineupIndex: number }
     | { type: 'PITCHING_CHANGE'; bullpenCardId: string }
     | { type: 'PINCH_RUN'; base: 'first' | 'second' | 'third'; benchCardId: string }
-    | { type: 'DEFENSIVE_SUB'; position: string; benchCardId: string; lineupSlot?: number }
     | { type: 'USE_ICON'; cardId: string; icon: string; targetId?: string }
     | { type: 'SEND_RUNNERS'; runnerIds: string[] }
     | { type: 'HOLD_RUNNERS' }
@@ -358,8 +357,7 @@ export type GameAction =
     | { type: 'INTENTIONAL_WALK' }
     | { type: 'SAC_BUNT' }
     | { type: 'SKIP_BUNT' }
-    | { type: 'DEFENSE_SETUP_COMMIT'; alignment: { [slotKey: string]: string } }
-    | { type: 'POSITION_SWAP'; slotA: string; slotB: string };
+    | { type: 'DEFENSE_SETUP_COMMIT'; alignment: { [slotKey: string]: string } };
 
 // ============================================================================
 // PURE READ-ONLY HELPERS (used by UI)
