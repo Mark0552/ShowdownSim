@@ -36,6 +36,8 @@ try {
 const PORT = process.env.PORT || 3001;
 // How long a room with nobody connected keeps its in-memory state.
 const ROOM_IDLE_MS = Number(process.env.ROOM_IDLE_MS) || 60000;
+// Interval between liveness pings; a silent connection is dropped after two.
+const HEARTBEAT_MS = Number(process.env.WS_HEARTBEAT_MS) || 30000;
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://jdvgjiklswargnqrqiet.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 
@@ -213,9 +215,28 @@ function send(ws, message) {
     }
 }
 
+// A connection that dies without a FIN (phone asleep, signal lost) still
+// looks open from here. Ping every socket each round and terminate the ones
+// that did not answer the previous ping; that runs the normal close path, so
+// the opponent learns the player is gone and the seat is freed.
+const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+        if (!ws.isAlive) {
+            ws.terminate();
+            continue;
+        }
+        ws.isAlive = false;
+        ws.ping();
+    }
+}, HEARTBEAT_MS);
+wss.on('close', () => clearInterval(heartbeat));
+
 wss.on('connection', (ws) => {
     // What this socket has joined; filled in by handleJoinGame.
     const conn = { ws, userId: null, room: null };
+
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
 
     // A bad frame (invalid opcode or UTF-8, oversized payload) surfaces as an
     // 'error' event on the socket. ws closes the connection itself; the

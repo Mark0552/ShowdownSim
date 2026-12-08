@@ -82,6 +82,36 @@ describe('replaced connections', () => {
     });
 });
 
+describe('heartbeat', () => {
+    let server;
+    before(async () => { server = await startServer({ WS_HEARTBEAT_MS: '100' }); });
+    after(async () => { await server.stop(); });
+
+    test('a connection that stops answering pings is dropped and the opponent is told', async () => {
+        const gameId = uuid();
+        const homeId = uuid();
+        // autoPong off stands in for a phone that went to sleep or lost
+        // signal: the TCP connection looks open but nothing answers.
+        const home = await join(server, { gameId, userId: homeId, role: 'home', lineupData: buildLineup() }, { autoPong: false });
+        const away = await join(server, { gameId, userId: uuid(), role: 'away', lineupData: buildLineup({ offset: 12 }) });
+        await away.next('game_state');
+
+        assert.equal((await away.next('player_left', 2000)).userId, homeId);
+        await home.closed;
+        away.close();
+    });
+
+    test('connections that answer pings stay up', async () => {
+        const { home, away } = await startGame(server);
+        await sleep(450);   // several heartbeat rounds
+        home.action({ type: 'ROLL_STARTERS' });
+        assert.notEqual((await away.next('game_state')).state.phase, 'sp_roll');
+        assert.equal(away.peek('player_left').length, 0);
+        home.close();
+        away.close();
+    });
+});
+
 describe('room cleanup', () => {
     let server;
     before(async () => { server = await startServer({ ROOM_IDLE_MS: '200' }); });
