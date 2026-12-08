@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import './GameBoard.css';
 
 interface GameLogOverlayProps {
@@ -52,15 +53,34 @@ const KIND_CLASS: Partial<Record<LogKind, string>> = {
     out: 'log-entry-out',
 };
 
+/** How close to the bottom (px) still counts as "following the latest play". */
+const FOLLOW_THRESHOLD = 40;
+
 /** Game log overlay — scrolling play-by-play */
 export default function GameLogOverlay({ gameLog, onClose }: GameLogOverlayProps) {
+    const bodyRef = useRef<HTMLDivElement>(null);
+    // True while the view sits at the newest entry. Starts true so the log
+    // opens on the latest play; reading back through the game turns it off
+    // so arriving plays do not yank the view away.
+    const followingRef = useRef(true);
+
+    useLayoutEffect(() => {
+        const el = bodyRef.current;
+        if (el && followingRef.current) el.scrollTop = el.scrollHeight;
+    }, [gameLog.length]);
+
+    const handleScroll = () => {
+        const el = bodyRef.current;
+        if (el) followingRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= FOLLOW_THRESHOLD;
+    };
+
     return (
         <div className="overlay-panel">
             <div className="overlay-panel-header">
                 <span className="overlay-panel-title">GAME LOG</span>
                 <button className="overlay-close" onClick={onClose}>CLOSE</button>
             </div>
-            <div className="overlay-panel-body">
+            <div className="overlay-panel-body" ref={bodyRef} onScroll={handleScroll}>
                 <div className="game-log-entries">
                     {gameLog.map((entry, i) => (
                         <div key={i} className={KIND_CLASS[classifyLogEntry(entry)] ?? 'log-entry'}>{entry}</div>

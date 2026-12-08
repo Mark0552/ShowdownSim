@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
 import GameLogOverlay, { classifyLogEntry, type LogKind } from './GameLogOverlay';
 import GameLogFooter from './GameLogFooter';
 import { toastType } from './GameToast';
@@ -84,6 +84,61 @@ describe('full game log', () => {
         expect(classOf('Runner scores from third')).toBe('log-entry-hit');
         expect(classOf('--- Top of 3 ---')).toBe('log-entry-inning');
         expect(classOf('Derek Jeter vs Runelvys Hernandez')).toBe('log-entry');
+    });
+});
+
+describe('full game log scrolling', () => {
+    // jsdom does no layout, so give the scroll container a size by hand.
+    const CONTENT = 1000;
+    const VIEWPORT = 200;
+    let contentHeight = CONTENT;
+    let restore: () => void;
+
+    beforeEach(() => {
+        contentHeight = CONTENT;
+        const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
+        const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
+        Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => contentHeight });
+        Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => VIEWPORT });
+        restore = () => {
+            if (scrollHeight) Object.defineProperty(Element.prototype, 'scrollHeight', scrollHeight);
+            if (clientHeight) Object.defineProperty(Element.prototype, 'clientHeight', clientHeight);
+        };
+    });
+    afterEach(() => restore());
+
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `Derek Jeter vs Pitcher ${i}`);
+    const body = (container: HTMLElement) => container.querySelector('.overlay-panel-body') as HTMLElement;
+
+    it('opens at the latest entry', () => {
+        const { container } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+        expect(body(container).scrollTop).toBe(CONTENT);
+    });
+
+    it('follows new entries while the view is at the bottom', () => {
+        const { container, rerender } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+        fireEvent.scroll(body(container));
+
+        contentHeight = 1100;
+        rerender(<GameLogOverlay gameLog={lines(88)} onClose={vi.fn()} />);
+        expect(body(container).scrollTop).toBe(1100);
+    });
+
+    it('stays put when the user has scrolled back through the game', () => {
+        const { container, rerender } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+        body(container).scrollTop = 300;
+        fireEvent.scroll(body(container));
+
+        contentHeight = 1100;
+        rerender(<GameLogOverlay gameLog={lines(88)} onClose={vi.fn()} />);
+        expect(body(container).scrollTop).toBe(300);
+
+        // Scrolling back down to the end resumes following.
+        body(container).scrollTop = 1100 - VIEWPORT;
+        fireEvent.scroll(body(container));
+        contentHeight = 1200;
+        rerender(<GameLogOverlay gameLog={lines(96)} onClose={vi.fn()} />);
+        expect(body(container).scrollTop).toBe(1200);
     });
 });
 
