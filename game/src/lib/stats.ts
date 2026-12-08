@@ -177,21 +177,49 @@ export async function getGameHistory(): Promise<GameRow[]> {
     return (data || []).map(toHistoryGame);
 }
 
+/** Rows asked for per request when reading a whole result set (see fetchAllRows). */
+const STATS_PAGE_SIZE = 1000;
+
+/**
+ * Every row of a query, read a page at a time. The API caps a response
+ * (1000 rows unless the project says otherwise) and gives no sign when it
+ * cuts one short, and a player collects about a dozen stat rows per game,
+ * so a single request would quietly total up only part of a long career.
+ *
+ * `fetchPage` must apply the same filters and a total order on every call,
+ * so the pages do not overlap, and ask for the exact count: reading stops
+ * when that many rows are in, whatever size the pages turn out to be.
+ */
+async function fetchAllRows(
+    fetchPage: (from: number, to: number) => PromiseLike<{ data: any[] | null; error: any; count: number | null }>,
+): Promise<any[]> {
+    const rows: any[] = [];
+    for (;;) {
+        const { data, error, count } = await fetchPage(rows.length, rows.length + STATS_PAGE_SIZE - 1);
+        if (error) throw error;
+        const page = data || [];
+        rows.push(...page);
+        const complete = count != null ? rows.length >= count : page.length < STATS_PAGE_SIZE;
+        if (complete || page.length === 0) return rows;
+    }
+}
+
 // Get career batting stats aggregated by card
 export async function getCareerBattingStats() {
     const user = await getUser();
     if (!user) return [];
 
-    const { data, error } = await supabase
+    const data = await fetchAllRows((from, to) => supabase
         .from('game_player_stats')
-        .select('card_id, card_name, pa, ab, h, r, rbi, bb, ibb, so, hr, db, tr, tb, sb, cs, gidp, sh, sf, win')
+        .select('card_id, card_name, pa, ab, h, r, rbi, bb, ibb, so, hr, db, tr, tb, sb, cs, gidp, sh, sf, win', { count: 'exact' })
         .eq('user_id', user.id)
-        .eq('card_type', 'hitter');
-    if (error) throw error;
+        .eq('card_type', 'hitter')
+        .order('id')
+        .range(from, to));
 
     // Aggregate by card_id
     const map = new Map<string, any>();
-    for (const row of data || []) {
+    for (const row of data) {
         if (!map.has(row.card_id)) {
             map.set(row.card_id, { card_id: row.card_id, card_name: row.card_name, games: 0, pa: 0, ab: 0, h: 0, r: 0, rbi: 0, bb: 0, ibb: 0, so: 0, hr: 0, db: 0, tr: 0, tb: 0, sb: 0, cs: 0, gidp: 0, sh: 0, sf: 0, wins: 0 });
         }
@@ -240,15 +268,16 @@ export async function getCareerPitchingStats() {
     const user = await getUser();
     if (!user) return [];
 
-    const { data, error } = await supabase
+    const data = await fetchAllRows((from, to) => supabase
         .from('game_player_stats')
-        .select('card_id, card_name, ip, p_h, p_r, p_bb, p_ibb, p_so, p_hr, bf, win, loss, save')
+        .select('card_id, card_name, ip, p_h, p_r, p_bb, p_ibb, p_so, p_hr, bf, win, loss, save', { count: 'exact' })
         .eq('user_id', user.id)
-        .eq('card_type', 'pitcher');
-    if (error) throw error;
+        .eq('card_type', 'pitcher')
+        .order('id')
+        .range(from, to));
 
     const map = new Map<string, any>();
-    for (const row of data || []) {
+    for (const row of data) {
         // Skip phantom rows: pitcher never faced a batter (BF=0). Old games saved
         // before the bf-filter could insert these, polluting W/L for unused starters.
         if (!row.bf || row.bf === 0) continue;
