@@ -135,7 +135,7 @@ function PinchHitTab({ state, team, onAction, onClose, showCard, hideCard, backu
                 <Section title="2. Pick a lineup slot">
                     <LineupList
                         lineup={team.lineup} selected={lineupIndex} onSelect={setLineupIndex}
-                        blockedTag={p => onBase.has(p.cardId) ? 'ON BASE — USE PINCH RUN' : null}
+                        blockedTag={p => onBase.has(p.cardId) ? 'ON BASE' : null}
                         showCard={showCard} hideCard={hideCard}
                     />
                 </Section>
