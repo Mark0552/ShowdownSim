@@ -39,6 +39,9 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
         return true;
     };
 
+    // The hover tooltip opens for a mouse pointer only (see onPointerEnter
+    // below). A tap on a phone also "hovers", and the tooltip it opened sat
+    // over the screen with no way to close it.
     const handleMouseEnter = (slot: RosterSlot) => {
         if (draggedCard) return;
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -152,8 +155,8 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                 onDragOver={(e) => handleStarterDragOver(e, def.key)}
                                 onDragEnd={handleStarterDragEnd}
                                 onDrop={(e) => handleStarterDrop(e, def.key)}
-                                onMouseEnter={() => slot && handleMouseEnter(slot)}
-                                onMouseLeave={handleMouseLeave}
+                                onPointerEnter={(e) => slot && e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                                onPointerLeave={handleMouseLeave}
                             >
                                 <span className="rp-card-label">{def.label}</span>
                                 {slot ? (
@@ -213,8 +216,8 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                             draggable
                             onDragStart={(e) => handleBullpenDragStart(e, slot)}
                             onDragEnd={endDrag}
-                            onMouseEnter={() => handleMouseEnter(slot)}
-                            onMouseLeave={handleMouseLeave}
+                            onPointerEnter={(e) => e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                            onPointerLeave={handleMouseLeave}
                         >
                             <span className="rp-card-label">{slot.assignedPosition === 'Closer' ? 'CL' : 'RP'}</span>
                             <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />

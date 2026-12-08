@@ -25,6 +25,9 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const remaining = 7 - bullpenSlots.length - benchSlots.length;
 
+    // The hover tooltip opens for a mouse pointer only (see onPointerEnter
+    // below). A tap on a phone also "hovers", and the tooltip it opened sat
+    // over the screen with no way to close it.
     const handleMouseEnter = (slot: RosterSlot) => {
         if (draggedCard) return;
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -85,8 +88,8 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
                         draggable
                         onDragStart={(e) => handleBenchDragStart(e, slot)}
                         onDragEnd={endDrag}
-                        onMouseEnter={() => handleMouseEnter(slot)}
-                        onMouseLeave={handleMouseLeave}
+                        onPointerEnter={(e) => e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                        onPointerLeave={handleMouseLeave}
                     >
                         <img src={slot.card.imagePath} alt="" className="bench-img" draggable={false} />
                         <span className="bench-name">{slot.card.name}</span>

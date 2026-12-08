@@ -113,6 +113,9 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
         }
     };
 
+    // The hover tooltip opens for a mouse pointer only (see onPointerEnter
+    // below). A tap on a phone also "hovers", and the tooltip it opened sat
+    // over the screen with no way to close it.
     const handleMouseEnter = (slot: RosterSlot) => {
         if (draggedCard) return;
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -152,8 +155,8 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                             onDragEnd={handleInternalDragEnd}
                             onDragOver={(e) => handleDragOver(e, key)}
                             onDrop={(e) => handleDrop(e, idx, key)}
-                            onMouseEnter={() => slot && handleMouseEnter(slot)}
-                            onMouseLeave={handleMouseLeave}
+                            onPointerEnter={(e) => slot && e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                            onPointerLeave={handleMouseLeave}
                         >
                             {order != null && <span className="lineup-order">{order}</span>}
                             <span className="lineup-pos">{label}</span>

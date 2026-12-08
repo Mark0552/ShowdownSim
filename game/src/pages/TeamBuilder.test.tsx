@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, fireEvent, waitFor } from '@testing-library/react';
+import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from '../types/cards';
 import type { RosterSlot } from '../types/team';
 import { useTeamStore, type TeamAction } from '../store/teamStore';
@@ -579,6 +579,25 @@ describe('dropping a card on a filled slot', () => {
         dropOn(lineupSlot('SS'), catalogTile('New Shortstop'));
         expect(roster().lineup).toEqual(['New Shortstop']);
         expect(container.querySelector('.tb-toast')).toBeNull();
+    });
+});
+
+describe('roster card tooltips', () => {
+    const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];
+    afterEach(() => { vi.useRealTimers(); });
+
+    test.each(['Shortstop A', 'Bench Bat', 'Ace', 'Setup Man'])('%s shows its tooltip to a mouse, not to a tap', (name) => {
+        vi.useFakeTimers();
+        const { rosterCell, container } = renderBuilder(setup);
+        fireEvent.pointerEnter(rosterCell(name), { pointerType: 'touch' });
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(container.querySelector('.card-tooltip')).toBeNull();
+
+        fireEvent.pointerEnter(rosterCell(name), { pointerType: 'mouse' });
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(container.querySelector('.card-tooltip')).not.toBeNull();
+        fireEvent.pointerLeave(rosterCell(name), { pointerType: 'mouse' });
+        expect(container.querySelector('.card-tooltip')).toBeNull();
     });
 });
 
