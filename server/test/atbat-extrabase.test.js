@@ -24,9 +24,23 @@ const onBase = (state) => Object.values(state.bases).filter(Boolean);
 const fielderAt = (state, slot) => fieldingTeam(state).lineup.find(p => p.assignedPosition === slot);
 
 test('the trailing runner cannot be sent into a base the lead runner still holds', () => {
-    const { offer, trail } = singleWithTwoOn();
-    const after = act(offer, { type: 'SEND_RUNNERS', runnerIds: [trail.cardId] });
-    assert.equal(after, offer, 'the send is rejected and the offer stays open');
+    const { offer, trail, lead } = singleWithTwoOn();
+    const send = { type: 'SEND_RUNNERS', runnerIds: [trail.cardId] };
+    assert.equal(act(offer, send), offer, 'the send is rejected and the offer stays open');
+    assert.match(refusalOf(offer, send), new RegExp(`${trail.name}.*${lead.name}`));
+});
+
+test('a send that names nobody who may go leaves the offer open', () => {
+    // Treating it as "hold" would end the offer and the at-bat on a message
+    // that asked for the opposite.
+    const { offer, batter } = singleWithTwoOn();
+    for (const runnerIds of [['no-such-runner'], [batter.cardId], [null], [{}]]) {
+        const after = act(offer, { type: 'SEND_RUNNERS', runnerIds });
+        assert.equal(after, offer, JSON.stringify(runnerIds));
+    }
+    // Holding is still said by sending nobody, or by HOLD_RUNNERS.
+    assert.notEqual(act(offer, { type: 'SEND_RUNNERS', runnerIds: [] }).phase, 'extra_base_offer');
+    assert.notEqual(act(offer, { type: 'HOLD_RUNNERS' }).phase, 'extra_base_offer');
 });
 
 test('the lead runner can be sent alone and the trailing runner stays put', () => {

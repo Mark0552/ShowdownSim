@@ -79,18 +79,23 @@ export function handleSendRunners(state, action) {
     if (!Array.isArray(sentIds)) return state;
     if (sentIds.length === 0) return handleHoldRunners(state);
 
+    // Holding is said by sending nobody. A list that names only runners who
+    // may not go is a mistake, not a decision to hold: the offer stays open.
     const sent = eligible.filter(e => sentIds.includes(e.runnerId));
-    if (sent.length === 0) return handleHoldRunners(state);
+    if (sent.length === 0) return state;
 
     // A runner cannot take a base that is still occupied: the runner ahead
     // of him has to be sent too, otherwise the throw handler would write
     // him over that runner.
     const sentRunnerIds = new Set(sent.map(e => e.runnerId));
-    const blocked = sent.some(e => {
+    const blocked = sent.find(e => {
         const occupant = e.toBase === 'home' ? null : state.bases[e.toBase];
         return occupant && !sentRunnerIds.has(occupant);
     });
-    if (blocked) return state;
+    if (blocked) {
+        const ahead = eligible.find(e => e.runnerId === state.bases[blocked.toBase]);
+        refuse(`${blocked.runnerName} cannot go unless ${ahead ? ahead.runnerName : 'the runner ahead of him'} goes too`);
+    }
 
     const logs = sent.map(r => `${r.runnerName} sent for ${r.toBase}`);
     return { ...state, phase: 'extra_base', extraBaseEligible: sent, gameLog: [...state.gameLog, ...logs] };
