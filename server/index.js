@@ -187,48 +187,80 @@ class Room {
 
 const wss = new WebSocketServer({ server });
 
+// With `{ server }`, ws re-emits the HTTP server's errors here; an 'error'
+// event nobody listens for is thrown.
+wss.on('error', (err) => {
+    console.error('WebSocket server error:', err.message);
+});
+
+function send(ws, message) {
+    if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(message));
+    }
+}
+
 wss.on('connection', (ws) => {
-    let userId = null;
-    let currentRoom = null;
+    // What this socket has joined; filled in by handleJoinGame.
+    const conn = { ws, userId: null, room: null };
+
+    // A bad frame (invalid opcode or UTF-8, oversized payload) surfaces as an
+    // 'error' event on the socket. ws closes the connection itself; the
+    // listener only has to exist so the event is not thrown.
+    ws.on('error', (err) => {
+        console.warn('WebSocket error:', err.message);
+    });
 
     ws.on('message', (raw) => {
         let msg;
         try {
             msg = JSON.parse(raw.toString());
         } catch {
-            ws.send(JSON.stringify({ type: 'error', message: 'Invalid JSON' }));
+            send(ws, { type: 'error', message: 'Invalid JSON' });
+            return;
+        }
+        // JSON.parse also accepts null, numbers, strings and arrays.
+        if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
+            send(ws, { type: 'error', message: 'Invalid message' });
             return;
         }
 
-        switch (msg.type) {
-            case 'join_game':
-                handleJoinGame(ws, msg, (uid, room) => {
-                    userId = uid;
-                    currentRoom = room;
-                });
-                break;
+        // Every live game shares this process, so nothing a client sends may
+        // escape as an exception.
+        try {
+            switch (msg.type) {
+                case 'join_game':
+                    handleJoinGame(conn, msg).catch((err) => {
+                        console.error('join_game failed:', err);
+                        send(ws, { type: 'error', message: 'Could not join the game. Please try again.' });
+                    });
+                    break;
 
-            case 'action':
-                handleAction(ws, msg, userId, currentRoom);
-                break;
+                case 'action':
+                    handleAction(conn, msg);
+                    break;
 
-            case 'ping':
-                ws.send(JSON.stringify({ type: 'pong' }));
-                break;
+                case 'ping':
+                    send(ws, { type: 'pong' });
+                    break;
 
-            default:
-                ws.send(JSON.stringify({ type: 'error', message: `Unknown type: ${msg.type}` }));
+                default:
+                    send(ws, { type: 'error', message: `Unknown type: ${String(msg.type)}` });
+            }
+        } catch (err) {
+            console.error(`Handling '${String(msg.type)}' failed:`, err);
+            send(ws, { type: 'error', message: 'The server could not process that message.' });
         }
     });
 
     ws.on('close', () => {
-        if (currentRoom && userId) {
-            currentRoom.removePlayer(userId);
-            currentRoom.broadcast({ type: 'player_left', userId });
+        const { room, userId } = conn;
+        if (room && userId) {
+            room.removePlayer(userId);
+            room.broadcast({ type: 'player_left', userId });
             // Clean up empty rooms after a delay
             setTimeout(() => {
-                if (currentRoom.players.size === 0) {
-                    rooms.delete(currentRoom.gameId);
+                if (room.players.size === 0) {
+                    rooms.delete(room.gameId);
                 }
             }, 60000);
         }
@@ -239,11 +271,34 @@ wss.on('connection', (ws) => {
 // MESSAGE HANDLERS
 // ============================================================================
 
-async function handleJoinGame(ws, msg, setContext) {
+const ROLES = new Set(['home', 'away']);
+
+function isId(value) {
+    return typeof value === 'string' && value.length > 0 && value.length <= 64;
+}
+
+/**
+ * Structural check only: enough that initializeGame can read every slot
+ * without throwing. Whether the cards and their stats are legitimate is a
+ * separate question this does not answer.
+ */
+function isLineupShaped(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.slots)) return false;
+    if (data.slots.length === 0 || data.slots.length > 60) return false;
+    return data.slots.every(slot =>
+        slot && typeof slot === 'object'
+        && slot.card && typeof slot.card === 'object'
+        && (slot.card.type === 'hitter' || slot.card.type === 'pitcher')
+        && (slot.card.positions == null || Array.isArray(slot.card.positions))
+        && (slot.assignedPosition == null || typeof slot.assignedPosition === 'string'));
+}
+
+async function handleJoinGame(conn, msg) {
+    const { ws } = conn;
     const { gameId, userId, role, lineupData, seriesContext } = msg;
 
-    if (!gameId || !userId || !role) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Missing gameId, userId, or role' }));
+    if (!isId(gameId) || !isId(userId) || !ROLES.has(role)) {
+        send(ws, { type: 'error', message: 'Missing or invalid gameId, userId, or role' });
         return;
     }
 
@@ -255,15 +310,16 @@ async function handleJoinGame(ws, msg, setContext) {
     }
 
     room.addPlayer(userId, role, ws);
-    setContext(userId, room);
+    conn.userId = userId;
+    conn.room = room;
 
     // Store lineup data on the room
-    if (lineupData) {
+    if (isLineupShaped(lineupData)) {
         if (role === 'home') room.homeLineup = lineupData;
         if (role === 'away') room.awayLineup = lineupData;
     }
 
-    ws.send(JSON.stringify({ type: 'joined', gameId, role, players: room.players.size }));
+    send(ws, { type: 'joined', gameId, role, players: room.players.size });
 
     // Store series context if provided
     if (seriesContext) room.seriesContext = seriesContext;
@@ -445,7 +501,16 @@ async function handleJoinGame(ws, msg, setContext) {
             console.log(`Restored game ${gameId} from Supabase`);
         } else if (room.homeLineup && room.awayLineup) {
             const ctx = authoritativeSeriesContext || room.seriesContext;
-            room.state = initializeGame(room.homeLineup, room.awayLineup, room.homeUserId, room.awayUserId, ctx);
+            try {
+                room.state = initializeGame(room.homeLineup, room.awayLineup, room.homeUserId, room.awayUserId, ctx);
+            } catch (err) {
+                console.error(`Could not initialise game ${gameId}:`, err);
+                // Drop the lineups so a rejoin with good data can start the game.
+                room.homeLineup = null;
+                room.awayLineup = null;
+                room.broadcast({ type: 'error', message: 'Could not start the game: a lineup is invalid.' });
+                return;
+            }
             stateJustSet = true;
             // Stamp the raw lineup data onto the play state so future
             // reconnects can source lineupData from state.homeLineup /
@@ -476,15 +541,15 @@ async function handleJoinGame(ws, msg, setContext) {
         } else {
             // State was already set on the room — just send to the joining
             // player and notify others they reconnected.
-            ws.send(JSON.stringify({
+            send(ws, {
                 type: 'game_state',
                 state: room.state,
                 turn: whoseTurn(room.state),
-            }));
+            });
             room.broadcast({ type: 'player_joined', userId });
         }
     } else {
-        ws.send(JSON.stringify({ type: 'waiting', message: 'Waiting for opponent...' }));
+        send(ws, { type: 'waiting', message: 'Waiting for opponent...' });
     }
 }
 
@@ -515,29 +580,29 @@ async function handleDraftJoin(ws, userId, room, gameRow) {
 
     // Reconnect path: send the appropriate state message and notify opponent.
     if (room.state?.type === 'draft') {
-        ws.send(JSON.stringify({
+        send(ws, {
             type: 'draft_state',
             state: room.state,
             turn: whoseDraftTurn(room.state),
-        }));
+        });
         room.broadcast({ type: 'player_joined', userId });
         return;
     }
     if (room.state?.type === 'setting_lineup') {
-        ws.send(JSON.stringify({
+        send(ws, {
             type: 'draft_complete',
             state: room.state,
-        }));
+        });
         room.broadcast({ type: 'player_joined', userId });
         return;
     }
 
     // Pre-draft: waiting for both players to mark ready.
-    ws.send(JSON.stringify({
+    send(ws, {
         type: 'draft_waiting',
         ready: room.draftReady,
         players: room.players.size,
-    }));
+    });
 }
 
 /**
@@ -558,39 +623,41 @@ async function startDraftIfReady(room) {
     });
 }
 
-function handleDraftAction(ws, msg, userId, room) {
+function handleDraftAction(ws, action, userId, room) {
     // Both players must be present to take any draft action. The user wants
     // the draft paused if either side leaves — same posture as in-game.
     if (room.players.size < 2) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Draft is paused — waiting for opponent' }));
+        send(ws, { type: 'error', message: 'Draft is paused — waiting for opponent' });
         return;
     }
     const role = room.getRole(userId);
     if (!role) {
-        ws.send(JSON.stringify({ type: 'error', message: 'You are not in this draft' }));
+        send(ws, { type: 'error', message: 'You are not in this draft' });
         return;
     }
-    const actionType = msg.action?.type;
+    const actionType = action.type;
 
     if (actionType === 'READY_FOR_DRAFT') {
         if (room.state?.type === 'draft') return; // already started, ignore
         room.draftReady[role] = true;
         room.broadcast({ type: 'draft_ready_update', ready: room.draftReady });
-        startDraftIfReady(room);
+        startDraftIfReady(room).catch((err) => {
+            console.error(`Failed to start the draft for game ${room.gameId}:`, err);
+        });
         return;
     }
 
     if (actionType === 'SUBMIT_LINEUP') {
         if (room.state?.type !== 'setting_lineup') {
-            ws.send(JSON.stringify({ type: 'error', message: 'Not in setting-lineup phase' }));
+            send(ws, { type: 'error', message: 'Not in setting-lineup phase' });
             return;
         }
-        const submitted = msg.action.lineup;
+        const submitted = action.lineup;
         const draftTeam = room.state.draft[role];
         try {
             validateSubmittedLineup(submitted, draftTeam, getAllCards());
         } catch (e) {
-            ws.send(JSON.stringify({ type: 'error', message: e.message }));
+            send(ws, { type: 'error', message: e.message });
             return;
         }
         // Update the player's lineup + mark submitted
@@ -616,25 +683,27 @@ function handleDraftAction(ws, msg, userId, room) {
 
     if (actionType === 'DRAFT_PICK') {
         if (room.state?.type !== 'draft') {
-            ws.send(JSON.stringify({ type: 'error', message: 'Draft has not started' }));
+            send(ws, { type: 'error', message: 'Draft has not started' });
             return;
         }
         const expected = whoseDraftTurn(room.state);
         if (role !== expected) {
-            ws.send(JSON.stringify({ type: 'error', message: `Not your pick — waiting for ${expected}` }));
+            send(ws, { type: 'error', message: `Not your pick — waiting for ${expected}` });
             return;
         }
         try {
             const next = applyDraftPick(
                 room.state,
-                { type: 'DRAFT_PICK', actor: role, cardId: msg.action.cardId, bucket: msg.action.bucket },
+                { type: 'DRAFT_PICK', actor: role, cardId: action.cardId, bucket: action.bucket },
                 getAllCards(),
             );
             room.state = next;
 
             // Draft complete? Convert to lineup data + transition to setting_lineup.
             if (isDraftComplete(next)) {
-                completeDraft(room);
+                completeDraft(room).catch((err) => {
+                    console.error(`Failed to complete the draft for game ${room.gameId}:`, err);
+                });
                 return;
             }
 
@@ -646,12 +715,12 @@ function handleDraftAction(ws, msg, userId, room) {
             });
             saveDraftState(room.gameId, room.state);
         } catch (e) {
-            ws.send(JSON.stringify({ type: 'error', message: e.message }));
+            send(ws, { type: 'error', message: e.message });
         }
         return;
     }
 
-    ws.send(JSON.stringify({ type: 'error', message: `Unknown draft action: ${actionType}` }));
+    send(ws, { type: 'error', message: `Unknown draft action: ${actionType}` });
 }
 
 /**
@@ -807,9 +876,16 @@ const VALID_ACTIONS = {
     'extra_base':        ['EXTRA_BASE_THROW'],
 };
 
-function handleAction(ws, msg, userId, room) {
+function handleAction(conn, msg) {
+    const { ws, userId, room } = conn;
     if (!room) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Not in a game' }));
+        send(ws, { type: 'error', message: 'Not in a game' });
+        return;
+    }
+
+    const action = msg.action;
+    if (!action || typeof action !== 'object' || Array.isArray(action) || typeof action.type !== 'string') {
+        send(ws, { type: 'error', message: 'Invalid action' });
         return;
     }
 
@@ -820,23 +896,23 @@ function handleAction(ws, msg, userId, room) {
         room.state.type === 'draft' ||
         room.state.type === 'setting_lineup'
     )) {
-        handleDraftAction(ws, msg, userId, room);
+        handleDraftAction(ws, action, userId, room);
         return;
     }
 
     if (!room.state) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Not in a game' }));
+        send(ws, { type: 'error', message: 'Not in a game' });
         return;
     }
 
     if (room.state.isOver) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Game is over' }));
+        send(ws, { type: 'error', message: 'Game is over' });
         return;
     }
 
     // Block actions if opponent is disconnected
     if (room.players.size < 2) {
-        ws.send(JSON.stringify({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        send(ws, { type: 'error', message: 'Waiting for opponent to reconnect' });
         return;
     }
 
@@ -845,24 +921,32 @@ function handleAction(ws, msg, userId, room) {
     const playerRole = room.getRole(userId);
 
     if (playerRole !== expectedTurn) {
-        ws.send(JSON.stringify({
+        send(ws, {
             type: 'error',
             message: `Not your turn. Waiting for ${expectedTurn} team.`,
-        }));
+        });
         return;
     }
 
     // Validate action is valid for current phase (silently ignore race conditions)
-    const actionType = msg.action?.type;
+    const actionType = action.type;
     const allowed = VALID_ACTIONS[room.state.phase] || [];
     if (!allowed.includes(actionType)) {
         console.log(`Ignored invalid action '${actionType}' for phase '${room.state.phase}' (likely race condition)`);
         return;
     }
 
-    // Process the action (server rolls the dice)
+    // Process the action (server rolls the dice). Engine handlers never
+    // mutate the state they are given, so a throw leaves the game as it was.
     const oldState = room.state;
-    const newState = processAction(room.state, msg.action);
+    let newState;
+    try {
+        newState = processAction(oldState, action);
+    } catch (err) {
+        console.error(`Action '${actionType}' failed in phase '${oldState.phase}' (game ${room.gameId}):`, err);
+        send(ws, { type: 'error', message: 'That action could not be processed.' });
+        return;
+    }
     room.state = newState;
 
     // Compute runner movements for client animation
@@ -904,7 +988,24 @@ async function saveState(gameId, state) {
 // START
 // ============================================================================
 
+// Last resort. Every handler above deals with its own failures; if one is
+// missed, logging it beats dropping every live game by exiting.
+process.on('uncaughtException', (err) => {
+    console.error('Uncaught exception:', err);
+});
+process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled rejection:', reason);
+});
+
+// A server that cannot listen is of no use, and with the handlers above it
+// would otherwise stay up doing nothing.
+server.on('error', (err) => {
+    console.error('HTTP server error:', err);
+    process.exit(1);
+});
+
 server.listen(PORT, () => {
-    console.log(`MLB Showdown Game Server running on port ${PORT}`);
+    // Log the bound port, not the requested one: PORT=0 asks the OS for a free port.
+    console.log(`MLB Showdown Game Server running on port ${server.address().port}`);
     console.log(`Supabase: ${supabase ? 'connected' : 'not configured (no service key)'}`);
 });
