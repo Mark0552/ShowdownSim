@@ -1,12 +1,14 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import type { Card, PitcherCard } from '../types/cards';
+import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from 'react';
+import type { Card } from '../types/cards';
 import type { Team } from '../types/team';
 import type { TeamStore } from '../store/teamStore';
 import type { DragStore } from '../store/dragStore';
+import { getEligibleSlots } from '../store/dragStore';
 import type { SlotSelection } from '../components/roster/RosterPanel';
 import type { SavedLineup } from '../lib/lineups';
 import { createLineup, updateLineup } from '../lib/lineups';
 import { FilterState, DEFAULT_FILTERS, filterCards, getFilterOptions } from '../data/filters';
+import { canPlayPosition } from '../data/parsePosition';
 import FilterBar from '../components/catalog/FilterBar';
 import CardCatalog from '../components/catalog/CardCatalog';
 import RosterPanel from '../components/roster/RosterPanel';
@@ -35,18 +37,53 @@ interface Props {
     onBack?: () => void;
 }
 
+/** The slot key a card tapped for the active slot would be stored under. */
+function slotKeyFor(slot: SlotSelection, card: Card): string {
+    switch (slot.type) {
+        case 'field':
+        case 'starter':
+            return slot.slotKey;
+        case 'bullpen':
+            // The bullpen has no numbered slots: a pitcher sits under his role.
+            return card.type === 'pitcher' ? card.role : 'Reliever';
+        case 'bench':
+            return 'bench';
+    }
+}
+
+/** Everything Save would store, as a string that is equal for the same
+ *  roster however it was reached (edits reorder the slots array). */
+function rosterSignature(team: Team, name: string): string {
+    const slots = team.slots.map(s => `${s.assignedPosition}:${s.card.id}`).sort();
+    return JSON.stringify([name.trim(), team.lineupOrder, slots]);
+}
+
+/** The panels that hold roster cards. */
+const ROSTER_REGIONS = '.lineup-bar, .roster-panel, .bench-panel';
+
+/** True while a roster card (only those drags carry a source slot) is over
+ *  something outside the roster panels. */
+function isRemoveTarget(e: React.DragEvent): boolean {
+    return Array.from(e.dataTransfer.types).includes('application/source-slot')
+        && !(e.target as Element).closest(ROSTER_REGIONS);
+}
+
 export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup, onBack }: Props) {
     const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
     const [activeSlot, setActiveSlot] = useState<SlotSelection | null>(null);
 
     const filterOptions = useMemo(() => getFilterOptions(cards), [cards]);
 
+    // Any hitter may play first base (at a fielding penalty if it isn't on
+    // his card), so the 1B slot offers every hitter, as dragging does.
+    const pickingFirstBase = activeSlot?.type === 'field' && activeSlot.filterPos === '1B';
+
     const effectiveFilters = useMemo(() => {
         if (!activeSlot) return filters;
         const f = { ...filters };
         if (activeSlot.type === 'field') {
             f.type = 'hitter';
-            f.position = activeSlot.filterPos;
+            f.position = activeSlot.filterPos === '1B' ? 'AllHitters' : activeSlot.filterPos;
         } else if (activeSlot.type === 'starter') {
             f.type = 'pitcher';
             f.position = 'Starter';
@@ -54,12 +91,28 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             f.type = 'pitcher';
             f.position = 'Bullpen';
         } else if (activeSlot.type === 'bench') {
-            f.type = 'all';
+            // Backups are hitters only. Drop a pitcher-only position filter
+            // too, or the forced type would leave the catalog empty.
+            f.type = 'hitter';
+            if (f.position === 'Starter' || f.position === 'Bullpen') f.position = '';
         }
         return f;
     }, [filters, activeSlot]);
 
-    const filteredCards = useMemo(() => filterCards(cards, effectiveFilters), [cards, effectiveFilters]);
+    // A search keystroke can mount or unmount hundreds of catalog tiles, so
+    // the list follows the search text at low priority and typing stays
+    // responsive. Only the search is deferred: slot and dropdown filters
+    // apply at once, which keeps the list in step with the active slot.
+    const deferredSearch = useDeferredValue(effectiveFilters.search);
+
+    const filteredCards = useMemo(() => {
+        const result = filterCards(cards, { ...effectiveFilters, search: deferredSearch });
+        if (!pickingFirstBase) return result;
+        // Natural first basemen (no penalty) lead the list; the chosen sort
+        // still applies within each group.
+        const isNatural = (c: Card) => c.type === 'hitter' && canPlayPosition(c.positions, '1B');
+        return [...result.filter(isNatural), ...result.filter(c => !isNatural(c))];
+    }, [cards, effectiveFilters, deferredSearch, pickingFirstBase]);
 
     const updateFilter = (key: keyof FilterState, value: string | number) => {
         setFilters(prev => ({ ...prev, [key]: value }));
@@ -117,18 +170,14 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             : activeSlot.type === 'bullpen' ? 'Bullpen'
             : 'Bench';
 
-        if (activeSlot.type === 'field') {
-            teamStore.addToSlot(card, activeSlot.slotKey);
-        } else if (activeSlot.type === 'starter') {
-            teamStore.addToSlot(card, activeSlot.slotKey);
-        } else if (activeSlot.type === 'bullpen') {
-            if (card.type === 'pitcher') {
-                const role = (card as PitcherCard).role;
-                teamStore.addToSlot(card, role === 'Starter' ? 'Reliever' : role);
-            }
-        } else if (activeSlot.type === 'bench') {
-            teamStore.addToSlot(card, 'bench');
+        // The catalog is filtered to the active slot, but check the placement
+        // itself rather than trust whatever was on screen when the tap landed.
+        const slotKey = slotKeyFor(activeSlot, card);
+        if (!getEligibleSlots(card).has(slotKey)) {
+            showToast(`${card.name} isn't eligible for ${slotName}.`, null);
+            return;
         }
+        teamStore.addToSlot(card, slotKey);
         setActiveSlot(null);
         showToast(`Added ${card.name} to ${slotName}`, snapshot);
     }, [activeSlot, teamStore, showToast]);
@@ -144,21 +193,29 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     }, []);
 
     const slotLabel = activeSlot
-        ? activeSlot.type === 'field' ? `Picking for: ${activeSlot.filterPos}`
+        ? pickingFirstBase ? 'Picking for: 1B (any hitter; fielding penalty if not a 1B)'
+        : activeSlot.type === 'field' ? `Picking for: ${activeSlot.filterPos}`
         : activeSlot.type === 'starter' ? `Picking: ${activeSlot.slotKey.replace('-', ' ')}`
         : activeSlot.type === 'bullpen' ? 'Picking: Reliever / Closer'
         : 'Picking: Bench Player'
         : null;
 
-    const addLabel = activeSlot
-        ? activeSlot.type === 'field' ? `Add to ${activeSlot.filterPos}`
-        : activeSlot.type === 'starter' ? `Add as ${activeSlot.slotKey.replace('-', ' ')}`
-        : activeSlot.type === 'bullpen' ? 'Add to Bullpen'
-        : 'Add to Bench'
-        : '+ Add';
-
     const [saving, setSaving] = useState(false);
     const [lineupName, setLineupName] = useState(editingLineup?.name || '');
+
+    // Why the lineup can't be played yet, so problems are fixed here rather
+    // than discovered in the lobby. Collapsed to a count until asked for.
+    const { validation } = teamStore;
+    const [issuesOpen, setIssuesOpen] = useState(false);
+
+    // The roster lives only in memory, so leaving the builder drops whatever
+    // has not been saved. Remember what it opened with and ask first.
+    const [openedWith] = useState(() => rosterSignature(teamStore.team, lineupName));
+    const handleBack = () => {
+        const unsaved = rosterSignature(teamStore.team, lineupName) !== openedWith;
+        if (unsaved && !confirm('Leave without saving? Your changes to this lineup will be lost.')) return;
+        onBack?.();
+    };
 
     const handleSave = async () => {
         const name = lineupName.trim() || prompt('Lineup name:');
@@ -180,17 +237,50 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         }
     };
 
+    // Dragging a roster card out of the roster panels and dropping it
+    // anywhere else in the builder removes it. Removal needs a real drop, so
+    // a cancelled drag (Esc, or a release outside the window) leaves the
+    // roster alone.
+    const handleRemoveDragOver = (e: React.DragEvent) => {
+        if (!isRemoveTarget(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+    };
+
+    const handleRemoveDrop = (e: React.DragEvent) => {
+        if (!isRemoveTarget(e)) return;
+        e.preventDefault();
+        const cardId = e.dataTransfer.getData('application/card-id');
+        if (cardId) teamStore.removeCard(cardId);
+        // A removed bench or bullpen card unmounts before its dragend fires,
+        // so the drag has to be ended here.
+        dragStore.endDrag();
+    };
+
     return (
-        <div className="team-builder">
+        <div className="team-builder" onDragOver={handleRemoveDragOver} onDrop={handleRemoveDrop}>
             <header className="tb-header">
                 <div className="tb-header-left">
-                    {onBack && <button className="header-btn back-btn" onClick={onBack}>&larr;</button>}
+                    {onBack && <button className="header-btn back-btn" onClick={handleBack}>&larr;</button>}
                     <input
                         className="lineup-name-input"
                         value={lineupName}
                         onChange={e => setLineupName(e.target.value)}
                         placeholder="Lineup name..."
                     />
+                    {validation.valid ? (
+                        <span className="tb-playable">&#10003; Playable</span>
+                    ) : (
+                        <button
+                            type="button"
+                            className="header-btn tb-issues-btn"
+                            onClick={() => setIssuesOpen(open => !open)}
+                            aria-expanded={issuesOpen}
+                            aria-controls="tb-issues"
+                        >
+                            {validation.errors.length} {validation.errors.length === 1 ? 'issue' : 'issues'}
+                        </button>
+                    )}
                 </div>
                 <div className="tb-header-stats">
                     <span className={`header-stat ${teamStore.team.slots.length !== 20 ? 'over-cap' : ''}`}>
@@ -202,7 +292,9 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                     </span>
                     <span className="divider">|</span>
                     <button className="header-btn save-btn" onClick={handleSave} disabled={saving}>
-                        {saving ? 'Saving...' : 'Save'}
+                        {/* An unplayable lineup can still be saved to finish
+                            later; the label says that is what is happening. */}
+                        {saving ? 'Saving...' : validation.valid ? 'Save' : <>Save<span className="save-draft-word"> draft</span></>}
                     </button>
                     <button className="header-btn clear-btn" onClick={() => {
                         if (teamStore.team.slots.length === 0 || confirm('Clear entire roster?')) {
@@ -211,6 +303,12 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                     }}>Clear</button>
                 </div>
             </header>
+
+            {issuesOpen && !validation.valid && (
+                <ul className="tb-issues" id="tb-issues">
+                    {validation.errors.map((error, i) => <li key={i}>{error}</li>)}
+                </ul>
+            )}
 
             <div className="tb-body">
                 <div className="tb-catalog">
@@ -233,7 +331,6 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         cards={filteredCards}
                         rosterCardIds={teamStore.rosterCardIds}
                         onAddCard={handleAddCard}
-                        addLabel={addLabel}
                         dragStore={dragStore}
                     />
                 </div>

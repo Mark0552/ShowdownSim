@@ -1,4 +1,4 @@
-import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from './cards';
+import type { Card } from './cards';
 
 export interface RosterSlot {
     card: Card;
@@ -11,6 +11,10 @@ export interface Team {
     name: string;
     slots: RosterSlot[];
     rules: 'AL' | 'NL';
+    /** The nine lineup slot keys in batting order. Optional because lineups
+     *  saved before the field existed, and drafted lineups, don't carry it;
+     *  the team store resolves a missing value from battingOrder. */
+    lineupOrder?: string[];
 }
 
 export interface TeamValidation {

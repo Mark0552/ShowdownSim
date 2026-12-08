@@ -1,7 +1,12 @@
 import type { FieldPosition } from '../types/cards';
 import type { RosterSlot, Team, TeamValidation } from '../types/team';
-import { MAX_ROSTER, MAX_POINTS, BACKUP_COST_DIVISOR, REQUIRED_SLOT_KEYS } from '../types/team';
+import { MAX_ROSTER, MAX_POINTS, BACKUP_COST_DIVISOR, REQUIRED_SLOT_KEYS, LINEUP_SLOT_DEFS, STARTER_SLOT_DEFS } from '../types/team';
 import { canPlayPosition } from '../data/parsePosition';
+
+const LINEUP_SLOT_KEYS = new Set(LINEUP_SLOT_DEFS.map(d => d.key));
+
+/** Slot key -> the label the builder shows on that slot (C ... DH, SP1 ... SP4). */
+const SLOT_LABELS = new Map([...LINEUP_SLOT_DEFS, ...STARTER_SLOT_DEFS].map(d => [d.key, d.label]));
 
 export function getEffectivePoints(slot: RosterSlot): number {
     // Bench players are always 1/5 cost
@@ -32,8 +37,7 @@ export function validateTeam(team: Team): TeamValidation {
     const filledSlots = new Set(slots.map(s => s.assignedPosition));
     for (const key of REQUIRED_SLOT_KEYS) {
         if (!filledSlots.has(key)) {
-            const label = key.replace(/-\d$/, '').replace('Starter', 'SP');
-            errors.push(`Empty slot: ${label}`);
+            errors.push(`Empty slot: ${SLOT_LABELS.get(key) ?? key}`);
         }
     }
 
@@ -61,21 +65,38 @@ export function validateTeam(team: Team): TeamValidation {
         }
     }
 
-    // Validate pitchers are in pitcher slots
-    for (const slot of slots) {
-        if (slot.card.type !== 'pitcher') continue;
-        if (!slot.assignedPosition.startsWith('Starter') &&
-            slot.assignedPosition !== 'Reliever' &&
-            slot.assignedPosition !== 'Closer' &&
-            slot.assignedPosition !== 'bench') {
-            errors.push(`Pitcher ${slot.card.name} in invalid slot`);
+    // The game bats the hitters that carry a battingOrder, and only when
+    // none does falls back to every starter in roster order. So once any
+    // hitter is numbered, every starter needs a number of his own and nobody
+    // off the field may have one: an unnumbered starter is left out of the
+    // game and another hitter bats twice in his place.
+    const hitters = slots.filter(s => s.card.type === 'hitter');
+    const anyNumbered = hitters.some(s => s.battingOrder != null);
+    const usedOrders = new Set<number>();
+    for (const slot of anyNumbered ? hitters : []) {
+        if (!LINEUP_SLOT_KEYS.has(slot.assignedPosition)) {
+            if (slot.battingOrder != null) {
+                errors.push(`${slot.card.name} has a batting order but is not in the lineup`);
+            }
+        } else if (slot.battingOrder == null) {
+            errors.push(`${slot.card.name} has no batting order (open the lineup and save it again)`);
+        } else if (usedOrders.has(slot.battingOrder)) {
+            errors.push(`Batting order ${slot.battingOrder} is used twice (open the lineup and save it again)`);
+        } else {
+            usedOrders.add(slot.battingOrder);
         }
     }
 
-    // Backup players can't be pitchers
+    // Validate pitchers are in pitcher slots. The bench is keyed on the slot
+    // (as pricing is), not on isBackup: backups are hitters only, and a
+    // benched pitcher would be charged 1/5 of his cost.
     for (const slot of slots) {
-        if (slot.isBackup && slot.card.type === 'pitcher') {
-            errors.push(`Pitcher ${slot.card.name} cannot be a backup`);
+        if (slot.card.type !== 'pitcher') continue;
+        const pos = slot.assignedPosition;
+        if (pos === 'bench') {
+            errors.push(`Pitcher ${slot.card.name} cannot be on the bench`);
+        } else if (!pos.startsWith('Starter') && pos !== 'Reliever' && pos !== 'Closer') {
+            errors.push(`Pitcher ${slot.card.name} in invalid slot`);
         }
     }
 

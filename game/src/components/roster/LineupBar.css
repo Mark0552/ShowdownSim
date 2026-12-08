@@ -15,19 +15,6 @@
     font-weight: 700;
 }
 
-.lineup-auto-btn {
-    padding: 3px 10px;
-    background: var(--accent);
-    color: white;
-    border: none;
-    border-radius: 3px;
-    font-size: 10px;
-    font-weight: 600;
-    cursor: pointer;
-}
-
-.lineup-auto-btn:hover { background: var(--accent-dim); }
-
 .lineup-slots {
     display: flex;
     gap: var(--card-gap);

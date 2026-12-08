@@ -64,25 +64,38 @@ function transformPitcher(raw: RawPitcher): PitcherCard {
     };
 }
 
+/** Fetch one card-pool file, failing with a message that names the file and
+ *  the reason: a missing file answers with an HTML error page, which would
+ *  otherwise surface as a bare JSON syntax error. */
+async function fetchCardFile<T>(file: string): Promise<T> {
+    let res: Response;
+    try {
+        res = await fetch(`${BASE}${file}`);
+    } catch (err) {
+        throw new Error(`Could not load ${file}: ${err instanceof Error ? err.message : 'network error'}`);
+    }
+    if (!res.ok) throw new Error(`Could not load ${file} (HTTP ${res.status})`);
+    try {
+        return await res.json() as T;
+    } catch {
+        throw new Error(`Could not load ${file}: the response was not valid JSON`);
+    }
+}
+
+/** Rejects if either file cannot be loaded. Nothing is cached on failure,
+ *  so calling again retries. */
 export async function loadCards(): Promise<{ hitters: HitterCard[]; pitchers: PitcherCard[]; all: Card[] }> {
     if (loaded) return { hitters: allHitters, pitchers: allPitchers, all: allCards };
 
-    const [hittersRes, pitchersRes] = await Promise.all([
-        fetch(`${BASE}hitters.json`),
-        fetch(`${BASE}pitchers.json`),
+    const [rawHitters, rawPitchers] = await Promise.all([
+        fetchCardFile<RawHitter[]>('hitters.json'),
+        fetchCardFile<RawPitcher[]>('pitchers.json'),
     ]);
-
-    const rawHitters: RawHitter[] = await hittersRes.json();
-    const rawPitchers: RawPitcher[] = await pitchersRes.json();
 
     allHitters = rawHitters.map(transformHitter);
     allPitchers = rawPitchers.map(transformPitcher);
     allCards = [...allHitters, ...allPitchers];
     loaded = true;
 
-    return { hitters: allHitters, pitchers: allPitchers, all: allCards };
-}
-
-export function getCards() {
     return { hitters: allHitters, pitchers: allPitchers, all: allCards };
 }

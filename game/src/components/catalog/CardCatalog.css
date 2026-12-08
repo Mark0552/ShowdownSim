@@ -99,20 +99,6 @@
 .card-points { color: var(--warning); font-weight: 600; }
 .card-edition { color: var(--accent); }
 
-.add-btn {
-    margin-top: auto;
-    padding: 3px 8px;
-    background: var(--accent);
-    color: white;
-    border: none;
-    border-radius: 3px;
-    font-size: 11px;
-    font-weight: 600;
-    align-self: flex-start;
-}
-
-.add-btn:hover { background: var(--accent-dim); }
-
 .on-roster-badge {
     margin-top: auto;
     font-size: 10px;
