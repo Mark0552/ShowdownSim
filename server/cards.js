@@ -59,7 +59,17 @@ function parsePositions(positionStr) {
             }
         }
     }
-    return result;
+
+    // A card can name a position and also a group that contains it
+    // ("3B+3, IF+1"). Keep one entry per position, at the card's best
+    // rating there, so no caller depends on which entry comes first.
+    const best = new Map();
+    for (const entry of result) {
+        const known = best.get(entry.position);
+        // Map keeps a re-set key at its original place in the order.
+        if (!known || entry.fielding > known.fielding) best.set(entry.position, entry);
+    }
+    return [...best.values()];
 }
 
 function parsePitcherRole(positionStr) {

@@ -120,9 +120,11 @@
 
 .overlay-panel {
     position: absolute;
-    /* Above the DefenseSetupModal (z-index 2100) so Box Score / Log / Dice
-       overlays can be opened while arranging defense without being hidden
-       behind the modal. */
+    /* Between the two kinds of modal. Above the ones that open these panels
+       from their own toolbar (.mf-overlay-low and .dsm-overlay, 2200), so
+       Box Score / Log / Dice Rolls show while arranging the defense; below
+       an ordinary modal (.mf-overlay, 2400), which covers them.
+       DefenseSetupModal.test.tsx checks this order. */
     z-index: 2300;
     top: 50%;
     left: 50%;

@@ -137,7 +137,6 @@ export function applyResult(state, outcome, batterId) {
     if (isHit) halfInningClean = false;
 
     let battingTeam = { ...state[battingSide] };
-    if (isHit) battingTeam.hits = (battingTeam.hits || 0) + 1;
 
     // Record batter stats (R and RBI are credited by scoreRuns below)
     // PA = every plate appearance; AB excludes walks, sac bunts, sac flies
@@ -317,7 +316,6 @@ export function endHalfInning(state, { batterCompleted = true } = {}) {
 
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     let fieldingTeam = { ...state[fieldingSide] };
-    fieldingTeam.inningsPitched = (fieldingTeam.inningsPitched || 0) + 1;
 
     // Record pitcher IP: credit current pitcher with their outs recorded (not always 3)
     const pitcherId = fieldingTeam.pitcher.cardId;

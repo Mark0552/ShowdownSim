@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { act, skipToPitch, fieldingTeam, battingTeam } from './helpers.js';
+import { act, refusalOf, skipToPitch, fieldingTeam, battingTeam } from './helpers.js';
 import { plainGame, withRunners, batterAt, giveIcon, playOutcome, swingOutcome } from './atbat-fixtures.js';
 
 const pitcherOf = (state) => fieldingTeam(state).pitcher;
@@ -47,11 +47,29 @@ test('the 20 icon adds 3 to one pitch and is gone for the next', () => {
     assert.equal(first.controlModifier, 0, 'the one-pitch bonus is never carried in controlModifier');
     assert.equal(first.icon20UsedThisInning, true);
 
-    // Same half-inning, next batter: no bonus, and the icon cannot be used again.
+    // Same half-inning, next batter: the icon cannot be used again, and an
+    // ordinary pitch carries no bonus.
     const next = skipToPitch(swingOutcome(first, 'SO'));
-    const second = act(next, { type: 'ROLL_PITCH', useIcon20: true }, [10]);
+    assert.equal(act(next, { type: 'ROLL_PITCH', useIcon20: true }), next);
+    const second = act(next, { type: 'ROLL_PITCH' }, [10]);
     assert.equal(second.lastPitchTotal, 10 + control - second.fatiguePenalty);
     assert.equal(second.lastPitchControlMod, 0);
+});
+
+test('a pitch that asks for a 20 icon it cannot have is refused, not thrown without it', () => {
+    // The sender chose this pitch counting on +3; rolling it anyway would
+    // spend his pitch on a different bet.
+    const spent = skipToPitch({ ...defenseSub({ pitcherIcons: ['20'] }), icon20UsedThisInning: true });
+    const without = skipToPitch(defenseSub());
+    for (const state of [spent, without]) {
+        const pitch = { type: 'ROLL_PITCH', useIcon20: true };
+        assert.equal(act(state, pitch), state, 'no die is rolled');
+        assert.match(refusalOf(state, pitch), /20 icon/);
+        assert.equal(act(state, { type: 'ROLL_PITCH' }, [10]).phase, 'swing');
+    }
+    // Straight from the defense's menu as well.
+    const menu = defenseSub();
+    assert.equal(act(menu, { type: 'ROLL_PITCH', useIcon20: true }), menu);
 });
 
 test('an RP bonus lasts the inning even after a 20 icon was used earlier in it', () => {

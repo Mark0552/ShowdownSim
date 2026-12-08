@@ -73,6 +73,21 @@ describe('readying up', () => {
         away.close();
     });
 
+    test('a player waiting before the draft is told when the opponent connects', async () => {
+        const game = seedDraftGame({ status: 'lineup_select' });
+        const home = await join(server, { gameId: game.gameId, userId: game.homeId, role: 'home' });
+        assert.equal((await home.next('draft_waiting')).players, 1);
+
+        // The opponent connects and has not readied up yet.
+        const away = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        assert.equal((await away.next('draft_waiting')).players, 2);
+        assert.equal((await home.next('player_joined')).userId, game.awayId);
+        await away.sync();
+        assert.equal(away.peek('player_joined').length, 0, 'nobody is told about their own arrival');
+        home.close();
+        away.close();
+    });
+
     test('the draft does not start while a player who readied up is away', async () => {
         const game = seedDraftGame({ status: 'lineup_select' });
         const home = await joinAndReady(game, 'home');
@@ -236,14 +251,45 @@ describe('setting lineups after the draft', () => {
         game.away.close();
     });
 
+    test("the game's cards keep the image paths the web client shows them at", async () => {
+        const game = await atSetLineup();
+        // The web client serves card images under its deployment base and
+        // writes paths with forward slashes; the pool's raw paths have
+        // neither. A path pointing anywhere else is not kept.
+        const webPath = (card) => `/ShowdownSim/${card.imagePath.replace(/\\/g, '/')}`;
+        const fromClient = game.homeView.homeLineup;
+        const [first, second] = fromClient.slots;
+        const submitted = {
+            ...fromClient,
+            slots: fromClient.slots.map(s => ({
+                ...s,
+                card: { ...s.card, imagePath: s === second ? 'https://example.invalid/pixel.gif' : webPath(s.card) },
+            })),
+        };
+        game.home.action({ type: 'SUBMIT_LINEUP', lineup: submitted });
+        game.away.action({ type: 'SUBMIT_LINEUP', lineup: game.awayView.awayLineup });
+
+        const started = (await game.home.next('game_state')).state;
+        const pathOf = (id) => started.homeLineup.slots.find(s => s.card.id === id).card.imagePath;
+        assert.equal(pathOf(first.card.id), webPath(first.card));
+        assert.equal(pathOf(second.card.id), second.card.imagePath.replace(/\\/g, '/'));
+        const players = [...started.homeTeam.lineup, ...started.homeTeam.bench, ...started.homeTeam.bullpen, started.homeTeam.pitcher];
+        assert.equal(players.find(p => p.cardId === first.card.id).imagePath, webPath(first.card));
+        game.home.close();
+        game.away.close();
+    });
+
     test('a bench pick cannot be submitted as a starter', async () => {
         const game = await atSetLineup();
         // Bench hitters are drafted at a fifth of their cost; the set-lineup
         // screen keeps them on the bench.
         const promoted = swapSlots(game.homeView.homeLineup, 'DH', 'bench');
         game.home.action({ type: 'SUBMIT_LINEUP', lineup: promoted });
-        await game.home.next('error');
+        // A refusal, not an error: the clients treat `error` as the end of
+        // the connection, and this player only has to fix the lineup.
+        assert.match((await game.home.next('action_rejected')).message, /drafted (to the bench|as a starter)/);
         await game.away.sync();
+        assert.equal(game.home.peek('error').length, 0);
         assert.equal(game.away.peek('set_lineup_update').length, 0);
 
         // The seat is still open for a legal lineup.

@@ -22,6 +22,7 @@
 import assert from 'node:assert/strict';
 import { processAction, whoseTurn, initializeGame, buildLineup, allCards, HOME, AWAY } from './helpers.js';
 import { __setRollQueue, __rollQueueLength } from '../engine/dice.js';
+import { gIconEligible } from '../engine/fielding.js';
 
 const PHASES = new Set([
     'sp_roll', 'defense_setup', 'pre_atbat', 'defense_sub', 'bunt_decision', 'pitch', 'swing',
@@ -222,8 +223,12 @@ export function legalActions(state, options = {}) {
         }
 
         case 'extra_base': {
+            // A Gold Glove is only offered to an outfielder playing a
+            // position on his card.
             const gloves = defense.lineup.filter(p =>
-                OUTFIELD.includes((p.assignedPosition || '').replace(/-\d+$/, '')) && hasUnusedIcon(defense, p, 'G'));
+                OUTFIELD.includes((p.assignedPosition || '').replace(/-\d+$/, ''))
+                && hasUnusedIcon(defense, p, 'G')
+                && gIconEligible(p, p.assignedPosition));
             for (const e of state.extraBaseEligible || []) {
                 add({ type: 'EXTRA_BASE_THROW', runnerId: e.runnerId }, 3);
                 for (const g of gloves) add({ type: 'EXTRA_BASE_THROW', runnerId: e.runnerId, goldGloveCardId: g.cardId }, 1);
@@ -260,7 +265,8 @@ const mod9 = (n) => ((n % 9) + 9) % 9;
 /** Phases in which the batter's plate appearance is recorded but the order has not moved on yet. */
 const BETWEEN_PA_AND_ADVANCE = new Set(['extra_base_offer', 'extra_base']);
 
-function newTracker() {
+/** The running totals checkInvariants keeps across one game. */
+export function newTracker() {
     return {
         // (batting-order index − plate appearances) mod 9 per team; stays 0
         // as long as the order moves exactly one spot per plate appearance.

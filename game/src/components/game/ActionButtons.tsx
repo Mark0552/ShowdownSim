@@ -24,18 +24,17 @@ interface ActionButtonsProps {
      *  the matching tab. None of these buttons commit an action — they
      *  just open the picker. */
     onShowSubPanel: (tab: SubTab) => void;
-    /** Series-end callback: when set, the game-over screen shows a NEXT GAME
-     *  button (or SERIES COMPLETE if the series is decided). */
-    onNextSeriesGame?: () => void;
+    /** Where the series stands once this game is over; undefined for a
+     *  standalone game. */
     seriesStatus?: 'in-progress' | 'complete';
     /** True while the last dice roll is still animating. The game-over card
      *  holds off rendering until this flips back to false so users see the
      *  final roll resolve before "YOU WIN!" takes over. */
     diceAnimating?: boolean;
     /** Ready-for-next-series-game state. If onToggleReadyForNext is provided,
-     *  the game-over card shows a Ready toggle (and an opponent indicator)
-     *  instead of an immediate NEXT GAME button. Game advances automatically
-     *  once both players are ready; GamePage handles that side. */
+     *  the game-over card shows a Ready toggle (and an opponent indicator).
+     *  Game advances automatically once both players are ready; GamePage
+     *  handles that side. */
     myReadyForNext?: boolean;
     oppReadyForNext?: boolean;
     onToggleReadyForNext?: () => void;
@@ -172,7 +171,7 @@ function GSubButton({ x, y, w, h, title, math, onClick }: {
 }
 
 /** All phase-specific action button groups rendered as an SVG <g> element */
-export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, onNextSeriesGame, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, layout = 'svg' }: ActionButtonsProps) {
+export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, layout = 'svg' }: ActionButtonsProps) {
     const curBatter = getCurrentBatter(state);
     const curPitcher = getCurrentPitcher(state);
     const ctrl = curPitcher.control || 0;
@@ -213,12 +212,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             </div>
                         </>
                     )}
-                    {!onToggleReadyForNext && onNextSeriesGame && seriesStatus === 'in-progress' && (
-                        <button className="gb-m-go-ready" onClick={onNextSeriesGame}>
-                            <span className="gb-m-act-btn-label">NEXT GAME</span>
-                            <span className="gb-m-act-btn-sub">Continue series</span>
-                        </button>
-                    )}
                     {seriesStatus === 'complete' && (
                         <div className="gb-m-go-complete">SERIES OVER</div>
                     )}
@@ -232,7 +225,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 sp_roll: 'Waiting for home team to roll...',
                 pre_atbat: 'Batter choosing action...',
                 defense_sub: 'Pitcher choosing action...',
-                ibb_decision: 'Pitcher choosing action...',
                 pitch: 'Pitcher rolling...',
                 swing: 'Batter swinging...',
                 bunt_decision: 'Batter deciding bunt...',
@@ -301,26 +293,22 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 );
             }
 
-            case 'defense_sub':
-            case 'ibb_decision': {
-                // Both phases share button set; defense_sub may also show
-                // SUBSTITUTIONS in row 1.
+            case 'defense_sub': {
                 const hasRelievers = fieldingTeam.bullpen.filter(p => p.role !== 'Starter').length > 0;
                 const isStarter = fieldingTeam.pitcher.role === 'Starter' && fieldingTeam.pitcherEntryInning === 1;
                 const battingSideKey = state.halfInning === 'top' ? 'away' : 'home';
                 const runsAgainst = state.score[battingSideKey];
-                const canChangePitcher = state.phase === 'defense_sub' && hasRelievers && (!isStarter || state.inning >= 5 || runsAgainst >= 10);
+                const canChangePitcher = hasRelievers && (!isStarter || state.inning >= 5 || runsAgainst >= 10);
                 const rpUsed = !!fieldingTeam.iconUsage?.[fieldingTeam.pitcher.cardId]?.['RP'];
                 const hasRP = state.inning > 6 && !rpUsed && fieldingTeam.pitcher.icons?.includes('RP');
                 const has20 = !state.icon20UsedThisInning && fieldingTeam.pitcher.icons?.includes('20');
                 const bases = state.bases;
                 const canBunt = state.outs < 2 && (bases.first || bases.second) && !bases.third;
-                const skipAction: GameAction = state.phase === 'defense_sub' ? { type: 'SKIP_SUB' } : { type: 'SKIP_IBB' };
                 return (
                     <div className="gb-m-actions">
                         <MainGrid>
                             {canChangePitcher && <MobileBtn label="CHANGE PITCHER" sub="Bring in a reliever" color="gold" onClick={() => onShowSubPanel('PC')}/>}
-                            {state.phase === 'defense_sub' && <MobileBtn label="DEFENSIVE SUB" sub="Rearrange field / sub bench" color="gold" onClick={() => onShowSubPanel('DS')}/>}
+                            <MobileBtn label="DEFENSIVE SUB" sub="Rearrange field / sub bench" color="gold" onClick={() => onShowSubPanel('DS')}/>
                             {/* Using RP moves straight to the pitch. While a bunt
                                 is possible that would skip the offense's bunt
                                 decision, so — like the 20 icon — RP waits for
@@ -331,7 +319,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                 onClick={() => onAction({ type: 'INTENTIONAL_WALK' })}/>
                             {canBunt
                                 ? <MobileBtn label="READY TO PITCH" sub="Bunt option next" color="gray"
-                                    onClick={() => onAction(skipAction)}/>
+                                    onClick={() => onAction({ type: 'SKIP_SUB' })}/>
                                 : <MobileBtn label="ROLL PITCH" sub={pitchMath} color="red"
                                     onClick={() => onAction({ type: 'ROLL_PITCH' })}/>}
                             {!canBunt && has20 && <MobileBtn label="USE 20 ICON" sub={pitch20Math} color="blue"
@@ -834,69 +822,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 );
             })()}
 
-            {/* IBB decision phase — ROLL PITCH directly when bunt isn't available */}
-            {!state.isOver && isMyTurn && state.phase === 'ibb_decision' && (() => {
-                const bases = state.bases;
-                const canBunt = state.outs < 2 && (bases.first || bases.second) && !bases.third;
-                const has20 = !state.icon20UsedThisInning && fieldingTeam.pitcher.icons?.includes('20');
-                const rpUsed2 = !!fieldingTeam.iconUsage?.[fieldingTeam.pitcher.cardId]?.['RP'];
-                const hasRP2 = state.inning > 6 && !rpUsed2 && fieldingTeam.pitcher.icons?.includes('RP');
-                // Build button list and center it
-                const items: { type: string; w: number }[] = [{ type: 'ibb', w: 200 }];
-                // RP waits for the pitch phase while a bunt is possible (see defense_sub).
-                if (hasRP2 && !canBunt) items.push({ type: 'rp', w: 190 });
-                if (canBunt) items.push({ type: 'pitch_bunt', w: 190 });
-                else {
-                    items.push({ type: 'roll_pitch', w: 200 });
-                    if (has20) items.push({ type: '20', w: 220 });
-                }
-                const ibgap = 10;
-                const ibTotal = items.reduce((s, it) => s + it.w, 0) + (items.length - 1) * ibgap;
-                let ibx = CX - ibTotal / 2;
-                return (
-                    <g>
-                        {items.map((it, idx) => {
-                            const x = ibx; ibx += it.w + ibgap;
-                            if (it.type === 'ibb') return (
-                                <g key={`ib-${idx}`} className="roll-button" onClick={() => onAction({ type: 'INTENTIONAL_WALK' })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={it.w} height={ROW1_H} rx="6" fill="#f59e0b" stroke="#fbbf24" strokeWidth="1.5"/>
-                                    <text x={x + it.w / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">INTENTIONAL WALK</text>
-                                    <text x={x + it.w / 2} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Walk batter to 1st</text>
-                                </g>
-                            );
-                            if (it.type === 'pitch_bunt') return (
-                                <g key={`ib-${idx}`} className="roll-button" onClick={() => onAction({ type: 'SKIP_IBB' })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={it.w} height={ROW1_H} rx="8" fill="#e94560" stroke="#ff6b8a" strokeWidth="2"/>
-                                    <text x={x + it.w / 2} y={ROW1 + 32} textAnchor="middle" fontSize="24" fill="white" fontWeight="normal" fontFamily="Impact">READY TO PITCH</text>
-                                    <text x={x + it.w / 2} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,0.7)" fontFamily="Arial">Bunt option next</text>
-                                </g>
-                            );
-                            if (it.type === 'rp') return (
-                                <g key={`ib-${idx}`} className="roll-button" onClick={() => onAction({ type: 'USE_ICON', cardId: fieldingTeam.pitcher.cardId, icon: 'RP' })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={it.w} height={ROW1_H} rx="6" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
-                                    <text x={x + it.w / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">RP ICON (+3 CTRL)</text>
-                                    <text x={x + it.w / 2} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Rest of inning</text>
-                                </g>
-                            );
-                            if (it.type === 'roll_pitch') return (
-                                <g key={`ib-${idx}`} className="roll-button" onClick={() => onAction({ type: 'ROLL_PITCH' })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={it.w} height={ROW1_H} rx="8" fill="#e94560" stroke="#ff6b8a" strokeWidth="2"/>
-                                    <text x={x + it.w / 2} y={ROW1 + 32} textAnchor="middle" fontSize="24" fill="white" fontWeight="normal" fontFamily="Impact">ROLL PITCH</text>
-                                    <text x={x + it.w / 2} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{pitchMath}</text>
-                                </g>
-                            );
-                            return (
-                                <g key={`ib-${idx}`} className="roll-button" onClick={() => onAction({ type: 'ROLL_PITCH', useIcon20: true })} cursor="pointer">
-                                    <rect x={x} y={ROW1} width={it.w} height={ROW1_H} rx="8" fill="#60a5fa" stroke="#93c5fd" strokeWidth="2"/>
-                                    <text x={x + it.w / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">USE 20 ICON</text>
-                                    <text x={x + it.w / 2} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">{pitch20Math}</text>
-                                </g>
-                            );
-                        })}
-                    </g>
-                );
-            })()}
-
             {/* Bunt decision phase: offense can sac bunt */}
             {!state.isOver && isMyTurn && state.phase === 'bunt_decision' && (
                 <g>
@@ -1293,7 +1218,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 const waitMsg: Record<string, string> = {
                     pre_atbat: 'Batter choosing action...',
                     defense_sub: 'Pitcher choosing action...',
-                    ibb_decision: 'Pitcher choosing action...',
                     pitch: 'Pitcher rolling...',
                     swing: 'Batter swinging...',
                     bunt_decision: 'Batter deciding bunt...',
@@ -1352,14 +1276,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                 </>
                             );
                         })()}
-                        {/* Fallback: legacy NEXT GAME button if no toggle handler is wired */}
-                        {!onToggleReadyForNext && onNextSeriesGame && seriesStatus === 'in-progress' && (
-                            <g cursor="pointer" className="roll-button" onClick={onNextSeriesGame}>
-                                <rect x={CX + 210} y={ROW1 - 10} width="180" height="86" rx="10" fill="#d4a018" stroke="#f0c840" strokeWidth="2"/>
-                                <text x={CX + 300} y={ROW1 + 32} textAnchor="middle" fontSize="20" fill="#002" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="2">NEXT GAME</text>
-                                <text x={CX + 300} y={ROW1 + 58} textAnchor="middle" fontSize="13" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Continue series</text>
-                            </g>
-                        )}
                         {seriesStatus === 'complete' && (
                             <g>
                                 <rect x={CX + 210} y={ROW1 - 10} width="180" height="86" rx="10" fill="rgba(212,160,24,0.15)" stroke="#d4a018" strokeWidth="2"/>

@@ -97,13 +97,15 @@ describe('malformed messages', () => {
     });
 });
 
-// Every action type the engine routes, sent with payloads of the wrong shape.
+// Every action type the engine routes, sent with payloads of the wrong shape,
+// followed by the types it used to route, which an old client may still send.
 const ACTION_TYPES = [
     'ROLL_STARTERS', 'ROLL_PITCH', 'ROLL_SWING', 'PINCH_HIT', 'PITCHING_CHANGE', 'PINCH_RUN',
-    'DEFENSIVE_SUB', 'DEFENSE_SETUP_COMMIT', 'POSITION_SWAP', 'USE_ICON', 'GB_DECISION', 'STEAL',
+    'DEFENSE_SETUP_COMMIT', 'USE_ICON', 'GB_DECISION', 'STEAL',
     'STEAL_SB_DECISION', 'STEAL_TRAILING_DECISION', 'STEAL_G_DECISION', 'SEND_RUNNERS',
-    'HOLD_RUNNERS', 'EXTRA_BASE_THROW', 'SKIP_SUB', 'SKIP_ICONS', 'SKIP_EXTRA_BASE',
-    'INTENTIONAL_WALK', 'SKIP_IBB', 'SAC_BUNT', 'SKIP_BUNT',
+    'HOLD_RUNNERS', 'EXTRA_BASE_THROW', 'SKIP_SUB', 'SKIP_ICONS',
+    'INTENTIONAL_WALK', 'SAC_BUNT', 'SKIP_BUNT',
+    'DEFENSIVE_SUB', 'POSITION_SWAP', 'SKIP_EXTRA_BASE', 'SKIP_IBB',
 ];
 const JUNK_PAYLOADS = [
     { runnerIds: 1, runnerId: {} },
@@ -189,7 +191,22 @@ describe('startup', () => {
             SUPABASE_SERVICE_KEY: 'test-service-key',
         });
         try {
-            assert.equal((await server.health()).ok, true);
+            const health = await server.health();
+            assert.equal(health.ok, true);
+            assert.equal(health.persistence, true);
+        } finally {
+            await server.stop();
+        }
+    });
+
+    test('a development start without the key says so in /health', async () => {
+        // The process answers either way; this is how a monitor tells a
+        // server that saves games from one that does not.
+        const server = await startServer();
+        try {
+            const health = await server.health();
+            assert.equal(health.ok, true);
+            assert.equal(health.persistence, false);
         } finally {
             await server.stop();
         }

@@ -1,4 +1,5 @@
 import type { PlayerSlot, TeamState } from '../../engine/gameEngine';
+import { getPitcherFatigue } from '../../engine/gameEngine';
 import { penaltyForAssignment } from '../../lib/fielding';
 import { PW, MAIN_TOP, MAIN_BOT } from './gameBoardLayout';
 
@@ -26,21 +27,6 @@ interface Props {
      *  game-board SVG. "html" renders a flex/list panel for direct CSS-grid
      *  placement on mobile. */
     layout?: 'svg' | 'html';
-}
-
-/**
- * Innings the team's active pitcher can work before fatigue sets in.
- * Mirrors the server (server/engine/phases/pitch.js): card IP, less the
- * series penalty carried by a reliever used in consecutive games, less one
- * inning per three runs allowed, plus one per CY-icon 1-2-3 inning.
- */
-export function effectiveIp(team: TeamState): number {
-    // The server stamps ipPenalty on the pitcher at game init; the client
-    // PlayerSlot type does not declare it.
-    const pitcher: PlayerSlot & { ipPenalty?: number } = team.pitcher;
-    const cardIp = Math.max(0, (pitcher.ip || 0) - (pitcher.ipPenalty || 0));
-    const runs = team.pitcherStats?.[pitcher.cardId]?.r || 0;
-    return Math.max(0, cardIp - Math.floor(runs / 3) + (team.cyBonusInnings || 0));
 }
 
 export interface IconItem { icon: string; used: boolean; }
@@ -184,8 +170,7 @@ export default function LineupPanel({
     // play animation concluding.
     const renderPitcher = () => {
         const py = MAIN_TOP + 66 + 9 * 58 + 6;
-        const pEffIp = effectiveIp(team);
-        const pCurInn = displayInning - (team.pitcherEntryInning || 1) + 1;
+        const { effectiveIp: pEffIp, inningsPitching: pCurInn } = getPitcherFatigue(team, displayInning);
         return (
             <g cursor="pointer" onMouseEnter={(e) => onPlayerHover(team.pitcher, e.nativeEvent as any)} onMouseLeave={onPlayerLeave}>
                 <rect x={panelX + 6} y={py} width={w} height="48" rx="3" fill="#0c1a40" stroke="#1a3060" strokeWidth="0.5"/>

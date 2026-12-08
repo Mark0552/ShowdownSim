@@ -1,9 +1,10 @@
 /**
- * Substitution phase handlers: pinch hit, pitching change, skip sub, enter pre-atbat.
+ * Substitution phase handlers: pinch hit, pinch run, pitching change, skip sub, enter pre-atbat.
  */
 
 import { canBackupEnter, backupRejection, placeAtSlot, refreshDefense } from '../defense.js';
 import { addPitcherStat } from '../stats.js';
+import { refuse } from '../refusal.js';
 
 /** Archive a substituted-out player so the box score can still show their stats. */
 function archivePlayer(team, player) {
@@ -35,7 +36,7 @@ export function handlePinchHit(state, action) {
 
     // Backup player entry rule (unified)
     if (bench[benchIdx].isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
-        return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
+        refuse(backupRejection(battingSide === 'homeTeam'));
     }
 
     // The pinch hitter takes over the replaced player's position, fielding
@@ -76,7 +77,7 @@ export function handlePitchingChange(state, action) {
     // Can only bring in relievers/closers, not starters
     const newPitcherCandidate = bullpen[bpIdx];
     if (newPitcherCandidate.role === 'Starter') {
-        return { ...state, gameLog: [...state.gameLog, `Can only bring in relievers or closers (not starters)`] };
+        refuse(`Can only bring in relievers or closers (not starters)`);
     }
 
     // Starter can't be removed before inning 5 unless 10+ runs scored
@@ -84,7 +85,7 @@ export function handlePitchingChange(state, action) {
     const isStarter = team.pitcher.role === 'Starter' && team.pitcherEntryInning === 1;
     if (isStarter && state.inning < 5) {
         if (state.score[battingSide] < 10) {
-            return { ...state, gameLog: [...state.gameLog, `Starter can't be removed before inning 5 (unless 10+ runs scored)`] };
+            refuse(`Starter can't be removed before inning 5 (unless 10+ runs scored)`);
         }
     }
 
@@ -126,14 +127,10 @@ export function handlePitchingChange(state, action) {
     });
 }
 
-// ============================================================================
-// Atomic substitution operations
-// PINCH_RUN, DEFENSIVE_SUB
-// All only allowed during pre_atbat / defense_sub (before pitch roll).
-// (Double Switch intentionally not implemented — DH-only game makes the
-// traditional double-switch tactic unnecessary; the only edge case where
-// it'd matter is DH-forfeit, which we don't model.)
-// ============================================================================
+// Defensive substitutions are not here: the team in the field changes its
+// alignment, bench players included, with DEFENSE_SETUP_COMMIT
+// (defenseSetup.js). Double switches are intentionally not modelled: with a
+// DH in every game they only matter when the DH is forfeited.
 
 /** Pinch run: replace the runner on `base` with a player from the bench.
  *  The new runner takes that base AND replaces the original in battingOrder
@@ -147,16 +144,16 @@ export function handlePinchRun(state, action) {
 
     const benchIdx = bench.findIndex(p => p.cardId === action.benchCardId);
     if (benchIdx === -1) {
-        return { ...state, gameLog: [...state.gameLog, 'Pinch runner not on bench'] };
+        refuse('Pinch runner not on bench');
     }
     const base = action.base;
     if (!['first', 'second', 'third'].includes(base)) return state;
     const runnerCardId = state.bases[base];
     if (!runnerCardId) {
-        return { ...state, gameLog: [...state.gameLog, `No runner on ${base} to replace`] };
+        refuse(`No runner on ${base} to replace`);
     }
     if (bench[benchIdx].isBackup && !canBackupEnter(state, battingSide === 'homeTeam')) {
-        return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
+        refuse(backupRejection(battingSide === 'homeTeam'));
     }
 
     // Find the runner in the lineup and swap them out. A runner is always a
@@ -200,71 +197,12 @@ export function handlePinchRun(state, action) {
     });
 }
 
-/** Defensive substitution: bring in a player from the bench to take a defensive
- *  position. The replaced player is removed from the lineup; the new player
- *  takes their lineup slot (or `lineupSlot` if specified for a swap).
- *  action: { type:'DEFENSIVE_SUB', position:string (slot key), benchCardId:string, lineupSlot?:number } */
-export function handleDefensiveSub(state, action) {
-    // Only the team in the field makes defensive substitutions, on its own
-    // turn and from its own bench. The side comes from the half-inning, never
-    // from the card the action names: the action can also arrive on the
-    // offense's turn, and both benches may hold the same card.
-    if (state.phase !== 'defense_sub') return state;
-    const teamSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
-    const team = { ...state[teamSide] };
-    const bench = [...team.bench];
-    const lineup = [...team.lineup];
-
-    const benchIdx = bench.findIndex(p => p.cardId === action.benchCardId);
-    if (benchIdx === -1) {
-        return { ...state, gameLog: [...state.gameLog, 'Bench player not found'] };
-    }
-    const slot = action.position;
-    const replacedIdx = lineup.findIndex(p => p.assignedPosition === slot);
-    if (replacedIdx === -1) {
-        return { ...state, gameLog: [...state.gameLog, `No fielder at ${slot} to replace`] };
-    }
-    const oldPlayer = lineup[replacedIdx];
-
-    if (bench[benchIdx].isBackup && !canBackupEnter(state, teamSide === 'homeTeam')) {
-        return { ...state, gameLog: [...state.gameLog, backupRejection(teamSide === 'homeTeam')] };
-    }
-
-    // Determine target lineup slot (allows position swap with another lineup spot)
-    const targetLineupIdx = (action.lineupSlot != null) ? action.lineupSlot : replacedIdx;
-    if (!Number.isInteger(targetLineupIdx) || targetLineupIdx < 0 || targetLineupIdx >= lineup.length) return state;
-    let newPlayer;
-    if (targetLineupIdx !== replacedIdx) {
-        // The player at targetLineupIdx moves to `slot` and the new player
-        // takes that player's old position. The replaced player is gone; the
-        // new player bats in his spot and the moved player keeps his own.
-        const movedFrom = lineup[targetLineupIdx].assignedPosition;
-        lineup[targetLineupIdx] = placeAtSlot(lineup[targetLineupIdx], slot);
-        newPlayer = placeAtSlot(bench[benchIdx], movedFrom);
-    } else {
-        newPlayer = placeAtSlot(bench[benchIdx], slot);
-    }
-    lineup[replacedIdx] = newPlayer;
-
-    bench.splice(benchIdx, 1);
-    team.lineup = lineup;
-    team.bench = bench;
-    team.usedPlayers = [...team.usedPlayers, oldPlayer.cardId];
-    archivePlayer(team, oldPlayer);
-    refreshDefense(team);
-
-    return {
-        ...state,
-        [teamSide]: team,
-        gameLog: [...state.gameLog, `Defensive sub: ${newPlayer.name} replaces ${oldPlayer.name} at ${slot}`],
-    };
-}
-
 export function handleSkipSub(state) {
+    // The phase alone decides what declining means. subPhaseStep is only a
+    // label on the state: a saved game may carry one this version never
+    // writes, and must not be left without a way out of pre_atbat.
     if (state.phase === 'pre_atbat') {
-        if (state.subPhaseStep === 'offense_first' || state.subPhaseStep === 'offense_re') {
-            return enterDefenseSub(state);
-        }
+        return enterDefenseSub(state);
     }
     if (state.phase === 'defense_sub') {
         return enterBuntOrPitch(state);

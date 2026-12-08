@@ -8,6 +8,7 @@ import { gIconEligible } from '../fielding.js';
 import { addBatterStat } from '../stats.js';
 import { enterPreAtBat } from './substitutions.js';
 import { endHalfInning } from './baserunning.js';
+import { refuse } from '../refusal.js';
 
 export function handleSteal(state, action) {
     if (state.phase !== 'pre_atbat') return state;
@@ -206,7 +207,9 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const goldGloveUsed = !!goldGloveCardId;
     if (goldGloveUsed) {
         const offered = (steal.catcherGPlayers || []).some(g => g.cardId === goldGloveCardId);
-        if (!target || !offered || !canUseIcon(fieldingTeam, goldGloveCardId, 'G')) return state;
+        if (!target || !offered || !canUseIcon(fieldingTeam, goldGloveCardId, 'G')) {
+            refuse('That Gold Glove cannot be used on this throw');
+        }
         fieldingTeam = recordIconUse(fieldingTeam, goldGloveCardId, 'G');
     }
 

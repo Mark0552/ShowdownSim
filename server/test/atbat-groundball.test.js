@@ -122,6 +122,21 @@ test('no run is logged or counted when the double play ends the inning', () => {
     assert.ok(!added.some(line => line.includes('scores')), `unexpected scoring line in ${JSON.stringify(added)}`);
 });
 
+test('a double play that ends the game leaves the other runners on their bases', () => {
+    // Top of the 9th with the home team ahead: the third out is the last of
+    // the game, so the final board keeps the bases as the play left them.
+    const gb = groundBall({ first: 5, second: 6, third: 7 }, {
+        outs: 1,
+        prepare: (s) => ({ ...s, inning: 9, score: { home: 3, away: 0 } }),
+    });
+    const [onSecond, onThird] = [gb.bases.second, gb.bases.third];
+    const after = act(gb, { type: 'GB_DECISION', choice: 'dp' }, [20]);
+    assert.equal(after.isOver, true);
+    assert.equal(after.outs, 3);
+    assert.deepEqual(after.score, { home: 3, away: 0 });
+    assert.deepEqual(after.bases, { first: null, second: onSecond, third: onThird });
+});
+
 test('a routine double play: runner out at 2nd, batter out at 1st', () => {
     const gb = groundBall({ first: 5 });
     const batter = batterAt(gb, 0);

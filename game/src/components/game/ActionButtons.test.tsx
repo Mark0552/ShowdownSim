@@ -35,9 +35,8 @@ function team(prefix: string, over: Partial<TeamState> = {}): TeamState {
         bullpen: [], bench: [],
         currentBatterIndex: 0,
         runsPerInning: [0],
-        hits: 0,
         usedPlayers: [], iconUsage: {},
-        inningsPitched: 0, pitcherEntryInning: 1,
+        pitcherEntryInning: 1,
         totalInfieldFielding: 8, totalOutfieldFielding: 6, catcherArm: 3,
         batterStats: {}, pitcherStats: {},
         ...over,
@@ -111,19 +110,17 @@ describe.each(LAYOUTS)('RP icon (%s)', (layout) => {
     const labels = (state: GameState) => renderActions(state, layout, 'home').texts.map(t => t.split(' | ')[0]);
     const RP = 'RP ICON (+3 CTRL)';
 
-    it.each(['defense_sub', 'ibb_decision'] as const)(
-        'is not offered in %s while the offense still has a bunt decision coming', (phase) => {
-            // Runner on first, nobody out: the sac bunt is available, and using
-            // RP here would jump straight to the pitch past that decision.
-            const found = labels(rpState({ phase, bases: { first: 'a1', second: null, third: null } }));
-            expect(found).toContain('READY TO PITCH');
-            expect(found).not.toContain(RP);
-        },
-    );
+    it('is not offered in defense_sub while the offense still has a bunt decision coming', () => {
+        // Runner on first, nobody out: the sac bunt is available, and using
+        // RP here would jump straight to the pitch past that decision.
+        const found = labels(rpState({ phase: 'defense_sub', bases: { first: 'a1', second: null, third: null } }));
+        expect(found).toContain('READY TO PITCH');
+        expect(found).not.toContain(RP);
+    });
 
-    it.each(['defense_sub', 'ibb_decision'] as const)('is offered in %s when no bunt is possible', (phase) => {
-        expect(labels(rpState({ phase }))).toContain(RP);
-        expect(labels(rpState({ phase, outs: 2, bases: { first: 'a1', second: null, third: null } }))).toContain(RP);
+    it('is offered in defense_sub when no bunt is possible', () => {
+        expect(labels(rpState({ phase: 'defense_sub' }))).toContain(RP);
+        expect(labels(rpState({ phase: 'defense_sub', outs: 2, bases: { first: 'a1', second: null, third: null } }))).toContain(RP);
     });
 
     it('is offered in the pitch phase, after the bunt decision', () => {

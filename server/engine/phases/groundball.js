@@ -7,6 +7,7 @@ import { findAllGPlayers, recordIconUse, canUseIcon, playerHasIcon } from '../ic
 import { INFIELD_POSITIONS, gIconEligible } from '../fielding.js';
 import { addBatterStat, addPitcherStat } from '../stats.js';
 import { scoreRuns, finishPlay } from './baserunning.js';
+import { refuse } from '../refusal.js';
 
 export function buildGbOptions(state, bases) {
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
@@ -74,7 +75,7 @@ export function handleGbDecision(state, action) {
             || !playerHasIcon(gPlayer, 'G')
             || !canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
             || !gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            return state;
+            refuse('That Gold Glove cannot be used on this play');
         }
         ifFielding += 10;
         goldGloveUsed = true;
@@ -92,18 +93,6 @@ export function handleGbDecision(state, action) {
             bases.first = null; // runner on 1st out (no roll needed)
             outs++; // that's the second out (runner on 1st)
 
-            // Runners on 2nd/3rd advance. Whether the runner from 3rd scores
-            // is only known after the roll: no run counts if the double play
-            // is the third out.
-            const runnerFromThird = bases.third;
-            // ALWAYS clear third then shift 2nd -> 3rd. The old code only
-            // overwrote bases.third when bases.second was truthy, leaving
-            // the just-scored runner still "on" 3rd in state, which broke
-            // the client animation diff (saw no change -> pushed the batter
-            // around the bases as if it were a HR).
-            bases.third = bases.second;
-            bases.second = null;
-
             // Roll for batter (DP attempt)
             const dpRoll = rollD20();
             const defenseTotal = dpRoll + ifFielding;
@@ -119,9 +108,22 @@ export function handleGbDecision(state, action) {
                 logs.push(`DP avoided — batter safe. d20(${dpRoll}) + IF(${ifFielding}) = ${defenseTotal} <= Speed ${batter.speed}`);
                 pendingDpResult = { roll: dpRoll, defenseTotal, offenseSpeed: batter.speed, isDP: false, goldGloveUsed, choice: 'dp' };
             }
-            if (runnerFromThird && outs < 3) {
-                runnersScored.push(runnerFromThird);
-                logs.push('Runner scores from 3rd');
+            // The runners on 2nd and 3rd move up on the play, unless the
+            // double play is the third out: then the inning is over where
+            // they stand and no run counts. When that out also ends the game
+            // the bases are never cleared, and a runner taken off 3rd here
+            // would look like a third man put out.
+            if (outs < 3) {
+                const runnerFromThird = bases.third;
+                // ALWAYS clear third then shift 2nd -> 3rd. Overwriting
+                // bases.third only when bases.second is set would leave the
+                // runner who just scored still "on" 3rd.
+                bases.third = bases.second;
+                bases.second = null;
+                if (runnerFromThird) {
+                    runnersScored.push(runnerFromThird);
+                    logs.push('Runner scores from 3rd');
+                }
             }
             break;
         }

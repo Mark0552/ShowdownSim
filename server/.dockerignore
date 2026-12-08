@@ -1,0 +1,7 @@
+# The image installs its own dependencies with `npm ci`. A node_modules from
+# the working copy would be copied over them by `COPY . .`, with whatever
+# versions and platform binaries it happens to hold.
+node_modules
+
+# The test suite is not part of the running server.
+test/

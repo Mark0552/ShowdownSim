@@ -4,6 +4,7 @@
 
 import { rollD20 } from './dice.js';
 import { placeAtSlot, refreshDefense } from './defense.js';
+import { emptyBatterLine, emptyPitcherLine } from './stats.js';
 import { enterDefenseSetupOrPreAtBat } from './phases/defenseSetup.js';
 
 /**
@@ -89,6 +90,9 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
         // only one active steal per trip to the bases (S+ auto-steal counts).
         stealUsedThisPreAtBat: false,
         runnersAlreadyStole: [],
+        // { [runnerCardId]: pitcherCardId } for the runners now on base: the
+        // pitcher who put each one there, who is charged if he scores.
+        runnerResponsiblePitcher: {},
         outsBeforeSwing: 0,
         spRoll: null,
         lastRoll: null,
@@ -191,7 +195,7 @@ function selectStarter(team, spNum) {
     team.bullpen = [...starters.filter(s => s !== selected), ...nonStarters];
 
     // Re-init pitcher stats
-    team.pitcherStats[selected.cardId] = team.pitcherStats[selected.cardId] || { ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0 };
+    team.pitcherStats[selected.cardId] = team.pitcherStats[selected.cardId] || emptyPitcherLine();
 
     // fieldingAt.P and the roster follow the pitcher
     refreshDefense(team);
@@ -298,20 +302,22 @@ function buildTeam(data, userId) {
 
     const lineup = batters;
 
-    // Initialize per-player stats
+    // Every starter begins with a complete line, the same one a substitute
+    // gets with his first stat, so no reader meets a stat that is missing
+    // for some players and zero for others.
     const batterStats = {};
     for (const b of lineup) {
-        batterStats[b.cardId] = { ab: 0, h: 0, r: 0, rbi: 0, bb: 0, ibb: 0, so: 0, hr: 0, sb: 0, cs: 0 };
+        batterStats[b.cardId] = emptyBatterLine();
     }
     const pitcherStats = {};
-    pitcherStats[pitcher.cardId] = { ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0 };
+    pitcherStats[pitcher.cardId] = emptyPitcherLine();
     for (const p of bullpen) {
-        pitcherStats[p.cardId] = { ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0 };
+        pitcherStats[p.cardId] = emptyPitcherLine();
     }
 
     const team = {
         userId, lineup, pitcher, bullpen, bench,
-        currentBatterIndex: 0, runsPerInning: [0], hits: 0,
+        currentBatterIndex: 0, runsPerInning: [0],
         usedPlayers: [], iconUsage: {},
         pitcherEntryInning: 1, pitcherEntryLead: 0,
         batterStats, pitcherStats,

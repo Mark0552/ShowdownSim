@@ -5,12 +5,10 @@
 
 import { initializeGame, handleRollStarters } from './init.js';
 import { diceRolled } from './dice.js';
+import { ActionRefused } from './refusal.js';
 import { handlePitch, handleSwing } from './phases/pitch.js';
-import {
-    handlePinchHit, handlePitchingChange, handleSkipSub,
-    handlePinchRun, handleDefensiveSub,
-} from './phases/substitutions.js';
-import { handleDefenseSetupCommit, handlePositionSwap } from './phases/defenseSetup.js';
+import { handlePinchHit, handlePitchingChange, handleSkipSub, handlePinchRun } from './phases/substitutions.js';
+import { handleDefenseSetupCommit } from './phases/defenseSetup.js';
 import { handleUseIcon, handleSkipIcons } from './phases/resultIcons.js';
 import { handleGbDecision } from './phases/groundball.js';
 import { handleSteal, handleStealSbDecision, handleStealTrailingDecision, handleStealGDecision } from './phases/steal.js';
@@ -43,16 +41,35 @@ export function whoseTurn(state) {
     }
 }
 
-export function processAction(state, action) {
-    if (state.isOver) return state;
-    if (!action || typeof action !== 'object') return state;
+/**
+ * Apply one action and say whether it took. Returns { state, refusal }:
+ *   applied: the new state, and refusal null;
+ *   refused: the very state object passed in, and refusal a short reason
+ *            for the sender ('' when the handler gave none).
+ * Anything else a handler throws is a bug and propagates.
+ */
+export function applyAction(state, action) {
+    if (state.isOver) return { state, refusal: 'The game is over' };
+    if (!action || typeof action !== 'object') return { state, refusal: '' };
     const rolledBefore = diceRolled();
-    const next = dispatch(state, action);
+    let next;
+    try {
+        next = dispatch(state, action);
+    } catch (err) {
+        if (err instanceof ActionRefused) return { state, refusal: err.message };
+        throw err;
+    }
+    if (next === state) return { state, refusal: '' };
     // rollSequence counts the dice-rolling actions of this game alone, so it
     // changes exactly once per roll whatever other rooms roll and however
     // often the process restarts. The client keys its dice animation on it.
-    if (diceRolled() === rolledBefore) return next;
-    return { ...next, rollSequence: (state.rollSequence || 0) + 1 };
+    if (diceRolled() !== rolledBefore) next = { ...next, rollSequence: (state.rollSequence || 0) + 1 };
+    return { state: next, refusal: null };
+}
+
+/** The state after `action`: a new one, or `state` itself when it was refused. */
+export function processAction(state, action) {
+    return applyAction(state, action).state;
 }
 
 function dispatch(state, action) {
@@ -63,9 +80,9 @@ function dispatch(state, action) {
         case 'PINCH_HIT':          return handlePinchHit(state, action);
         case 'PITCHING_CHANGE':    return handlePitchingChange(state, action);
         case 'PINCH_RUN':          return handlePinchRun(state, action);
-        case 'DEFENSIVE_SUB':      return handleDefensiveSub(state, action);
+        // Every defensive change (substitution, position swap, or both at
+        // once) is one DEFENSE_SETUP_COMMIT carrying the whole alignment.
         case 'DEFENSE_SETUP_COMMIT': return handleDefenseSetupCommit(state, action);
-        case 'POSITION_SWAP':      return handlePositionSwap(state, action);
         case 'USE_ICON':           return handleUseIcon(state, action);
         case 'GB_DECISION':        return handleGbDecision(state, action);
         case 'STEAL':              return handleSteal(state, action);

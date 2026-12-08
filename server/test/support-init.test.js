@@ -5,8 +5,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLineup, initializeGame, newGame, act, HOME, AWAY } from './helpers.js';
-import { FIELD_SLOTS } from './support-fixtures.js';
+import { buildLineup, initializeGame, newGame, act, battingTeam, HOME, AWAY } from './helpers.js';
+import { plainGame } from './atbat-fixtures.js';
+import { FIELD_SLOTS, atPreAtBat, late } from './support-fixtures.js';
 
 const away = () => buildLineup({ offset: 12 });
 const gameWith = (homeData, seriesContext) => initializeGame(homeData, away(), HOME, AWAY, seriesContext);
@@ -79,6 +80,37 @@ test('a short lineup is filled with distinct placeholders, not a repeated player
     const { homeTeam } = gameWith(short);
     assertPlayableLineup(homeTeam);
     assert.equal(homeTeam.lineup.filter(p => p.name === 'Empty').length, 2);
+});
+
+// ---------------------------------------------------------------------------
+// The state a game starts with
+// ---------------------------------------------------------------------------
+
+test('every starter begins with the full stat line a substitute gets on his first play', () => {
+    // A pinch hitter has no line until the engine records his first stat.
+    let scene = atPreAtBat(late(plainGame()));
+    const sub = battingTeam(scene).bench[0];
+    scene = act(scene, { type: 'PINCH_HIT', benchCardId: sub.cardId });
+    assert.equal(battingTeam(scene).batterStats[sub.cardId], undefined);
+    if (scene.phase === 'pre_atbat') scene = act(scene, { type: 'SKIP_SUB' });
+    scene = act(scene, { type: 'INTENTIONAL_WALK' });
+    const fullLine = Object.keys(battingTeam(scene).batterStats[sub.cardId]).sort();
+    assert.ok(fullLine.includes('pa') && fullLine.includes('sf'));
+
+    const fresh = newGame();
+    for (const team of [fresh.homeTeam, fresh.awayTeam]) {
+        for (const p of team.lineup) {
+            const line = team.batterStats[p.cardId];
+            assert.deepEqual(Object.keys(line).sort(), fullLine, `${p.name}'s batting line`);
+            assert.ok(Object.values(line).every(v => v === 0));
+        }
+    }
+});
+
+test('a new game has nobody on base and no pitcher answering for a runner', () => {
+    const state = newGame();
+    assert.deepEqual(state.bases, { first: null, second: null, third: null });
+    assert.deepEqual(state.runnerResponsiblePitcher, {});
 });
 
 // ---------------------------------------------------------------------------

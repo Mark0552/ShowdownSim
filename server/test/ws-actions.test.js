@@ -12,7 +12,10 @@ import { buildLineup } from './helpers.js';
 import { legalAction } from './ws-fixtures.js';
 
 let server;
-before(async () => { server = await startServer(); });
+// These tests play a game as fast as the server answers, three messages a
+// step from one socket, which is well over the per-socket limit meant for
+// people clicking. The limit has its own test in ws-hardening.
+before(async () => { server = await startServer({ WS_MAX_MESSAGES_PER_SECOND: '1000000' }); });
 after(async () => { await server.stop(); });
 
 /** Two players in a freshly started game (phase sp_roll, home to act). */
@@ -41,6 +44,23 @@ describe('client-supplied game setup', () => {
         const started = (await away.next('game_state')).state;
         assert.equal(started.phase, 'sp_roll');
         assert.ok(!started.gameLog.some(line => /Series Game/.test(line)));
+        home.close();
+        away.close();
+    });
+});
+
+describe('runner movements', () => {
+    test('every state an action produces carries the movement list, even an empty one', async () => {
+        // The client animates exactly this list when the field is there and
+        // works the movements out for itself only when it is not.
+        const { home, away } = await startGame();
+        assert.equal('runnerMovements' in home.latestState(), false, 'a state sent on join has no list');
+
+        home.action({ type: 'ROLL_STARTERS' });
+        for (const client of [home, away]) {
+            const message = await client.next('game_state');
+            assert.deepEqual(message.runnerMovements, [], 'nobody moves on the starting-pitcher roll');
+        }
         home.close();
         away.close();
     });

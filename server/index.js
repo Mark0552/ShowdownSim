@@ -16,6 +16,11 @@
  *   server -> client
  *     joined, waiting                  the join was accepted; no game yet
  *     game_state { state, turn, runnerMovements? }
+ *                                      runnerMovements is sent with every
+ *                                      state an action produced and is the
+ *                                      whole list to animate, even when
+ *                                      empty; a state sent on (re)join has
+ *                                      no such field
  *     draft_waiting, draft_ready_update, draft_state, draft_complete,
  *     set_lineup_update                the draft-mode counterparts
  *     player_left, player_joined       the opponent's connection came or went
@@ -34,7 +39,7 @@ import { createServer } from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import cors from 'cors';
 import { createClient } from '@supabase/supabase-js';
-import { initializeGame, processAction, whoseTurn } from './engine/index.js';
+import { initializeGame, applyAction, whoseTurn } from './engine/index.js';
 import { computeRunnerMovements } from './engine/movements.js';
 import {
     initializeDraft, applyDraftPick, isDraftComplete, whoseDraftTurn,
@@ -241,7 +246,9 @@ app.get('/', (req, res) => {
 });
 
 app.get('/health', (req, res) => {
-    res.json({ ok: true, rooms: rooms.size, uptime: process.uptime() });
+    // `persistence` is false when the server runs without the Supabase
+    // service key: it answers, but saves and restores nothing.
+    res.json({ ok: true, rooms: rooms.size, uptime: process.uptime(), persistence: !!supabase });
 });
 
 const server = createServer(app);
@@ -684,8 +691,11 @@ async function joinRoom(conn, room, { userId, role, lineupData }) {
 
     if (!room.state) {
         if (room.mode === 'draft') {
-            // Pre-draft: waiting for both players to mark ready.
+            // Pre-draft: waiting for both players to mark ready. Whoever is
+            // already waiting learns the opponent is here now, not only once
+            // they ready up.
             send(ws, { type: 'draft_waiting', ready: room.draftReady, players: room.players.size });
+            room.broadcast({ type: 'player_joined', userId }, userId);
         } else {
             send(ws, { type: 'waiting', message: 'Waiting for opponent...' });
         }
@@ -741,35 +751,6 @@ function settingLineupView(state, role) {
     const view = { ...state };
     delete view[`${opponent}Lineup`];
     return view;
-}
-
-/**
- * Rebuild a validated lineup submission from server data. The submission
- * decides only what the set-lineup screen lets a player change: fielding
- * positions, batting order and rotation order. Every card comes from the
- * card pool and the starter/bench split from the draft, so a modified client
- * can neither alter a card's stats nor start a hitter it drafted to the
- * bench at a fifth of the cost.
- */
-function canonicalDraftLineup(submitted, current, draftTeam, cards) {
-    const byId = new Map(cards.map(card => [card.id, card]));
-    const benchIds = new Set(draftTeam.benchHitters);
-    const slots = submitted.slots.map((slot) => {
-        const card = byId.get(slot.card.id);
-        const onBench = slot.assignedPosition === 'bench';
-        if (card.type === 'hitter' && onBench !== benchIds.has(card.id)) {
-            throw new Error(onBench
-                ? `${card.name} was drafted as a starter and cannot be moved to the bench`
-                : `${card.name} was drafted to the bench and cannot start`);
-        }
-        return {
-            card,
-            assignedPosition: slot.assignedPosition,
-            battingOrder: slot.battingOrder ?? null,
-            isBackup: onBench,
-        };
-    });
-    return { ...current, slots };
 }
 
 function fetchGameRow(gameId) {
@@ -961,14 +942,16 @@ function handleDraftAction(ws, action, userId, room) {
             rejectAction(ws, 'Lineup already submitted');
             return;
         }
-        const cards = getAllCards();
-        const draftTeam = room.state.draft[role];
+        // The validator returns the lineup rebuilt from the server's own
+        // data: cards from the pool, starter or bench from the draft. Only
+        // positions, batting order and rotation order are the submission's.
         let lineup;
         try {
-            const validated = validateSubmittedLineup(action.lineup, draftTeam, cards);
-            lineup = canonicalDraftLineup(validated, room.state[lineupKey], draftTeam, cards);
+            lineup = validateSubmittedLineup(action.lineup, room.state.draft[role], getAllCards());
         } catch (e) {
-            send(ws, { type: 'error', message: e.message });
+            // The seat stays open for a corrected lineup, so this is a
+            // refusal, not the end of the connection.
+            rejectAction(ws, e.message);
             return;
         }
         room.state = {
@@ -1106,13 +1089,12 @@ function startPlayFromSubmittedLineups(room) {
 
 // Valid actions per game phase. The sender is always the side whoseTurn()
 // names for the phase, so each list holds only that side's actions:
-// pre_atbat belongs to the offence and therefore has no DEFENSIVE_SUB.
+// pre_atbat belongs to the offence and therefore has no defensive change.
 const VALID_ACTIONS = {
     'sp_roll':           ['ROLL_STARTERS'],
-    'defense_setup':     ['DEFENSE_SETUP_COMMIT', 'POSITION_SWAP'],
+    'defense_setup':     ['DEFENSE_SETUP_COMMIT'],
     'pre_atbat':         ['PINCH_HIT', 'PINCH_RUN', 'SKIP_SUB', 'USE_ICON', 'STEAL'],
-    'defense_sub':       ['PITCHING_CHANGE', 'DEFENSIVE_SUB', 'DEFENSE_SETUP_COMMIT', 'POSITION_SWAP', 'SKIP_SUB', 'USE_ICON', 'INTENTIONAL_WALK', 'ROLL_PITCH'],
-    'ibb_decision':      ['INTENTIONAL_WALK', 'SKIP_IBB', 'ROLL_PITCH', 'USE_ICON'],
+    'defense_sub':       ['PITCHING_CHANGE', 'DEFENSE_SETUP_COMMIT', 'SKIP_SUB', 'USE_ICON', 'INTENTIONAL_WALK', 'ROLL_PITCH'],
     'bunt_decision':     ['SAC_BUNT', 'SKIP_BUNT'],
     'pitch':             ['ROLL_PITCH', 'USE_ICON'],
     'swing':             ['ROLL_SWING'],
@@ -1136,7 +1118,6 @@ const VALID_ACTIONS = {
 const USE_ICON_BY_PHASE = {
     'pre_atbat':    ['SB'],
     'defense_sub':  ['RP'],
-    'ibb_decision': ['RP'],
     'pitch':        ['RP'],
 };
 
@@ -1199,40 +1180,40 @@ function handleAction(conn, msg) {
         console.log(`Ignored invalid action '${actionType}' for phase '${room.state.phase}' (likely race condition)`);
         return;
     }
-    // Two engine handlers take a card id from the message on trust. Here,
-    // where the sender is known, the card has to be the sender's own.
-    const ownTeam = playerRole === 'home' ? room.state.homeTeam : room.state.awayTeam;
     const iconsHere = USE_ICON_BY_PHASE[room.state.phase];
     if (actionType === 'USE_ICON' && iconsHere) {
         // A pre-pitch icon is spent by the sender's pitcher or one of their
         // batters, and that card must carry it. Usage is counted per card
         // id, so a made-up id would otherwise be a fresh icon every time.
+        // Here, where the sender is known, the card has to be their own.
+        const ownTeam = playerRole === 'home' ? room.state.homeTeam : room.state.awayTeam;
         const holder = [ownTeam?.pitcher, ...(ownTeam?.lineup || [])].find(p => p && p.cardId === action.cardId);
         if (!iconsHere.includes(action.icon) || !holder?.icons?.includes(action.icon)) {
             console.log(`Ignored USE_ICON '${String(action.icon)}' in phase '${room.state.phase}' (game ${room.gameId})`);
             return;
         }
     }
-    // DEFENSIVE_SUB changes whichever team's bench holds the named card, so
-    // only the sender's own bench may be named: otherwise the defence could
-    // swap players in and out of the offence's lineup.
-    if (actionType === 'DEFENSIVE_SUB' && !ownTeam?.bench?.some(p => p.cardId === action.benchCardId)) {
-        console.log(`Ignored DEFENSIVE_SUB by ${playerRole} for a card not on their bench (game ${room.gameId})`);
-        return;
-    }
 
     // Process the action (server rolls the dice). Engine handlers return a
     // new state and room.state is only replaced on success, so a handler
     // that throws leaves the game where it was.
     const oldState = room.state;
-    let newState;
+    let result;
     try {
-        newState = processAction(oldState, action);
+        result = applyAction(oldState, action);
     } catch (err) {
         console.error(`Action '${actionType}' failed in phase '${oldState.phase}' (game ${room.gameId}):`, err);
         send(ws, { type: 'error', message: 'That action could not be processed.' });
         return;
     }
+    // The engine refused it (a substitute who may not enter yet, a runner
+    // who cannot go, a stale click). The game has not moved, so there is
+    // nothing to broadcast or save: only the sender hears about it.
+    if (result.refusal !== null) {
+        rejectAction(ws, result.refusal || 'That action is not available right now.');
+        return;
+    }
+    const newState = result.state;
     room.state = newState;
 
     // Compute runner movements for client animation

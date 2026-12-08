@@ -42,9 +42,8 @@ function team(prefix: string, over: Partial<TeamState> = {}): TeamState {
         bullpen: [], bench: [],
         currentBatterIndex: 0,
         runsPerInning: [0],
-        hits: 0,
         usedPlayers: [], iconUsage: {},
-        inningsPitched: 0, pitcherEntryInning: 1,
+        pitcherEntryInning: 1,
         totalInfieldFielding: 8, totalOutfieldFielding: 6, catcherArm: 3,
         batterStats: {}, pitcherStats: {},
         ...over,
@@ -328,7 +327,7 @@ describe('scoreboard during a scoring roll', () => {
     const homeRun = makeState({
         phase: 'pitch', lastRoll: 20, lastRollType: 'swing', lastPitchRoll: 2, lastPitchTotal: 6, lastSwingRoll: 20,
         lastOutcome: 'HR', rollSequence: 2, score: { home: 0, away: 1 },
-        awayTeam: team('a', { currentBatterIndex: 1, runsPerInning: [1], hits: 1 }),
+        awayTeam: team('a', { currentBatterIndex: 1, runsPerInning: [1] }),
     });
 
     it.each([

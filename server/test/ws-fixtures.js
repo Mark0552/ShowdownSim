@@ -67,7 +67,6 @@ export function legalAction(state) {
         }
         case 'pre_atbat':
         case 'defense_sub': return { type: 'SKIP_SUB' };
-        case 'ibb_decision': return { type: 'SKIP_IBB' };
         case 'bunt_decision': return { type: 'SKIP_BUNT' };
         case 'pitch': return { type: 'ROLL_PITCH' };
         case 'swing': return { type: 'ROLL_SWING' };

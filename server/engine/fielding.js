@@ -52,8 +52,9 @@ const SIMILAR_GROUPS = [
     new Set(['LF', 'CF', 'RF', 'LF-RF']),// outfielders interchangeable
 ];
 
-/** Does the card list this exact position (or LF/RF for LF-RF slot)? */
-function cardCanPlayNatively(card, position) {
+/** Does the card list this exact position (or LF/RF for LF-RF slot)?
+ *  `position` is a position name, not a slot key: normalize "LF-RF-2" first. */
+export function cardCanPlayNatively(card, position) {
     const positions = card.positions || [];
     if (position === 'LF-RF') {
         return positions.some(p => p.position === 'LF' || p.position === 'RF' || p.position === 'LF-RF');

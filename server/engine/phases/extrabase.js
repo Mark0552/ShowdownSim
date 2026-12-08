@@ -7,6 +7,7 @@ import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { OUTFIELD_POSITIONS, gIconEligible } from '../fielding.js';
 import { addBatterStat } from '../stats.js';
 import { advanceBatter, scoreRuns, finishPlay } from './baserunning.js';
+import { refuse } from '../refusal.js';
 
 export function checkExtraBaseEligible(state, outcome) {
     const bases = state.bases;
@@ -78,18 +79,23 @@ export function handleSendRunners(state, action) {
     if (!Array.isArray(sentIds)) return state;
     if (sentIds.length === 0) return handleHoldRunners(state);
 
+    // Holding is said by sending nobody. A list that names only runners who
+    // may not go is a mistake, not a decision to hold: the offer stays open.
     const sent = eligible.filter(e => sentIds.includes(e.runnerId));
-    if (sent.length === 0) return handleHoldRunners(state);
+    if (sent.length === 0) return state;
 
     // A runner cannot take a base that is still occupied: the runner ahead
     // of him has to be sent too, otherwise the throw handler would write
     // him over that runner.
     const sentRunnerIds = new Set(sent.map(e => e.runnerId));
-    const blocked = sent.some(e => {
+    const blocked = sent.find(e => {
         const occupant = e.toBase === 'home' ? null : state.bases[e.toBase];
         return occupant && !sentRunnerIds.has(occupant);
     });
-    if (blocked) return state;
+    if (blocked) {
+        const ahead = eligible.find(e => e.runnerId === state.bases[blocked.toBase]);
+        refuse(`${blocked.runnerName} cannot go unless ${ahead ? ahead.runnerName : 'the runner ahead of him'} goes too`);
+    }
 
     const logs = sent.map(r => `${r.runnerName} sent for ${r.toBase}`);
     return { ...state, phase: 'extra_base', extraBaseEligible: sent, gameLog: [...state.gameLog, ...logs] };
@@ -112,29 +118,35 @@ export function handleExtraBaseThrow(state, action) {
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     let fieldingTeam = { ...state[fieldingSide] };
 
-    const roll = rollD20();
     let ofFielding = fieldingTeam.totalOutfieldFielding;
     let goldGloveUsed = false;
 
     // G icon — defense chooses which player's G to use (must be an outfielder
-    // for extra-base throws, AND on-card at their assigned position).
+    // for extra-base throws, AND on-card at their assigned position). A
+    // glove that cannot be used refuses the throw, before the die is rolled:
+    // the sender asked for this throw with +10, not for the bare one.
     if (action.goldGloveCardId) {
         const gPlayer = fieldingTeam.lineup.find(p => p.cardId === action.goldGloveCardId);
         const gPos = gPlayer ? (gPlayer.assignedPosition || '').replace(/-\d+$/, '') : '';
-        if (gPlayer
-            && playerHasIcon(gPlayer, 'G')
-            && canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
-            && OUTFIELD_POSITIONS.includes(gPos)
-            && gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            ofFielding += 10;
-            goldGloveUsed = true;
-            fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
+        if (!gPlayer
+            || !playerHasIcon(gPlayer, 'G')
+            || !canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
+            || !OUTFIELD_POSITIONS.includes(gPos)
+            || !gIconEligible(gPlayer, gPlayer.assignedPosition)) {
+            refuse('That Gold Glove cannot be used on this throw');
         }
+        ofFielding += 10;
+        goldGloveUsed = true;
+        fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
     }
 
+    const roll = rollD20();
     const defenseTotal = roll + ofFielding;
     // Defense must BEAT the target. Ties go to runner.
     const safe = !(defenseTotal > target.targetWithBonuses);
+    // Every line that reports this throw carries the die: the client counts
+    // a fielding roll by the d20(N) in the log.
+    const throwMath = `d20(${roll})+OF(${ofFielding})=${defenseTotal}`;
 
     const bases = { ...state.bases };
     const logs = [];
@@ -159,10 +171,10 @@ export function handleExtraBaseThrow(state, action) {
     if (safe) {
         if (target.toBase === 'home') {
             scored.push(target.runnerId);
-            logs.push(`${target.runnerName} scores! Spd ${target.targetWithBonuses} vs d20(${roll})+OF(${ofFielding})=${defenseTotal}`);
+            logs.push(`${target.runnerName} scores! Spd ${target.targetWithBonuses} vs ${throwMath}`);
         } else {
             bases[target.toBase] = runnerIdAtFromBase[target.fromBase];
-            logs.push(`${target.runnerName} advances to ${target.toBase}! Target ${target.targetWithBonuses} vs ${defenseTotal}`);
+            logs.push(`${target.runnerName} advances to ${target.toBase}! Target ${target.targetWithBonuses} vs ${throwMath}`);
         }
     } else {
         outs++;
@@ -171,9 +183,9 @@ export function handleExtraBaseThrow(state, action) {
         if (target.toBase === 'third' && otherHomeRunner) {
             // The home runner scores even if this out is the 3rd out
             scored.push(otherHomeRunner.runnerId);
-            logs.push(`${target.runnerName} thrown out at 3rd, but ${otherHomeRunner.runnerName}'s run still scores!`);
+            logs.push(`${target.runnerName} thrown out at 3rd, but ${otherHomeRunner.runnerName}'s run still scores! Target ${target.targetWithBonuses} vs ${throwMath}`);
         } else {
-            logs.push(`${target.runnerName} thrown out! Target ${target.targetWithBonuses} vs d20(${roll})+OF(${ofFielding})=${defenseTotal}`);
+            logs.push(`${target.runnerName} thrown out! Target ${target.targetWithBonuses} vs ${throwMath}`);
         }
         // Target's from-base was already cleared by the pre-clear above.
     }

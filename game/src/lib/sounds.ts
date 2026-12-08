@@ -94,10 +94,6 @@ export function queueSound(name: string, delayMs: number = 0) {
     if (!busy) processQueue();
 }
 
-export function playSoundDelayed(name: string, delayMs: number) {
-    queueSound(name, delayMs);
-}
-
 let preloaded = false;
 export function preloadSounds() {
     if (preloaded) return;

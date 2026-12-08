@@ -13,7 +13,7 @@
 
 import assert from 'node:assert/strict';
 import { processAction, initializeGame, allCards, HOME, AWAY } from './helpers.js';
-import { legalActions, checkInvariants, mulberry32, randomLineup, STEAL_STRICT } from './atbat-fuzz.js';
+import { legalActions, checkInvariants, newTracker, mulberry32, randomLineup, STEAL_STRICT } from './atbat-fuzz.js';
 import { __setRollQueue, __rollQueueLength } from '../engine/dice.js';
 import { validPossible, cardCanPlaySlotNatively } from '../engine/defense.js';
 import { computeFieldingTotals, getFieldingFromSlot } from '../engine/fielding.js';
@@ -135,14 +135,6 @@ export function legalActionsWithSubs(state, rand, options = {}) {
 
     if (state.phase === 'defense_sub') {
         add({ type: 'DEFENSE_SETUP_COMMIT', alignment: solveAlignment(state, rand, rand() < 0.6) }, 0.3);
-        // The two older single-step actions the server still accepts.
-        const [slotA, slotB] = shuffled(rand, FIELD_SLOTS);
-        add({ type: 'POSITION_SWAP', slotA, slotB }, 0.08);
-        for (const sub of eligibleBench(state, field)) {
-            const action = { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: pick(rand, FIELD_SLOTS) };
-            if (rand() < 0.3) action.lineupSlot = Math.floor(rand() * 9);
-            add(action, 0.08);
-        }
     }
     return out;
 }
@@ -211,13 +203,7 @@ export function playGameWithSubs(seed, options = {}) {
     let state = initializeGame(lineupWithBench(rand), lineupWithBench(rand), HOME, AWAY);
     const initialHitters = {};
     for (const key of ['homeTeam', 'awayTeam']) initialHitters[key] = state[key].lineup.length + state[key].bench.length;
-    // The shape checkInvariants keeps its running totals in (see newTracker
-    // in atbat-fuzz.js, which is not exported).
-    const tracker = {
-        orderOffset: { homeTeam: 0, awayTeam: 0 },
-        outsInField: { homeTeam: 0, awayTeam: 0 },
-        responsible: {},
-    };
+    const tracker = newTracker();
     let actions = 0;
 
     try {
