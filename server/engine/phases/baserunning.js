@@ -1,5 +1,7 @@
 /**
- * Core baserunning: applyResult, advanceBatter, endHalfInning.
+ * Core baserunning: applyResult, plus the steps every play shares — scoring
+ * runs (scoreRuns), deciding what follows a resolved play (finishPlay),
+ * advanceBatter and endHalfInning.
  */
 
 import { addBatterStat, addPitcherStat, updateWLTracker } from '../stats.js';
@@ -12,15 +14,13 @@ import { checkExtraBaseEligible } from './extrabase.js';
 export function applyResult(state, outcome, batterId) {
     const bases = { ...state.bases };
     let outs = state.outs;
-    let runs = 0;
     const logs = [];
-    const side = state.halfInning === 'top' ? 'away' : 'home';
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     const batter = state[battingSide].lineup[state[battingSide].currentBatterIndex];
     let halfInningClean = state.halfInningClean;
 
-    // Track which runners score so we can credit them with R stat
+    // Who crosses the plate on this result, lead runner first
     const runnersScored = [];
 
     switch (outcome) {
@@ -40,19 +40,13 @@ export function applyResult(state, outcome, batterId) {
             const gbOptions = buildGbOptions(state, bases);
 
             if (!gbOptions.canDP && !gbOptions.canHoldRunners && !gbOptions.canHoldThird && !gbOptions.canForceHome) {
-                // No runners or no special options — simple GB out at 1st
+                // Every base situation with a runner on offers one of these
+                // options, so this is the bases-empty groundout at 1st.
                 outs++;
-                if (bases.third) { runs++; runnersScored.push(bases.third); logs.push('Runner scores from 3rd on groundout'); }
-                if (bases.second) { bases.third = bases.second; bases.second = null; }
                 break;
             }
 
             // Enter gb_decision phase — outs NOT incremented yet (decision determines who is out)
-            const battingTeam = { ...state[battingSide] };
-            const rpi = [...battingTeam.runsPerInning];
-            while (rpi.length < state.inning) rpi.push(0);
-            battingTeam.runsPerInning = rpi;
-
             return {
                 ...state,
                 outs, // unchanged — no premature out
@@ -60,7 +54,6 @@ export function applyResult(state, outcome, batterId) {
                 phase: 'gb_decision',
                 gbOptions,
                 gameLog: [...state.gameLog, `Ground Ball — defense decides...`],
-                [battingSide]: battingTeam,
             };
         }
 
@@ -72,7 +65,7 @@ export function applyResult(state, outcome, batterId) {
         case 'W':
             if (bases.first) {
                 if (bases.second) {
-                    if (bases.third) { runs++; runnersScored.push(bases.third); logs.push('Runner scores on walk'); }
+                    if (bases.third) { runnersScored.push(bases.third); logs.push('Runner scores on walk'); }
                     bases.third = bases.second;
                 }
                 bases.second = bases.first;
@@ -82,7 +75,7 @@ export function applyResult(state, outcome, batterId) {
             break;
 
         case 'S': {
-            if (bases.third) { runs++; runnersScored.push(bases.third); logs.push('Runner scores from third'); }
+            if (bases.third) { runnersScored.push(bases.third); logs.push('Runner scores from third'); }
             bases.third = bases.second || null;
             bases.second = bases.first || null;
             bases.first = batterId;
@@ -92,7 +85,7 @@ export function applyResult(state, outcome, batterId) {
 
         case 'SPlus': {
             // S+ = regular single, then batter auto-steals 2nd if open
-            if (bases.third) { runs++; runnersScored.push(bases.third); logs.push('Runner scores from third'); }
+            if (bases.third) { runnersScored.push(bases.third); logs.push('Runner scores from third'); }
             bases.third = bases.second || null;
             bases.second = bases.first || null;
             bases.first = batterId;
@@ -106,8 +99,8 @@ export function applyResult(state, outcome, batterId) {
         }
 
         case 'DB': {
-            if (bases.third) { runs++; runnersScored.push(bases.third); }
-            if (bases.second) { runs++; runnersScored.push(bases.second); }
+            if (bases.third) { runnersScored.push(bases.third); }
+            if (bases.second) { runnersScored.push(bases.second); }
             if (bases.first) { bases.third = bases.first; }
             else { bases.third = null; }
             bases.second = batterId;
@@ -117,9 +110,9 @@ export function applyResult(state, outcome, batterId) {
         }
 
         case 'TR': {
-            if (bases.third) { runs++; runnersScored.push(bases.third); }
-            if (bases.second) { runs++; runnersScored.push(bases.second); }
-            if (bases.first) { runs++; runnersScored.push(bases.first); }
+            if (bases.third) { runnersScored.push(bases.third); }
+            if (bases.second) { runnersScored.push(bases.second); }
+            if (bases.first) { runnersScored.push(bases.first); }
             bases.third = batterId;
             bases.second = null;
             bases.first = null;
@@ -128,11 +121,11 @@ export function applyResult(state, outcome, batterId) {
         }
 
         case 'HR': {
-            if (bases.third) { runs++; runnersScored.push(bases.third); }
-            if (bases.second) { runs++; runnersScored.push(bases.second); }
-            if (bases.first) { runs++; runnersScored.push(bases.first); }
-            runs++; runnersScored.push(batterId); // batter scores too
-            if (runs > 1) logs.push(`${runs}-run homer!`);
+            if (bases.third) { runnersScored.push(bases.third); }
+            if (bases.second) { runnersScored.push(bases.second); }
+            if (bases.first) { runnersScored.push(bases.first); }
+            runnersScored.push(batterId); // batter scores too
+            if (runnersScored.length > 1) logs.push(`${runnersScored.length}-run homer!`);
             else logs.push('Solo home run!');
             bases.first = null; bases.second = null; bases.third = null;
             halfInningClean = false;
@@ -141,20 +134,12 @@ export function applyResult(state, outcome, batterId) {
     }
 
     const isHit = ['S', 'SPlus', 'DB', 'TR', 'HR'].includes(outcome);
-    const isOut = ['SO', 'GB', 'FB', 'PU'].includes(outcome);
     if (isHit) halfInningClean = false;
 
-    const newScore = { ...state.score };
-    newScore[side] += runs;
-
     let battingTeam = { ...state[battingSide] };
-    const rpi = [...battingTeam.runsPerInning];
-    while (rpi.length < state.inning) rpi.push(0);
-    rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + runs;
-    battingTeam.runsPerInning = rpi;
     if (isHit) battingTeam.hits = (battingTeam.hits || 0) + 1;
 
-    // Record batter stats
+    // Record batter stats (R and RBI are credited by scoreRuns below)
     // PA = every plate appearance; AB excludes walks, sac bunts, sac flies
     battingTeam = addBatterStat(battingTeam, batterId, 'pa');
     const isAB = !['W', 'SAC'].includes(outcome); // walks and sac bunts don't count as AB
@@ -168,10 +153,6 @@ export function applyResult(state, outcome, batterId) {
     if (outcome === 'S' || outcome === 'SPlus') battingTeam = addBatterStat(battingTeam, batterId, 'tb', 1);
     // S+ auto-steal: batter is now on 2nd → credit a stolen base
     if (outcome === 'SPlus' && bases.second === batterId) battingTeam = addBatterStat(battingTeam, batterId, 'sb');
-    if (runs > 0) battingTeam = addBatterStat(battingTeam, batterId, 'rbi', runs);
-    for (const runnerId of runnersScored) {
-        battingTeam = addBatterStat(battingTeam, runnerId, 'r');
-    }
 
     // Track outs recorded by current pitcher for IP credit
     const outsThisPlay = outs - state.outs;
@@ -187,7 +168,6 @@ export function applyResult(state, outcome, batterId) {
     if (outcome === 'W') fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcherId, 'bb');
     if (outcome === 'SO') fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcherId, 'so');
     if (outcome === 'HR') fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcherId, 'hr');
-    if (runs > 0) fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcherId, 'r', runs);
 
     // If S+ actually advanced the batter to 2nd, that auto-steal counts as
     // their one allowed steal for this trip to the bases.
@@ -195,33 +175,116 @@ export function applyResult(state, outcome, batterId) {
         ? [...(state.runnersAlreadyStole || []), batterId]
         : (state.runnersAlreadyStole || []);
 
-    let newState = {
-        ...state, bases, outs, score: newScore, pendingDpResult: null, halfInningClean,
+    const newState = scoreRuns({
+        ...state, bases, outs, pendingDpResult: null, halfInningClean,
         runnersAlreadyStole,
         gameLog: [...state.gameLog, ...logs],
         [battingSide]: battingTeam,
         [fieldingSide]: fieldingTeamUpdated,
+    }, runnersScored, { batterId });
+
+    // Extra bases are only offered while the half-inning and the game go on
+    if (newState.outs < 3 && !isWalkOff(newState)) {
+        const extraBaseEligible = checkExtraBaseEligible(newState, outcome);
+        if (extraBaseEligible) {
+            return { ...newState, phase: 'extra_base_offer', extraBaseEligible };
+        }
+    }
+
+    return finishPlay(newState);
+}
+
+/**
+ * Score runs for the team at bat: the line score, R for every runner in
+ * `runnerIds` (the batter himself on a home run), RBI for the batter, the
+ * runs charged to the responsible pitchers and the win/loss tracker.
+ *
+ * A run is charged to the pitcher who was pitching when that runner reached
+ * base, not to whoever is pitching when he scores.
+ * state.runnerResponsiblePitcher ({ [runnerCardId]: pitcherCardId } for the
+ * runners currently on base) records that, and this function keeps it
+ * current: scorers and runners put out drop out, and a runner with no entry
+ * reached base on this play, against the pitcher on the mound. Pass the
+ * state with the bases as the play left them.
+ *
+ * Call it for every completed plate appearance, even with no runners
+ * scoring: besides the pitcher map it opens the inning's line-score cell,
+ * which is how the scoreboard shows a team has batted in that inning.
+ *
+ * options.batterId: who gets the RBI; options.rbi: false when the runs
+ * score without an RBI being credited.
+ */
+export function scoreRuns(state, runnerIds, { batterId = null, rbi = true } = {}) {
+    const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
+    const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
+    const side = state.halfInning === 'top' ? 'away' : 'home';
+    const runs = runnerIds.length;
+
+    let battingTeam = { ...state[battingSide] };
+    const rpi = [...battingTeam.runsPerInning];
+    while (rpi.length < state.inning) rpi.push(0);
+    rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + runs;
+    battingTeam.runsPerInning = rpi;
+
+    let fieldingTeam = state[fieldingSide];
+    const currentPitcherId = fieldingTeam.pitcher.cardId;
+    const responsible = state.runnerResponsiblePitcher || {};
+    for (const runnerId of runnerIds) {
+        battingTeam = addBatterStat(battingTeam, runnerId, 'r');
+        // No entry: the batter himself (home run), or a runner nobody
+        // recorded. Either way the run belongs to the pitcher on the mound.
+        fieldingTeam = addPitcherStat(fieldingTeam, responsible[runnerId] ?? currentPitcherId, 'r');
+    }
+    if (runs > 0 && rbi && batterId) battingTeam = addBatterStat(battingTeam, batterId, 'rbi', runs);
+
+    const runnerResponsiblePitcher = {};
+    for (const runnerId of [state.bases.first, state.bases.second, state.bases.third]) {
+        if (runnerId) runnerResponsiblePitcher[runnerId] = responsible[runnerId] ?? currentPitcherId;
+    }
+
+    const scored = {
+        ...state,
+        score: { ...state.score, [side]: state.score[side] + runs },
+        [battingSide]: battingTeam,
+        [fieldingSide]: fieldingTeam,
+        runnerResponsiblePitcher,
     };
+    return runs > 0 ? updateWLTracker(scored, state.score.home, state.score.away) : scored;
+}
 
-    // Update W/L tracker if runs scored
-    if (runs > 0) {
-        newState = updateWLTracker(newState, state.score.home, state.score.away);
+/** The home team has taken the lead in the bottom of the 9th or later. */
+function isWalkOff(state) {
+    return state.inning >= 9 && state.halfInning === 'bottom' && state.score.home > state.score.away;
+}
+
+/**
+ * Final state of a finished game. Innings pitched are normally banked by
+ * endHalfInning, which a walk-off never reaches, so the pitcher on the mound
+ * is credited here with the outs he recorded in the unfinished half-inning.
+ */
+function gameOver(state, winnerId, logLine) {
+    const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
+    let fieldingTeam = state[fieldingSide];
+    const unbankedOuts = fieldingTeam.outsRecordedByCurrentPitcher || 0;
+    if (unbankedOuts > 0) {
+        fieldingTeam = addPitcherStat(fieldingTeam, fieldingTeam.pitcher.cardId, 'ip', unbankedOuts);
+        fieldingTeam = { ...fieldingTeam, outsRecordedByCurrentPitcher: 0 };
     }
+    return {
+        ...state, [fieldingSide]: fieldingTeam,
+        phase: 'game_over', isOver: true, winnerId,
+        gameLog: [...state.gameLog, logLine],
+    };
+}
 
-    if (outs >= 3) return endHalfInning(newState);
-
-    // Walk-off check
-    if (state.inning >= 9 && state.halfInning === 'bottom' && newScore.home > newScore.away) {
-        return { ...newState, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...newState.gameLog, 'Walk-off! Home team wins!'] };
-    }
-
-    // Extra base eligibility
-    const extraBaseEligible = checkExtraBaseEligible(newState, outcome);
-    if (extraBaseEligible && extraBaseEligible.length > 0) {
-        return { ...newState, phase: 'extra_base_offer', extraBaseEligible };
-    }
-
-    return advanceBatter(newState);
+/**
+ * What follows a fully resolved play: the next half-inning after a third
+ * out, the end of the game on a walk-off, otherwise the next batter.
+ */
+export function finishPlay(state, walkOffLog = 'Walk-off! Home team wins!') {
+    if (state.outs >= 3) return endHalfInning(state);
+    if (isWalkOff(state)) return gameOver(state, state.homeTeam.userId, walkOffLog);
+    return advanceBatter(state);
 }
 
 export function advanceBatter(state) {
@@ -237,10 +300,20 @@ export function advanceBatter(state) {
     });
 }
 
-export function endHalfInning(state) {
+/**
+ * End the half-inning after the third out.
+ *
+ * `batterCompleted` says whether the batter at the plate finished his plate
+ * appearance on this play. It is false when the third out is made on the
+ * bases mid plate appearance (a caught stealing): that batter has not had
+ * his turn, so he leads off the team's next turn at bat.
+ */
+export function endHalfInning(state, { batterCompleted = true } = {}) {
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     const battingTeam = { ...state[battingSide] };
-    battingTeam.currentBatterIndex = (battingTeam.currentBatterIndex + 1) % 9;
+    if (batterCompleted) {
+        battingTeam.currentBatterIndex = (battingTeam.currentBatterIndex + 1) % 9;
+    }
 
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     let fieldingTeam = { ...state[fieldingSide] };
@@ -252,8 +325,10 @@ export function endHalfInning(state) {
     fieldingTeam = addPitcherStat(fieldingTeam, pitcherId, 'ip', outsForCurrentPitcher);
     fieldingTeam.outsRecordedByCurrentPitcher = 0; // reset for next half-inning
 
-    // CY icon check — 1-2-3 inning increases effective IP by 1
-    if (state.halfInningClean && playerHasIcon(fieldingTeam.pitcher, 'CY')) {
+    // CY icon check — 1-2-3 inning increases effective IP by 1. The pitcher
+    // must have recorded all three outs himself: a reliever who enters a
+    // clean inning to get the last out has not thrown a 1-2-3 inning.
+    if (state.halfInningClean && outsForCurrentPitcher === 3 && playerHasIcon(fieldingTeam.pitcher, 'CY')) {
         const pitcher = fieldingTeam.pitcher;
         if (canUseIcon(fieldingTeam, pitcher.cardId, 'CY')) {
             fieldingTeam = recordIconUse(fieldingTeam, pitcher.cardId, 'CY');
@@ -266,14 +341,18 @@ export function endHalfInning(state) {
 
     if (state.halfInning === 'top') {
         if (state.inning >= 9 && state.score.home > state.score.away) {
-            return { ...s, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...s.gameLog, `Game Over! Home team wins ${state.score.home}-${state.score.away}`] };
+            return gameOver(s, state.homeTeam.userId, `Game Over! Home team wins ${state.score.home}-${state.score.away}`);
         }
+        // pendingDpResult / pendingExtraBaseResult / pendingStealResult are
+        // deliberately carried over: the client still has to show the play
+        // that ended the half-inning. The next pitch clears them.
         const bottomState = {
             ...s, halfInning: 'bottom', outs: 0, bases: { first: null, second: null, third: null },
-            pendingDpResult: null, extraBaseEligible: null, pendingExtraBaseResult: null,
+            extraBaseEligible: null,
             iconPrompt: null, halfInningClean: true, icon20UsedThisInning: false, gbOptions: null,
-            pendingSteal: null, pendingStealResult: null, matchupLogged: false,
+            pendingSteal: null, matchupLogged: false,
             stealUsedThisPreAtBat: false, runnersAlreadyStole: [],
+            runnerResponsiblePitcher: {},
             // RP bonus is per-pitcher and only applies while that pitcher is on
             // the mound. A new half-inning means a new pitcher (the other team's),
             // so always reset. Leaving the home pitcher's +3 lingering caused
@@ -288,7 +367,7 @@ export function endHalfInning(state) {
 
     if (state.inning >= 9 && state.score.home !== state.score.away) {
         const winner = state.score.home > state.score.away ? state.homeTeam.userId : state.awayTeam.userId;
-        return { ...s, phase: 'game_over', isOver: true, winnerId: winner, gameLog: [...s.gameLog, `Game Over! ${state.score.away}-${state.score.home}`] };
+        return gameOver(s, winner, `Game Over! ${state.score.away}-${state.score.home}`);
     }
 
     const away = { ...s.awayTeam, runsPerInning: [...s.awayTeam.runsPerInning] };
@@ -301,15 +380,17 @@ export function endHalfInning(state) {
         ...s, awayTeam: away, homeTeam: home,
         inning: state.inning + 1, halfInning: 'top',
         outs: 0, bases: { first: null, second: null, third: null },
-        pendingDpResult: null, extraBaseEligible: null, pendingExtraBaseResult: null,
+        // Pending fielding results are carried over, as at the top→bottom boundary.
+        extraBaseEligible: null,
         iconPrompt: null, halfInningClean: true, icon20UsedThisInning: false,
         // Same as the top→bottom boundary: RP bonus belongs to the activating
         // pitcher only. New half-inning, new pitcher, fresh slate. The old
         // condition (rpActiveInning === inning+1) was never true anyway since
         // rpActiveInning is set to the inning the icon fired in.
         controlModifier: 0, rpActivePitcherId: null, gbOptions: null,
-        pendingSteal: null, pendingStealResult: null, matchupLogged: false,
+        pendingSteal: null, matchupLogged: false,
         stealUsedThisPreAtBat: false, runnersAlreadyStole: [],
+        runnerResponsiblePitcher: {},
         gameLog: [...s.gameLog, `--- Top of ${state.inning + 1} ---`],
     };
     // Half-inning boundary — check if defense needs to set alignment first.

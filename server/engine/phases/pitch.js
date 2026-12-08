@@ -2,14 +2,14 @@
  * Pitch and swing phase handlers.
  */
 
-import { rollD20, resolveChart, getRollSequence } from '../dice.js';
+import { rollD20, resolveChart } from '../dice.js';
 import { getPostResultIcons } from './resultIcons.js';
 import { applyResult } from './baserunning.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 
 export function handlePitch(state, action) {
-    // Allow rolling pitch directly from defense_sub or ibb_decision (skips bunt if not eligible)
-    if (state.phase === 'defense_sub' || state.phase === 'ibb_decision') {
+    // Allow rolling pitch directly from defense_sub (skips bunt if not eligible)
+    if (state.phase === 'defense_sub') {
         const bases = state.bases;
         const canBunt = state.outs < 2 && (bases.first || bases.second) && !bases.third;
         if (canBunt) return state; // must go through bunt decision first
@@ -17,17 +17,20 @@ export function handlePitch(state, action) {
     }
     if (state.phase !== 'pitch') return state;
 
-    // If useIcon20 flag is set, activate the 20 icon inline before rolling
+    // The 20 icon is spent together with the pitch it applies to: +3 for
+    // this roll only, once per half-inning. It is kept out of
+    // controlModifier, which carries the RP bonus for the rest of the inning.
+    let icon20Bonus = 0;
     if (action?.useIcon20) {
         const fSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
         const fTeam = state[fSide];
         const p = fTeam.pitcher;
         if (playerHasIcon(p, '20') && canUseIcon(fTeam, p.cardId, '20') && !state.icon20UsedThisInning) {
             const updatedTeam = recordIconUse(fTeam, p.cardId, '20');
+            icon20Bonus = 3;
             state = {
                 ...state,
                 [fSide]: updatedTeam,
-                controlModifier: (state.controlModifier || 0) + 3,
                 icon20UsedThisInning: true,
                 gameLog: [...state.gameLog, `20 icon: +3 control for this pitch`],
             };
@@ -53,12 +56,10 @@ export function handlePitch(state, action) {
     // Fatigue: current inning the pitcher is IN (not completed) vs effective IP
     const inningsPitching = state.inning - (fieldingTeam.pitcherEntryInning || 1) + 1;
     const fatiguePenalty = Math.max(0, inningsPitching - effectiveIp);
-    // RP bonus only applies if this pitcher is the one who activated it
-    let controlMod = state.controlModifier || 0;
-    if (controlMod > 0 && state.rpActivePitcherId && state.rpActivePitcherId !== pitcher.cardId) {
-        // RP bonus is +3; strip it since this pitcher didn't activate it
-        controlMod = Math.max(0, controlMod - 3);
-    }
+    // controlModifier is the RP bonus of the pitcher on the mound: a pitching
+    // change and the end of the half-inning both reset it to 0.
+    const inningBonus = state.controlModifier || 0;
+    const controlMod = inningBonus + icon20Bonus;
     const effectiveControl = Math.max(0, baseControl - fatiguePenalty + controlMod);
     const total = roll + effectiveControl;
     const usePitcherChart = total > batter.onBase;
@@ -70,13 +71,6 @@ export function handlePitch(state, action) {
     if (controlMod > 0) controlStr += ` + ${controlMod}(icon)`;
     logs.push(`Pitch: ${controlStr} = ${total} vs OB ${batter.onBase} -> ${chartOwner}'s chart`);
 
-    // After the pitch, strip the 20 icon's +3 (it only applies to one pitch)
-    // If RP is also active, controlMod includes both (+6); strip only the 20 portion (+3)
-    let newControlModifier = controlMod;
-    if (state.icon20UsedThisInning && controlMod > 0) {
-        newControlModifier = Math.max(0, controlMod - 3);
-    }
-
     return {
         ...state,
         phase: 'swing',
@@ -87,7 +81,7 @@ export function handlePitch(state, action) {
         lastOutcome: null,
         lastSwingRoll: 0,
         fatiguePenalty,
-        controlModifier: newControlModifier,
+        controlModifier: inningBonus,
         pendingDpResult: null,
         extraBaseEligible: null,
         pendingExtraBaseResult: null,
@@ -96,7 +90,6 @@ export function handlePitch(state, action) {
         outsBeforeSwing: state.outs,
         lastRoll: roll,
         lastRollType: 'pitch',
-        rollSequence: getRollSequence(),
         gameLog: [...state.gameLog, ...logs],
     };
 }
@@ -124,7 +117,6 @@ export function handleSwing(state) {
         lastOutcome: outcome,
         lastRoll: roll,
         lastRollType: 'swing',
-        rollSequence: getRollSequence(),
         gameLog: [...state.gameLog, `Swing: ${roll} -> ${names[outcome] || outcome}`],
     };
 

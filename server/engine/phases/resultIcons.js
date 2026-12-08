@@ -1,10 +1,10 @@
 /**
- * Post-result icon handlers (K, HR, V, S) and pre-pitch icons (SB, 20, RP).
+ * Post-result icon handlers (K, HR, V, S) and pre-pitch icons (SB, RP).
  */
 
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { applyResult } from './baserunning.js';
-import { handleSkipSub } from './substitutions.js';
+import { enterPreAtBat, handleSkipSub } from './substitutions.js';
 import { addBatterStat } from '../stats.js';
 
 /** Bump iconChangeSequence so the client briefly freezes the lineup highlight
@@ -54,7 +54,7 @@ export function getPostResultIcons(state, outcome) {
 export function handleUseIcon(state, action) {
     const { cardId, icon } = action;
 
-    if (state.phase === 'pre_atbat' || state.phase === 'defense_sub' || state.phase === 'pitch' || state.phase === 'ibb_decision') {
+    if (state.phase === 'pre_atbat' || state.phase === 'defense_sub' || state.phase === 'pitch') {
         return handlePrePitchIcon(state, action);
     }
 
@@ -130,84 +130,79 @@ export function handleSkipIcons(state) {
         }
     }
 
-    // Bump rollSequence so the client freezes display while applyResult advances the batter
+    // Bump iconChangeSequence so the client freezes display while applyResult advances the batter
     return applyResult({ ...state, iconPrompt: null, iconChangeSequence: bumpIconChange(state) }, state.lastOutcome, batter.cardId);
 }
 
 export function handlePrePitchIcon(state, action) {
     const { cardId, icon } = action;
-
-    if (icon === 'SB') {
-        const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-        let team = recordIconUse(state[battingSide], cardId, 'SB');
-        const bases = { ...state.bases };
-        const logs = [];
-
-        if (bases.second === cardId && !bases.third) {
-            bases.third = bases.second; bases.second = null;
-            team = addBatterStat(team, cardId, 'sb');
-            logs.push(`${findPlayerName(team, cardId)} steals third! (SB icon)`);
-        } else if (bases.first === cardId && !bases.second) {
-            bases.second = bases.first; bases.first = null;
-            team = addBatterStat(team, cardId, 'sb');
-            logs.push(`${findPlayerName(team, cardId)} steals second! (SB icon)`);
-        }
-
-        if (logs.length === 0) {
-            for (const base of ['first', 'second']) {
-                const rId = bases[base];
-                if (!rId) continue;
-                const runner = team.lineup.find(p => p.cardId === rId);
-                if (runner && playerHasIcon(runner, 'SB') && canUseIcon(team, runner.cardId, 'SB')) {
-                    const nextBase = base === 'first' ? 'second' : 'third';
-                    if (!bases[nextBase]) {
-                        team = recordIconUse(team, runner.cardId, 'SB');
-                        bases[nextBase] = rId; bases[base] = null;
-                        team = addBatterStat(team, runner.cardId, 'sb');
-                        logs.push(`${runner.name} steals ${nextBase}! (SB icon)`);
-                        break;
-                    }
-                }
-            }
-        }
-
-        let newState = { ...state, [battingSide]: team, bases, gameLog: [...state.gameLog, ...logs] };
-        return handleSkipSub(newState);
-    }
-
-    if (icon === '20') {
-        const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
-        let team = recordIconUse(state[fieldingSide], cardId, '20');
-        let newState = {
-            ...state, [fieldingSide]: team,
-            controlModifier: (state.controlModifier || 0) + 3,
-            icon20UsedThisInning: true,
-        };
-        newState.gameLog = [...state.gameLog, `20 icon: +3 control for this pitch`];
-        return { ...newState, phase: 'pitch', subPhaseStep: null };
-    }
-
-    if (icon === 'RP') {
-        if (state.inning <= 6) return state;
-        const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
-        // RP is once per pitcher per game
-        if (!canUseIcon(state[fieldingSide], cardId, 'RP')) return state;
-        let team = recordIconUse(state[fieldingSide], cardId, 'RP');
-        let newState = {
-            ...state, [fieldingSide]: team,
-            controlModifier: (state.controlModifier || 0) + 3,
-            rpActiveInning: state.inning,
-            rpActiveTeam: state.halfInning === 'top' ? 'home' : 'away',
-            rpActivePitcherId: team.pitcher.cardId,
-        };
-        newState.gameLog = [...state.gameLog, `RP icon: +3 control for this inning`];
-        return { ...newState, phase: 'pitch', subPhaseStep: null };
-    }
-
+    // The 20 icon is not handled here: it is spent together with the pitch
+    // it applies to (ROLL_PITCH with useIcon20).
+    if (icon === 'SB') return useSbIcon(state, cardId);
+    if (icon === 'RP') return useRpIcon(state, cardId);
     return state;
 }
 
-export function findPlayerName(team, cardId) {
-    const p = team.lineup.find(p => p.cardId === cardId);
-    return p ? p.name : 'Runner';
+/** SB icon from the pre-at-bat menu: the named runner takes the next base
+ *  without a throw. */
+function useSbIcon(state, cardId) {
+    // pre_atbat is the only pre-pitch phase in which the offense acts; in
+    // the others the sender is the defense, who must not spend this icon.
+    if (state.phase !== 'pre_atbat') return state;
+    if (state.stealUsedThisPreAtBat) return state;
+    if ((state.runnersAlreadyStole || []).includes(cardId)) return state;
+
+    const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
+    let team = state[battingSide];
+    const runner = team.lineup.find(p => p.cardId === cardId);
+    if (!runner || !playerHasIcon(runner, 'SB') || !canUseIcon(team, cardId, 'SB')) return state;
+
+    const bases = { ...state.bases };
+    let stolen;
+    if (bases.second === cardId && !bases.third) {
+        bases.third = cardId; bases.second = null; stolen = 'third';
+    } else if (bases.first === cardId && !bases.second) {
+        bases.second = cardId; bases.first = null; stolen = 'second';
+    } else {
+        return state;
+    }
+
+    team = recordIconUse(team, cardId, 'SB');
+    team = addBatterStat(team, cardId, 'sb');
+    // Same bookkeeping as a steal resolved through STEAL + USE SB: this is
+    // the pre-at-bat's one steal and the runner's one steal for this trip.
+    return enterPreAtBat({
+        ...state, [battingSide]: team, bases,
+        stealUsedThisPreAtBat: true,
+        runnersAlreadyStole: [...(state.runnersAlreadyStole || []), cardId],
+        gameLog: [...state.gameLog, `${runner.name} steals ${stolen}! (SB icon)`],
+    });
+}
+
+/** RP icon: +3 control for the current pitcher for the rest of the inning. */
+function useRpIcon(state, cardId) {
+    // Phases in which the defense acts before the pitch.
+    if (state.phase !== 'defense_sub' && state.phase !== 'pitch') return state;
+    if (state.inning <= 6) return state;
+
+    const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
+    const pitcher = state[fieldingSide].pitcher;
+    // The icon belongs to the pitcher on the mound; usage is tracked per
+    // card, so any other id would dodge the once-per-game limit.
+    if (cardId !== pitcher.cardId) return state;
+    if (!playerHasIcon(pitcher, 'RP') || !canUseIcon(state[fieldingSide], pitcher.cardId, 'RP')) return state;
+
+    const team = recordIconUse(state[fieldingSide], pitcher.cardId, 'RP');
+    const activated = {
+        ...state, [fieldingSide]: team,
+        controlModifier: (state.controlModifier || 0) + 3,
+        rpActiveInning: state.inning,
+        rpActiveTeam: state.halfInning === 'top' ? 'home' : 'away',
+        rpActivePitcherId: pitcher.cardId,
+        gameLog: [...state.gameLog, `RP icon: +3 control for this inning`],
+    };
+    // From the defense's pre-pitch menu the icon ends that menu the way
+    // SKIP_SUB does, so the offense still gets its bunt decision. Used in
+    // the pitch phase it changes nothing but the control.
+    return state.phase === 'defense_sub' ? handleSkipSub(activated) : activated;
 }

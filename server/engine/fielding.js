@@ -171,12 +171,3 @@ export function buildRoster(team) {
     }
     return roster;
 }
-
-/** Recompute the team's fieldingAt + roster fields. Call after any substitution. */
-export function rebuildAlignment(team) {
-    return {
-        ...team,
-        fieldingAt: buildFieldingAt(team),
-        roster: buildRoster(team),
-    };
-}
