@@ -47,7 +47,17 @@ export function handlePinchHit(state, action) {
     if (benchIdx === -1) return state;
 
     const idx = action.lineupIndex ?? team.currentBatterIndex;
+    if (!Number.isInteger(idx) || idx < 0 || idx >= lineup.length) return state;
     const oldPlayer = lineup[idx];
+
+    // Replacing a player who is on base is a pinch-run: the substitute has
+    // to take over the base along with the lineup spot, or the base would
+    // keep naming a card that has left the game.
+    const occupiedBase = ['first', 'second', 'third'].find(b => state.bases[b] === oldPlayer.cardId);
+    if (occupiedBase) {
+        return handlePinchRun(state, { type: 'PINCH_RUN', base: occupiedBase, benchCardId: action.benchCardId });
+    }
+
     const newPlayer = { ...bench[benchIdx] };
 
     // Backup player entry rule (unified)
@@ -182,31 +192,28 @@ export function handlePinchRun(state, action) {
         return { ...state, gameLog: [...state.gameLog, backupRejection(battingSide === 'homeTeam')] };
     }
 
-    // Find the runner in the lineup and swap them out
+    // Find the runner in the lineup and swap them out. A runner is always a
+    // lineup player; without his lineup spot there is nowhere to put the
+    // substitute, so the bench player is not spent.
     const lineup = [...team.lineup];
     const lineupIdx = lineup.findIndex(p => p.cardId === runnerCardId);
-    let oldPlayerName = runnerCardId;
-    let oldPlayerForArchive = null;
-    if (lineupIdx >= 0) {
-        const oldPlayer = lineup[lineupIdx];
-        oldPlayerName = oldPlayer.name;
-        oldPlayerForArchive = oldPlayer;
-        // New runner inherits the lineup spot AND the original's defensive position.
-        newRunner.assignedPosition = oldPlayer.assignedPosition;
-        const slot = oldPlayer.assignedPosition || '';
-        const normalized = slot.replace(/-\d+$/, '');
-        const isCatcher = normalized === 'C';
-        const rawFielding = getFieldingFromSlot(newRunner.positions || [], slot);
-        newRunner.fielding = isCatcher ? 0 : rawFielding;
-        newRunner.arm = isCatcher ? rawFielding : 0;
-        lineup[lineupIdx] = newRunner;
-    }
+    if (lineupIdx === -1) return state;
+    const oldPlayer = lineup[lineupIdx];
+    // New runner inherits the lineup spot AND the original's defensive position.
+    newRunner.assignedPosition = oldPlayer.assignedPosition;
+    const slot = oldPlayer.assignedPosition || '';
+    const normalized = slot.replace(/-\d+$/, '');
+    const isCatcher = normalized === 'C';
+    const rawFielding = getFieldingFromSlot(newRunner.positions || [], slot);
+    newRunner.fielding = isCatcher ? 0 : rawFielding;
+    newRunner.arm = isCatcher ? rawFielding : 0;
+    lineup[lineupIdx] = newRunner;
 
     bench.splice(benchIdx, 1);
     team.lineup = lineup;
     team.bench = bench;
     team.usedPlayers = [...team.usedPlayers, runnerCardId];
-    if (oldPlayerForArchive) archivePlayer(team, oldPlayerForArchive);
+    archivePlayer(team, oldPlayer);
 
     const newBases = { ...state.bases, [base]: newRunner.cardId };
 
@@ -220,7 +227,7 @@ export function handlePinchRun(state, action) {
         ...state,
         [battingSide]: team,
         bases: newBases,
-        gameLog: [...state.gameLog, `${newRunner.name} pinch-runs for ${oldPlayerName} at ${base}`],
+        gameLog: [...state.gameLog, `${newRunner.name} pinch-runs for ${oldPlayer.name} at ${base}`],
     };
 }
 
