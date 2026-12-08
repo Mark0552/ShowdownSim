@@ -109,6 +109,27 @@ export default function AlignmentEditor({
     const nativePossible = useMemo(() => validPossible(nativePool), [nativePool]);
 
     const pickedCard = pickedCardId ? byId.get(pickedCardId) : null;
+    /** The lineup slot the picked card holds, or undefined when it was
+     *  picked from the bench. */
+    const pickedSlot = pickedCardId
+        ? (Object.keys(alignment).find(k => alignment[k] === pickedCardId) as SlotKey | undefined)
+        : undefined;
+
+    /** Would tapping this cell with the picked card stage a problem? A swap
+     *  moves two cards, so both moves count: the picked card into the
+     *  target, and the target's card into the picked card's old slot (a
+     *  card going to the bench is never a problem). A backup who may not
+     *  enter yet is a problem wherever he would end up on the field. */
+    const swapIsBad = (targetSlot: SlotKey | null, targetCard: PlayerSlot | undefined): boolean => {
+        if (!pickedCard) return false;
+        const cannotEnter = (c: PlayerSlot) => origBenchIds.has(c.cardId) && !!c.isBackup && !backupsAllowed;
+        if (targetSlot) {
+            if (penaltyForAssignment(pickedCard.positions, targetSlot) < 0 || cannotEnter(pickedCard)) return true;
+            return !!pickedSlot && !!targetCard && penaltyForAssignment(targetCard.positions, pickedSlot) < 0;
+        }
+        if (!pickedSlot || !targetCard) return false;
+        return penaltyForAssignment(targetCard.positions, pickedSlot) < 0 || cannotEnter(targetCard);
+    };
 
     // Where each card will bat once the change is accepted. A substitute
     // does not take the field position's spot: the server gives him the
@@ -260,13 +281,33 @@ export default function AlignmentEditor({
 
     const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
+    // The out-of-position slots by name ("C", "C and SS"), for the messages.
+    const oopNames = [...new Set(oopSlots.map(s => s.replace(/-\d+$/, '')))];
+    const oopList = oopNames.length > 1
+        ? `${oopNames.slice(0, -1).join(', ')} and ${oopNames[oopNames.length - 1]}`
+        : oopNames[0] ?? '';
+
     // Headline status — biggest message at the top so the user knows
-    // immediately whether they MUST fix something or have free rein.
+    // immediately whether they MUST fix something or have free rein. It
+    // names the slots, so it still says what to do once the user has
+    // scrolled away from the red cells.
     const headlineStatus = !nativePossible
         ? { kind: 'info' as const, text: 'No native arrangement possible — align however you want.' }
         : oopSlots.length > 0
-            ? { kind: 'warn' as const, text: 'You must play a fully native arrangement. Fix the highlighted positions before accepting.' }
+            ? {
+                kind: 'warn' as const,
+                text: `${oopList} ${oopNames.length > 1 ? 'are' : 'is'} out of position. A fully native defense is possible, so fix it before accepting.`,
+            }
             : null;
+
+    // Why ACCEPT is greyed out, spelled out next to it (a title tooltip
+    // never shows on a phone). Not while the opponent is away: the button
+    // itself then reads WAITING FOR OPPONENT.
+    const acceptBlockedReason = !isMyTurn ? null
+        : !canAccept ? `Fix ${oopList} first`
+            : backupIssues.length > 0 ? `${backupIssues[0].name} can't enter yet`
+                : requiresChange && !hasChanges ? 'No changes yet'
+                    : null;
 
     return (
         <div className="ae-root" onClick={handleRootClick}>
@@ -308,9 +349,7 @@ export default function AlignmentEditor({
                             onMouseEnter={(id) => !pickedCardId && queueHover(id)}
                             onMouseLeave={() => queueHover(null)}
                             dropHighlight={pickedCardId !== null && pickedCardId !== cardId}
-                            dragPenalty={pickedCard && pickedCardId !== cardId
-                                ? penaltyForAssignment(pickedCard.positions, slot)
-                                : 0}
+                            dropBad={pickedCardId !== cardId && swapIsBad(slot, card)}
                         />
                     );
                 })}
@@ -335,7 +374,11 @@ export default function AlignmentEditor({
                                 onClick={() => handleCellClick(null, card.cardId)}
                                 onMouseEnter={(id) => !pickedCardId && queueHover(id)}
                                 onMouseLeave={() => queueHover(null)}
-                                dropHighlight={pickedCardId !== null && pickedCardId !== card.cardId}
+                                // Bench-to-bench is not a swap (it re-picks),
+                                // so bench cells are targets only for a card
+                                // picked from the field.
+                                dropHighlight={pickedSlot !== undefined}
+                                dropBad={pickedSlot !== undefined && swapIsBad(null, card)}
                             />
                         );
                     })
@@ -356,6 +399,7 @@ export default function AlignmentEditor({
             </div>
 
             <div className="ae-actions" onClick={(e) => e.stopPropagation()}>
+                {acceptBlockedReason && <span className="ae-actions-reason">{acceptBlockedReason}</span>}
                 {allowCancel && onCancel && (
                     <button className="ae-cancel" onClick={onCancel}>Cancel</button>
                 )}
@@ -363,7 +407,6 @@ export default function AlignmentEditor({
                     className="ae-accept"
                     onClick={commit}
                     disabled={!canAccept || backupIssues.length > 0 || !isMyTurn || (requiresChange && !hasChanges)}
-                    title={requiresChange && !hasChanges ? 'Fix the OOP slots before accepting' : undefined}
                 >
                     {isMyTurn ? 'ACCEPT DEFENSE' : 'WAITING FOR OPPONENT…'}
                 </button>
@@ -376,7 +419,7 @@ const ORDINAL_SUFFIX = ['TH', 'ST', 'ND', 'RD', 'TH', 'TH', 'TH', 'TH', 'TH', 'T
 
 function SlotCell({
     slot, card, displaced, blocked, isPicked, battingSpot,
-    dropHighlight, dragPenalty = 0,
+    dropHighlight, dropBad,
     onClick, onMouseEnter, onMouseLeave,
 }: {
     slot: SlotKey | null;
@@ -386,8 +429,10 @@ function SlotCell({
     isPicked?: boolean;
     /** For a substitute coming off the bench: the spot (1-9) he will bat in. */
     battingSpot?: number;
+    /** A card is picked and tapping this cell would swap with it. */
     dropHighlight?: boolean;
-    dragPenalty?: number;
+    /** ...and that swap would put someone out of position (or a backup in too early). */
+    dropBad?: boolean;
     onClick: () => void;
     onMouseEnter?: (cardId: string) => void;
     onMouseLeave?: () => void;
@@ -396,7 +441,17 @@ function SlotCell({
     // which carry the player's live slot's effective values and would read 0
     // for any newly-moved player). Effective = raw + penalty.
     const penalty = card && slot ? penaltyForAssignment(card.positions, slot) : 0;
-    const posLabel = slot ? (slot as string).replace(/-\d+$/, '') : 'BENCH';
+    const slotPos = slot ? (slot as string).replace(/-\d+$/, '') : null;
+    const positionNames = (card?.positions || []).map(p => p.position);
+    const shortPositions = positionNames.join('/') || 'DH';
+    // A bench card's label says what he can play (the section heading
+    // already says BENCH); a slot's label is the slot.
+    const posLabel = slotPos ?? (card ? shortPositions : 'BENCH');
+    // Phone cells have no room for the "eligible:" line, so a lineup card
+    // gets a short "plays ..." line only when he can play something other
+    // than the slot he is in (an out-of-position player, a utility man).
+    const playsOnlyHere = !slotPos || positionNames.every(p => p === slotPos
+        || (slotPos === 'LF-RF' && (p === 'LF' || p === 'RF')));
     const rawFld = card && slot ? rawFieldingForAssignment(card.positions, slot) : 0;
     const effFld = card && slot ? rawFld + penalty : 0;
     const effFldLabel = card && slot ? (effFld >= 0 ? `+${effFld}` : `${effFld}`) : '';
@@ -409,8 +464,8 @@ function SlotCell({
         displaced ? 'ae-cell-displaced' : '',
         blocked ? 'ae-cell-blocked' : '',
         isPicked ? 'ae-cell-picked' : '',
-        dropHighlight && !isPicked ? 'ae-cell-droptarget' : '',
-        dragPenalty < 0 && !isPicked ? 'ae-cell-dropbad' : '',
+        dropHighlight && !dropBad && !isPicked ? 'ae-cell-droptarget' : '',
+        dropHighlight && dropBad && !isPicked ? 'ae-cell-dropbad' : '',
     ].filter(Boolean).join(' ');
 
     return (
@@ -434,6 +489,7 @@ function SlotCell({
             <div className="ae-cell-bottom">
                 {card && <div className="ae-cell-name" title={card.name}>{card.name}</div>}
                 {card && <div className="ae-cell-nat">eligible: {nativePositions}</div>}
+                {card && !playsOnlyHere && <div className="ae-cell-plays">plays {shortPositions}</div>}
                 {battingSpot !== undefined && (
                     <div className="ae-cell-bats">BATS {battingSpot}{ORDINAL_SUFFIX[battingSpot % 10]}</div>
                 )}

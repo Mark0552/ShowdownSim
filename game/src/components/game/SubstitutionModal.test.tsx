@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import SubstitutionModal from './SubstitutionModal';
 import { loadCards } from '../../data/cardData';
@@ -115,29 +115,80 @@ describe('card pool for the popups', () => {
     });
 });
 
-describe('card popup on a narrow screen', () => {
+describe('card popups', () => {
     const card = {
         id: 'sub', name: 'Sub Hitter', team: 'Team', cardNum: 1, edition: 'UL', year: '04',
         expansion: 'Base', points: 100, onBase: 10, speed: 12, positions: [], hand: 'R', icons: [],
         chart: { SO: null, GB: null, FB: null, W: null, S: null, SPlus: null, DB: null, TR: null, HR: null },
         imagePath: '', type: 'hitter',
     };
+    const popup = () => document.querySelector('.card-tooltip');
+    // The bench row (the swap preview repeats the name once it is picked).
+    const benchRow = () => document.querySelector('.sm-player-row') as HTMLButtonElement;
 
-    it('stays open when the pointer moves from the row onto the backdrop', async () => {
+    /** jsdom has no matchMedia; the modal uses it to tell the phone layout. */
+    function setPhoneLayout(phone: boolean) {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: phone && query.includes('max-width'), media: query, onchange: null,
+            addEventListener: () => {}, removeEventListener: () => {},
+            addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+        }));
+    }
+
+    async function renderPinchHit() {
         vi.mocked(loadCards).mockResolvedValueOnce({ hitters: [], pitchers: [], all: [card] } as never);
         render(<SubstitutionModal state={makeState({ inning: 8, awayTeam: makeTeam('a', { bench: [makeHitter('sub')] }) })}
             myRole="away" initialTab="PH" onAction={vi.fn()} onClose={vi.fn()} />);
         await act(async () => { await Promise.resolve(); });
+    }
 
-        fireEvent.mouseEnter(row('sub'));
-        const backdrop = document.querySelector('.ct-backdrop');
-        expect(backdrop).not.toBeNull();
-        fireEvent.mouseLeave(row('sub'), { relatedTarget: backdrop });
-        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
 
-        // Leaving for anything else still closes it, as on desktop.
-        fireEvent.mouseLeave(row('sub'), { relatedTarget: document.body });
-        expect(document.querySelector('.card-tooltip')).toBeNull();
+    it('opens on desktop only after the pointer rests on a row', async () => {
+        setPhoneLayout(false);
+        await renderPinchHit();
+        vi.useFakeTimers();
+
+        // Passing over a row on the way down the list shows nothing.
+        fireEvent.mouseEnter(benchRow());
+        act(() => { vi.advanceTimersByTime(200); });
+        fireEvent.mouseLeave(benchRow(), { relatedTarget: document.body });
+        act(() => { vi.advanceTimersByTime(400); });
+        expect(popup()).toBeNull();
+
+        fireEvent.mouseEnter(benchRow());
+        act(() => { vi.advanceTimersByTime(400); });
+        expect(popup()).not.toBeNull();
+
+        // Moving onto the popup keeps it; leaving for anything else closes it.
+        fireEvent.mouseLeave(benchRow(), { relatedTarget: popup() });
+        expect(popup()).not.toBeNull();
+        fireEvent.mouseLeave(benchRow(), { relatedTarget: document.body });
+        expect(popup()).toBeNull();
+    });
+
+    it('does not pop up when a row is tapped on the phone; the card button opens it', async () => {
+        setPhoneLayout(true);
+        await renderPinchHit();
+        vi.useFakeTimers();
+
+        // A tap fires mouseenter and click.
+        fireEvent.mouseEnter(benchRow());
+        fireEvent.click(benchRow());
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(popup()).toBeNull();
+        expect(benchRow().className).toContain('active');
+
+        fireEvent.click(screen.getByLabelText("Show sub's card"));
+        expect(popup()).not.toBeNull();
+        // Tapping elsewhere in the list does not close it; its backdrop does.
+        fireEvent.mouseLeave(benchRow(), { relatedTarget: document.body });
+        expect(popup()).not.toBeNull();
+        fireEvent.click(document.querySelector('.ct-backdrop')!);
+        expect(popup()).toBeNull();
     });
 });
 

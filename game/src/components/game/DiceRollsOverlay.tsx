@@ -4,11 +4,19 @@ interface DiceRollsOverlayProps {
     gameLog: string[];
     homeName: string;
     awayName: string;
+    /** The viewer's side, marked "(you)" in its heading. */
+    myRole?: Side;
     onClose: () => void;
 }
 
 type Side = 'home' | 'away';
-interface ParsedRoll { roll: number; type: 'Pitch' | 'Swing' | 'Bunt' | 'Fielding'; side: Side; }
+type RollType = 'Pitch' | 'Swing' | 'Bunt' | 'Fielding';
+interface ParsedRoll { roll: number; type: RollType; side: Side; }
+
+/** Both sides list their roll types in this order, so they line up for
+ *  comparison (first appearance put one side's PITCH beside the other's
+ *  SWING). */
+const ROLL_ORDER: readonly RollType[] = ['Pitch', 'Swing', 'Bunt', 'Fielding'];
 
 /** Walk the game log and extract every d20 roll, tagging each with which
  *  side made it based on the current half-inning context.
@@ -68,13 +76,15 @@ function mean(arr: number[]): number {
 
 /** Dice rolls breakdown overlay — parses the game log, shows each player's
  *  rolls by type and their averages. */
-export default function DiceRollsOverlay({ gameLog, homeName, awayName, onClose }: DiceRollsOverlayProps) {
+export default function DiceRollsOverlay({ gameLog, homeName, awayName, myRole, onClose }: DiceRollsOverlayProps) {
     const rolls = parseRolls(gameLog);
     const home = summaryForSide(rolls, 'home');
     const away = summaryForSide(rolls, 'away');
 
+    // Each side at least 280px wide: two fit side by side on desktop, and
+    // on the phone they stack instead of squeezing into ~140px columns.
     const renderSide = (label: string, sum: ReturnType<typeof summaryForSide>) => (
-        <div style={{ flex: 1, minWidth: 0, padding: 12 }}>
+        <div className="dice-rolls-side" style={{ flex: '1 1 280px', minWidth: 0, padding: 12 }}>
             <div style={{ color: '#d4a018', fontSize: 16, fontWeight: 'bold', marginBottom: 6, borderBottom: '1px solid #d4a01840', paddingBottom: 4 }}>
                 {label}
             </div>
@@ -84,16 +94,19 @@ export default function DiceRollsOverlay({ gameLog, homeName, awayName, onClose 
             {Object.keys(sum.byType).length === 0 ? (
                 <div style={{ color: '#6a8aba', fontSize: 11, fontStyle: 'italic' }}>No rolls yet</div>
             ) : (
-                Object.entries(sum.byType).map(([type, arr]) => (
-                    <div key={type} style={{ marginBottom: 10 }}>
-                        <div style={{ color: '#d4a018', fontSize: 11, letterSpacing: 1, marginBottom: 2 }}>
-                            {type.toUpperCase()} <span style={{ color: '#8aade0' }}>({arr.length}) &nbsp;avg <span style={{ color: '#fff' }}>{mean(arr).toFixed(2)}</span></span>
+                ROLL_ORDER.filter(type => sum.byType[type]).map(type => {
+                    const arr = sum.byType[type];
+                    return (
+                        <div key={type} style={{ marginBottom: 10 }}>
+                            <div className="dice-rolls-type" style={{ color: '#d4a018', fontSize: 11, letterSpacing: 1, marginBottom: 2, whiteSpace: 'nowrap' }}>
+                                {type.toUpperCase()} <span style={{ color: '#8aade0' }}>({arr.length}) &nbsp;avg <span style={{ color: '#fff' }}>{mean(arr).toFixed(2)}</span></span>
+                            </div>
+                            <div style={{ color: '#eee', fontFamily: 'Consolas, monospace', fontSize: 11, lineHeight: 1.5, wordBreak: 'break-word' }}>
+                                {arr.join(', ')}
+                            </div>
                         </div>
-                        <div style={{ color: '#eee', fontFamily: 'Consolas, monospace', fontSize: 11, lineHeight: 1.5, wordBreak: 'break-word' }}>
-                            {arr.join(', ')}
-                        </div>
-                    </div>
-                ))
+                    );
+                })
             )}
         </div>
     );
@@ -106,8 +119,8 @@ export default function DiceRollsOverlay({ gameLog, homeName, awayName, onClose 
             </div>
             <div className="overlay-panel-body">
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {renderSide(`AWAY — ${awayName || 'Away'}`, away)}
-                    {renderSide(`HOME — ${homeName || 'Home'}`, home)}
+                    {renderSide(`AWAY — ${awayName || 'Away'}${myRole === 'away' ? ' (you)' : ''}`, away)}
+                    {renderSide(`HOME — ${homeName || 'Home'}${myRole === 'home' ? ' (you)' : ''}`, home)}
                 </div>
             </div>
         </div>

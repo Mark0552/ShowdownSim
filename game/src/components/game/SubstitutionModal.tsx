@@ -9,7 +9,7 @@
  * Only opens during pre_atbat / defense_sub (rule: no subs after pitch roll).
  */
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import type { GameState, GameAction, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import type { Card } from '../../types/cards';
 import { canBackupEnter } from '../../lib/fielding';
@@ -76,16 +76,35 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
         for (const c of cardsList) m.set(c.id, c);
         return m;
     }, [cardsList]);
-    const showCard = (cardId: string) => {
+    // Card popups: on the desktop layout a row opens its card after a
+    // 400ms hover (an instant popup flashed a big card over the rows
+    // while the pointer moved down the list). On the phone a tap fires
+    // mouseenter too, so picking a row also popped a full-screen card over
+    // the modal; there hover does nothing and each row's card button
+    // (.sm-row-info) opens the card on purpose.
+    const hoverPopups = useDesktopLayout();
+    const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const cancelHover = () => {
+        if (hoverTimerRef.current) { clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null; }
+    };
+    useEffect(() => cancelHover, []);
+    const openCard = (cardId: string) => {
+        cancelHover();
         const c = cardsMap.get(cardId);
         if (c) setHoveredCard(c);
     };
-    const hideCard = () => setHoveredCard(null);
-    // On narrow screens the popup comes with a full-screen backdrop, which
-    // appears under a pointer that is still on the row. Leaving the row into
-    // the popup must not close it, or with a mouse it would shut as soon as
-    // it opened; there the backdrop and the popup's × dismiss it.
+    const showCard = (cardId: string) => {
+        if (!hoverPopups) return;
+        cancelHover();
+        hoverTimerRef.current = setTimeout(() => openCard(cardId), 400);
+    };
+    const hideCard = () => { cancelHover(); setHoveredCard(null); };
+    // Leaving a row closes its hover popup. Leaving the row into the popup
+    // (or its backdrop, which can appear under the pointer) must not, or
+    // the popup would shut as soon as it opened. A popup opened with the
+    // card button is closed by its own backdrop and ×.
     const leaveCard = (e?: { relatedTarget?: EventTarget | null }) => {
+        if (!hoverPopups) return;
         const to = e?.relatedTarget;
         if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
         hideCard();
@@ -102,7 +121,7 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
     // Pinch hitters and runners come off the batting side's bench, and the
     // server refuses a backup who is not yet allowed in.
     const backupsBlocked = !canBackupEnter(state.inning, state.halfInning, myRole === 'home');
-    const tabProps = { showCard, hideCard: leaveCard, backupsBlocked };
+    const tabProps = { showCard, hideCard: leaveCard, openCard, backupsBlocked };
     // Header title reflects the specific action — the action bar now opens
     // each sub type (PH / PR / PC / DS) directly via its own button, so the
     // tabs row from the old combined-SUBSTITUTIONS UI is gone. Falls back
@@ -114,18 +133,47 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
         <ModalFrame title={headerTitle} onClose={onClose} bodyClassName="mf-body-default sm-body">
             {tab === 'PH' && <PinchHitTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
             {tab === 'PR' && <PinchRunTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
-            {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} showCard={showCard} hideCard={leaveCard} />}
+            {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} showCard={showCard} hideCard={leaveCard} openCard={openCard} />}
             {tab === 'DS' && <DefensiveSubTab state={state} myRole={myRole} team={myTeam} onAction={onAction} onClose={onClose} />}
             {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
         </ModalFrame>
     );
 }
 
-/** hideCard is the row's mouseleave handler; it gets the event so it can
- *  tell a pointer moving onto the popup from one leaving for elsewhere. */
+/** showCard / hideCard are the row's mouseenter / mouseleave handlers
+ *  (hideCard gets the event so it can tell a pointer moving onto the popup
+ *  from one leaving for elsewhere); openCard is the card button's tap. */
 interface HoverProps {
     showCard: (cardId: string) => void;
     hideCard: (e?: { relatedTarget?: EventTarget | null }) => void;
+    openCard: (cardId: string) => void;
+}
+
+const NARROW = '(max-width: 899px)';
+
+/** True on the desktop layout (900px and wider), live across resizes. */
+function useDesktopLayout(): boolean {
+    const [narrow, setNarrow] = useState(() =>
+        typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(NARROW).matches);
+    useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+        const mq = window.matchMedia(NARROW);
+        const handler = (e: MediaQueryListEvent) => setNarrow(e.matches);
+        mq.addEventListener('change', handler);
+        return () => mq.removeEventListener('change', handler);
+    }, []);
+    return !narrow;
+}
+
+/** The phone's way to read a row's card (hidden on desktop, where hovering
+ *  the row does it). A sibling of the row: a button cannot hold a button. */
+function CardInfoButton({ player, openCard }: { player: PlayerSlot; openCard?: (cardId: string) => void }) {
+    if (!openCard) return null;
+    return (
+        <button className="sm-row-info" onClick={() => openCard(player.cardId)} aria-label={`Show ${player.name}'s card`}>
+            <span className="sm-row-info-icon" aria-hidden="true">i</span>
+        </button>
+    );
 }
 /** True while this team's backups are still too early to enter the game. */
 interface BenchProps { backupsBlocked: boolean }
@@ -133,7 +181,7 @@ interface BenchProps { backupsBlocked: boolean }
 // ============================================================================
 // PINCH HIT
 // ============================================================================
-function PinchHitTab({ state, team, onAction, onClose, showCard, hideCard, backupsBlocked }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
+function PinchHitTab({ state, team, onAction, onClose, showCard, hideCard, openCard, backupsBlocked }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
     const [benchCardId, setBenchCardId] = useState<string>('');
     const [lineupIndex, setLineupIndex] = useState<number>(team.currentBatterIndex);
     // Replacing a runner's lineup slot would leave his card on the bases
@@ -150,13 +198,13 @@ function PinchHitTab({ state, team, onAction, onClose, showCard, hideCard, backu
         <>
             <div className="sm-grid">
                 <Section title="1. Pick a bench player">
-                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} />
+                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} openCard={openCard} />
                 </Section>
                 <Section title="2. Pick a lineup slot">
                     <LineupList
                         lineup={team.lineup} selected={lineupIndex} onSelect={setLineupIndex}
                         blockedTag={p => onBase.has(p.cardId) ? 'ON BASE' : null}
-                        showCard={showCard} hideCard={hideCard}
+                        showCard={showCard} hideCard={hideCard} openCard={openCard}
                     />
                 </Section>
             </div>
@@ -176,7 +224,7 @@ function PinchHitTab({ state, team, onAction, onClose, showCard, hideCard, backu
 // ============================================================================
 // PINCH RUN
 // ============================================================================
-function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard, backupsBlocked }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
+function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard, openCard, backupsBlocked }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
     const occupiedBases: ('first' | 'second' | 'third')[] = (['first', 'second', 'third'] as const).filter(b => state.bases[b]);
     const [benchCardId, setBenchCardId] = useState<string>('');
     // Start on a base that actually has a runner, so Confirm works without
@@ -208,7 +256,7 @@ function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard, backu
                     </div>
                 </Section>
                 <Section title="2. Pick a bench player">
-                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} />
+                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} openCard={openCard} />
                 </Section>
             </div>
             <div className="sm-footer-sticky">
@@ -227,7 +275,7 @@ function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard, backu
 // ============================================================================
 // PITCHING CHANGE
 // ============================================================================
-function PitchingChangeTab({ team, onAction, onClose, showCard, hideCard }: { team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps) {
+function PitchingChangeTab({ team, onAction, onClose, showCard, hideCard, openCard }: { team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps) {
     const [bullpenCardId, setBullpenCardId] = useState<string>('');
     const reliefAvailable = team.bullpen.filter(p => p.role !== 'Starter');
 
@@ -242,7 +290,7 @@ function PitchingChangeTab({ team, onAction, onClose, showCard, hideCard }: { te
             <div className="sm-grid">
                 <Section title="1. Pick a reliever">
                     {reliefAvailable.length === 0 && <div className="sm-empty">No relievers available.</div>}
-                    <PlayerList players={reliefAvailable} selected={bullpenCardId} onSelect={setBullpenCardId} role="pitcher" showCard={showCard} hideCard={hideCard} />
+                    <PlayerList players={reliefAvailable} selected={bullpenCardId} onSelect={setBullpenCardId} role="pitcher" showCard={showCard} hideCard={hideCard} openCard={openCard} />
                 </Section>
             </div>
             <div className="sm-footer-sticky">
@@ -306,7 +354,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function PlayerList({
-    players, selected, onSelect, role, blockBackups, showCard, hideCard,
+    players, selected, onSelect, role, blockBackups, showCard, hideCard, openCard,
 }: {
     players: PlayerSlot[]; selected: string; onSelect: (id: string) => void;
     role?: 'hitter' | 'pitcher';
@@ -323,26 +371,28 @@ function PlayerList({
             {players.map(p => {
                 const tooEarly = !!blockBackups && !!p.isBackup;
                 return (
-                    <button
-                        key={p.cardId}
-                        className={`sm-player-row ${selected === p.cardId ? 'active' : ''}`}
-                        onClick={() => onSelect(p.cardId)}
-                        disabled={tooEarly}
-                        onMouseEnter={onEnter(p.cardId)}
-                        onMouseLeave={onLeave}
-                    >
-                        <span className="sm-player-name">
-                            {p.name}
-                            {tooEarly && <span className="sm-player-blocked">BACKUP — TOO EARLY</span>}
-                        </span>
-                        <span className="sm-player-meta">
-                            {role === 'hitter' && `OB ${p.onBase} | Spd ${p.speed}`}
-                            {role === 'pitcher' && `Ctrl ${p.control} | IP ${p.ip}`}
-                            {p.icons && p.icons.length > 0 && (
-                                <span className="sm-player-icons"> {p.icons.join(' ')}</span>
-                            )}
-                        </span>
-                    </button>
+                    <div key={p.cardId} className="sm-row-wrap">
+                        <button
+                            className={`sm-player-row ${selected === p.cardId ? 'active' : ''}`}
+                            onClick={() => onSelect(p.cardId)}
+                            disabled={tooEarly}
+                            onMouseEnter={onEnter(p.cardId)}
+                            onMouseLeave={onLeave}
+                        >
+                            <span className="sm-player-name">
+                                {p.name}
+                                {tooEarly && <span className="sm-player-blocked">BACKUP — TOO EARLY</span>}
+                            </span>
+                            <span className="sm-player-meta">
+                                {role === 'hitter' && `OB ${p.onBase} | Spd ${p.speed}`}
+                                {role === 'pitcher' && `Ctrl ${p.control} | IP ${p.ip}`}
+                                {p.icons && p.icons.length > 0 && (
+                                    <span className="sm-player-icons"> {p.icons.join(' ')}</span>
+                                )}
+                            </span>
+                        </button>
+                        <CardInfoButton player={p} openCard={openCard} />
+                    </div>
                 );
             })}
         </div>
@@ -350,7 +400,7 @@ function PlayerList({
 }
 
 function LineupList({
-    lineup, selected, onSelect, blockedTag, showCard, hideCard,
+    lineup, selected, onSelect, blockedTag, showCard, hideCard, openCard,
 }: {
     lineup: PlayerSlot[]; selected: number; onSelect: (idx: number) => void;
     /** Returns the reason a slot cannot be picked (shown on the row), or null. */
@@ -361,21 +411,23 @@ function LineupList({
             {lineup.map((p, i) => {
                 const tag = blockedTag?.(p) ?? null;
                 return (
-                    <button
-                        key={i}
-                        className={`sm-lineup-row ${selected === i ? 'active' : ''}`}
-                        onClick={() => onSelect(i)}
-                        disabled={tag !== null}
-                        onMouseEnter={() => showCard?.(p.cardId)}
-                        onMouseLeave={(e) => hideCard?.(e)}
-                    >
-                        <span className="sm-lineup-num">{i + 1}.</span>
-                        <span className="sm-lineup-name">
-                            {p.name}
-                            {tag && <span className="sm-player-blocked">{tag}</span>}
-                        </span>
-                        <span className="sm-lineup-pos">{p.assignedPosition?.replace(/-\d+$/, '')}</span>
-                    </button>
+                    <div key={i} className="sm-row-wrap">
+                        <button
+                            className={`sm-lineup-row ${selected === i ? 'active' : ''}`}
+                            onClick={() => onSelect(i)}
+                            disabled={tag !== null}
+                            onMouseEnter={() => showCard?.(p.cardId)}
+                            onMouseLeave={(e) => hideCard?.(e)}
+                        >
+                            <span className="sm-lineup-num">{i + 1}.</span>
+                            <span className="sm-lineup-name">
+                                {p.name}
+                                {tag && <span className="sm-player-blocked">{tag}</span>}
+                            </span>
+                            <span className="sm-lineup-pos">{p.assignedPosition?.replace(/-\d+$/, '')}</span>
+                        </button>
+                        <CardInfoButton player={p} openCard={openCard} />
+                    </div>
                 );
             })}
         </div>

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { parseRolls } from './DiceRollsOverlay';
+import { describe, expect, it, vi } from 'vitest';
+import { render } from '@testing-library/react';
+import DiceRollsOverlay, { parseRolls } from './DiceRollsOverlay';
 
 describe('parseRolls', () => {
     // Lines exactly as the server engine writes them.
@@ -39,5 +40,36 @@ describe('parseRolls', () => {
 
     it('leaves out the shared starting-pitcher roll', () => {
         expect(parseRolls(['Starting pitcher roll: d20(17) = SP1'])).toEqual([]);
+    });
+});
+
+describe('DiceRollsOverlay', () => {
+    // Away swings first and home pitches first, so first appearance would
+    // list away as SWING, PITCH and home as PITCH, SWING.
+    const log = [
+        '--- Top of 1 ---',
+        'Swing: 7 -> Ground Ball',
+        "Pitch: 12 + 5 = 17 vs OB 10 -> Pedro Martinez's chart",
+        'Double Play! d20(14) + IF(3) = 17 > Speed 12',
+        '--- Bottom of 1 ---',
+        'Swing: 19 -> Single',
+        "Pitch: 3 + 4 = 7 vs OB 11 -> Manny Ramirez's chart",
+    ];
+    const typesPerSide = (container: HTMLElement) =>
+        [...container.querySelectorAll('.dice-rolls-side')].map(side =>
+            [...side.querySelectorAll('.dice-rolls-type')].map(t => t.textContent?.split(' ')[0]));
+
+    it('lists the roll types in the same order for both sides', () => {
+        const { container } = render(<DiceRollsOverlay gameLog={log} homeName="h" awayName="a" onClose={vi.fn()} />);
+        expect(typesPerSide(container)).toEqual([
+            ['PITCH', 'SWING'],
+            ['PITCH', 'SWING', 'FIELDING'],
+        ]);
+    });
+
+    it("marks the viewer's side", () => {
+        const { getByText } = render(<DiceRollsOverlay gameLog={log} homeName="h" awayName="a" myRole="home" onClose={vi.fn()} />);
+        expect(getByText('HOME — h (you)')).toBeTruthy();
+        expect(getByText('AWAY — a')).toBeTruthy();
     });
 });

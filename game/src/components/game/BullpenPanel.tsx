@@ -2,9 +2,24 @@ import type { PlayerSlot, TeamState } from '../../engine/gameEngine';
 import ModalFrame from './ModalFrame';
 import './GameBoard.css';
 
+/** The numbers that matter when picking or scouting a sub, in the same
+ *  "A | B" style as the substitution modal's rows. */
+function statLine(p: PlayerSlot): string {
+    if (p.type === 'pitcher') {
+        // Starters are listed under STARTING ROTATION, which says it already.
+        const role = p.role !== 'Starter' ? p.role : undefined;
+        return [`Ctrl ${p.control ?? 0}`, `IP ${p.ip ?? 0}`, role].filter(Boolean).join(' | ');
+    }
+    const positions = (p.positions || []).map(x => `${x.position}+${x.fielding}`).join(' ') || 'DH';
+    return `OB ${p.onBase} | Spd ${p.speed} | ${positions}`;
+}
+
 interface BullpenPanelProps {
     team: TeamState;
     side: 'home' | 'away';
+    /** The viewer's side. When given, the title says whose panel this is
+     *  (MY / OPP) instead of HOME / AWAY, which the phone shows nowhere. */
+    myRole?: 'home' | 'away';
     onClose: () => void;
     onHover: (player: PlayerSlot, e: React.MouseEvent) => void;
     onLeave: () => void;
@@ -18,8 +33,8 @@ interface BullpenPanelProps {
  *  team's strip on desktop. Converting to a centered modal removes the
  *  "anchored near the BENCH/PEN button" subtlety, but the modal-with-
  *  backdrop pattern is clearer and matches the rest of the in-game popups. */
-export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: BullpenPanelProps) {
-    const label = side === 'away' ? 'AWAY' : 'HOME';
+export default function BullpenPanel({ team, side, myRole, onClose, onHover, onLeave }: BullpenPanelProps) {
+    const label = myRole ? (side === myRole ? 'MY' : 'OPP') : side === 'away' ? 'AWAY' : 'HOME';
     const activePitcherId = team.pitcher.cardId;
 
     // Available bullpen: relievers/closers not currently pitching and not starters
@@ -93,6 +108,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
                             <img src={p.imagePath} alt="" />
                             <div className="bp-card-info">
                                 <span className="bp-card-name">{p.name}</span>
+                                <span className="bp-card-stats">{statLine(p)}</span>
                                 {p.icons && p.icons.length > 0 && (
                                     <span className="bp-card-icons">{p.icons.join(' ')}</span>
                                 )}
@@ -111,6 +127,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
                             <img src={p.imagePath} alt="" />
                             <div className="bp-card-info">
                                 <span className="bp-card-name">{p.name}</span>
+                                <span className="bp-card-stats">{statLine(p)}</span>
                                 {p.icons && p.icons.length > 0 && (
                                     <span className="bp-card-icons">{p.icons.join(' ')}</span>
                                 )}
@@ -140,6 +157,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
                                     <span className="bp-card-name" style={{ color: isActive ? '#4ade80' : isUsed ? '#e94560' : '#4a7a9a' }}>
                                         SP{spNum} — {p.name}{isActive ? ' ★' : isUsed ? ' (used)' : ''}
                                     </span>
+                                    <span className="bp-card-stats">{statLine(p)}</span>
                                 </div>
                             </div>
                         );

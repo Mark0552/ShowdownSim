@@ -55,3 +55,35 @@ describe('BullpenPanel used players', () => {
         expect(sections(container)['NOT AVAILABLE BULLPEN']).toEqual(['Kevin Millar']);
     });
 });
+
+describe('BullpenPanel title', () => {
+    const props = { team: makeTeam('h'), onClose: vi.fn(), onHover: vi.fn(), onLeave: vi.fn() };
+
+    it("says whose panel it is when the viewer's side is known", () => {
+        const { getByRole, unmount } = render(<BullpenPanel {...props} side="home" myRole="home" />);
+        expect(getByRole('dialog').getAttribute('aria-label')).toBe('MY BULLPEN & BENCH');
+        unmount();
+        render(<BullpenPanel {...props} side="away" myRole="home" />);
+        expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('OPP BULLPEN & BENCH');
+    });
+
+    it('falls back to HOME / AWAY', () => {
+        const { getByRole } = render(<BullpenPanel {...props} side="away" />);
+        expect(getByRole('dialog').getAttribute('aria-label')).toBe('AWAY BULLPEN & BENCH');
+    });
+});
+
+describe('BullpenPanel rows', () => {
+    it('shows the numbers that matter for a reliever and a bench bat', () => {
+        const team = makeTeam('h', {
+            bullpen: [makePitcher('rp', { name: 'Mariano Rivera', role: 'Closer', control: 5, ip: 1, assignedPosition: 'Closer' })],
+            bench: [makeHitter('bn', { name: 'Carl Crawford', onBase: 9, speed: 24, positions: [{ position: 'LF', fielding: 2 }, { position: 'RF', fielding: 2 }] })],
+        });
+        const { container } = render(
+            <BullpenPanel team={team} side="home" onClose={vi.fn()} onHover={vi.fn()} onLeave={vi.fn()} />,
+        );
+        const stats = [...container.querySelectorAll('.bp-card-stats')].map(e => e.textContent);
+        expect(stats).toContain('Ctrl 5 | IP 1 | Closer');
+        expect(stats).toContain('OB 9 | Spd 24 | LF+2 RF+2');
+    });
+});

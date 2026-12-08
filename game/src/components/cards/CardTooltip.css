@@ -18,12 +18,20 @@
 .ct-backdrop { display: none; }
 .ct-close { display: none; }
 
+/* Image on the left; info and, under it, the chart on the right. The
+   phone moves the chart to its own full-width row (see below). */
 .ct-layout {
-    display: flex;
-    gap: 14px;
+    display: grid;
+    grid-template-columns: 251px minmax(200px, auto);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+        'img info'
+        'img chart';
+    column-gap: 14px;
 }
 
 .ct-image {
+    grid-area: img;
     width: 251px;
     height: 350px;
     object-fit: cover;
@@ -33,8 +41,13 @@
 }
 
 .ct-info {
-    flex: 1;
-    min-width: 200px;
+    grid-area: info;
+    min-width: 0;
+}
+
+.ct-chart {
+    grid-area: chart;
+    align-self: start;
 }
 
 .ct-info h3 {
@@ -90,7 +103,7 @@
 }
 
 .ct-chart th { background: var(--bg-card); color: var(--accent); font-size: 12px; }
-.ct-chart td { background: var(--bg-primary); }
+.ct-chart td { background: var(--bg-primary); white-space: nowrap; }
 
 /* ---------- Mobile (iOS Home Screen, portrait) ----------
  * Centered popup with a tap backdrop and × close button. The previous
@@ -110,6 +123,9 @@
         transform: translate(-50%, -50%);
         pointer-events: auto;
         padding: 12px;
+        /* A set width: the grid's flexible column would otherwise let the
+           shrink-to-fit popup collapse. It filled the width anyway. */
+        width: calc(100vw - 24px);
         max-width: calc(100vw - 24px);
         max-height: calc(100vh - 32px);
         overflow-y: auto;
@@ -121,33 +137,43 @@
         background: rgba(0, 0, 0, 0.6);
         z-index: 9998;
     }
+    /* 40px thumb target, same gold rounded square as ModalFrame's ×. */
     .ct-close {
         display: flex;
         position: absolute;
         top: 6px;
         right: 6px;
-        width: 28px;
-        height: 28px;
+        width: 40px;
+        height: 40px;
         align-items: center;
         justify-content: center;
         background: rgba(10, 22, 40, 0.95);
         border: 1px solid #d4a018;
         color: #d4a018;
-        border-radius: 50%;
-        font-size: 14px;
+        border-radius: 4px;
+        font-size: 16px;
         font-weight: 700;
         cursor: pointer;
         padding: 0;
         z-index: 1;
     }
-    .ct-layout { gap: 10px; }
+    /* The chart gets the full width under the image and info: squeezed
+       beside the 130px image, its ranges broke in two ('1-/3') and the
+       HR column ran past the border. */
+    .ct-layout {
+        grid-template-columns: 130px minmax(0, 1fr);
+        grid-template-rows: auto auto;
+        grid-template-areas:
+            'img info'
+            'chart chart';
+        gap: 10px;
+    }
     .ct-image {
         width: 130px;
         height: 182px;
     }
-    .ct-info { min-width: 0; }
-    .ct-info h3 { font-size: 16px; margin-bottom: 4px; padding-right: 32px; }
-    .ct-meta { gap: 4px 8px; font-size: 11px; }
+    .ct-info h3 { font-size: 16px; margin-bottom: 4px; padding-right: 40px; }
+    .ct-meta { gap: 4px 8px; font-size: 11px; padding-right: 40px; }
     .ct-meta span { padding: 1px 4px; }
     .ct-stats { gap: 8px; }
     .ct-stat { font-size: 12px; padding: 2px 5px; }
