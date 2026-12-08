@@ -74,17 +74,15 @@ export default function PricingPage({ onBack }: Props) {
     }, [fit, sortKey, sortDir, filter]);
 
     const handleSort = (key: SortKey) => {
-        setSortKey(prev => {
-            if (prev === key) {
-                setSortDir(d => d === 'desc' ? 'asc' : 'desc');
-                return prev;
-            }
-            // Default: asc for name, desc for most numeric — asc here is
-            // "most underpriced first" for residual/overUnderPct which is the
-            // interesting direction, so we keep asc as the default.
-            setSortDir(key === 'name' ? 'asc' : (key === 'residual' || key === 'overUnderPct' ? 'asc' : 'desc'));
-            return key;
-        });
+        if (key === sortKey) {
+            setSortDir(d => d === 'desc' ? 'asc' : 'desc');
+            return;
+        }
+        setSortKey(key);
+        // Default: asc for name, desc for most numeric — asc here is
+        // "most underpriced first" for residual/overUnderPct which is the
+        // interesting direction, so we keep asc as the default.
+        setSortDir(key === 'name' || key === 'residual' || key === 'overUnderPct' ? 'asc' : 'desc');
     };
 
     const sortArrow = (key: SortKey) =>

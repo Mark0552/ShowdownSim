@@ -3,6 +3,7 @@
  * with the card fetch replaced by an in-test stand-in.
  */
 
+import { StrictMode } from 'react';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -51,5 +52,22 @@ describe('PricingPage', () => {
         const popup = document.querySelector('.card-tooltip') as HTMLElement;
         fireEvent.click(within(popup).getByRole('button', { name: 'Close' }));
         expect(document.querySelector('.card-tooltip')).toBeNull();
+    });
+
+    test('a second click on a column header reverses the sort, also under StrictMode', async () => {
+        // StrictMode runs state updaters twice in development, as main.tsx does for the app.
+        render(<StrictMode><PricingPage onBack={() => {}} /></StrictMode>);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        const header = () => screen.getByRole('columnheader', { name: /^Actual/ });
+        const firstActual = () => Number(document.querySelector('.pricing-table tbody tr td:nth-child(6)')!.textContent);
+        const points = HITTERS.map(h => h.Points);
+
+        fireEvent.click(header());
+        expect(header().textContent).toBe('Actual ▼');
+        expect(firstActual()).toBe(Math.max(...points));
+
+        fireEvent.click(header());
+        expect(header().textContent).toBe('Actual ▲');
+        expect(firstActual()).toBe(Math.min(...points));
     });
 });
