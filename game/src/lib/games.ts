@@ -1,9 +1,7 @@
 import { supabase } from './supabase';
 import { getUsername, getUser } from './auth';
-import type { GameRow, PlayerRole } from '../types/game';
+import type { GameMode, GameRow, PlayerRole } from '../types/game';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-
-export type GameMode = 'lineup' | 'draft';
 
 export async function createGame(password?: string, mode: GameMode = 'lineup'): Promise<GameRow> {
     const user = await getUser();
@@ -232,22 +230,6 @@ export async function selectLineup(gameId: string, role: PlayerRole, lineupId: s
     throw new Error(lastError?.message
         ? `Failed to save lineup: ${lastError.message}`
         : 'Failed to save lineup after retries');
-}
-
-export async function startGame(gameId: string, initialState: any): Promise<void> {
-    const { error } = await supabase
-        .from('games')
-        .update({ status: 'in_progress', state: initialState })
-        .eq('id', gameId);
-    if (error) throw error;
-}
-
-export async function updateGameState(gameId: string, state: any): Promise<void> {
-    const { error } = await supabase
-        .from('games')
-        .update({ state })
-        .eq('id', gameId);
-    if (error) throw error;
 }
 
 export async function deleteGame(gameId: string): Promise<void> {

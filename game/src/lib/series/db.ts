@@ -11,14 +11,14 @@ import { supabase } from '../supabase';
 import { getUser, getUsername } from '../auth';
 import { isCreatorHomeInGame, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 import { deleteGame } from '../games';
-import type { GameRow, SeriesRow, PlayerRole } from '../../types/game';
+import type { GameMode, GameRow, SeriesRow, PlayerRole } from '../../types/game';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 // ============================================================================
 // CRUD
 // ============================================================================
 
-export async function createSeries(bestOf: number, password?: string, mode: 'lineup' | 'draft' = 'lineup'): Promise<{ series: SeriesRow; game: GameRow }> {
+export async function createSeries(bestOf: number, password?: string, mode: GameMode = 'lineup'): Promise<{ series: SeriesRow; game: GameRow }> {
     const user = await getUser();
     if (!user) throw new Error('Not logged in');
 
@@ -250,7 +250,7 @@ export async function ensureNextSeriesGame(seriesId: string, gameNumber: number)
                 await updateSeries(seriesId, {
                     away_user_id: opponentUserId,
                     away_username: opponentUsername,
-                } as Partial<SeriesRow>);
+                });
             } catch { /* non-fatal */ }
         }
     }

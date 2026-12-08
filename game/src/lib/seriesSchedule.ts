@@ -42,8 +42,3 @@ export function tallySeriesWins(
 export function isSeriesDecided(bestOf: number, creatorWins: number, opponentWins: number): boolean {
     return Math.max(creatorWins, opponentWins) > bestOf / 2;
 }
-
-/** Short label for a game's home-field ownership, for UI badges. */
-export function homeFieldLabel(bestOf: number, gameNumber: number): 'creator' | 'opponent' {
-    return isCreatorHomeInGame(bestOf, gameNumber) ? 'creator' : 'opponent';
-}

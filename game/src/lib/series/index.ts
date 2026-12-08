@@ -26,13 +26,12 @@ export {
 
 export { finalizeSeriesGame } from './finalize';
 
-export { isCreatorHomeInGame, homeFieldLabel, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
+export { isCreatorHomeInGame, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 export {
     computeStarterSlot,
     findStarterNameInLineup,
-    getGameStarterNames,
     winnerSide,
     gameScore,
     liveInning,
 } from '../seriesRotation';
-export type { StarterNames, GameScore, InningMarker } from '../seriesRotation';
+export type { GameScore, InningMarker } from '../seriesRotation';

@@ -18,7 +18,7 @@ import { saveGameStats } from '../lib/stats';
 import { getUser } from '../lib/auth';
 import { playSound } from '../lib/sounds';
 import { supabase } from '../lib/supabase';
-import type { GameRow, PlayerRole } from '../types/game';
+import type { GameRow, PlayerRole, SeriesRow } from '../types/game';
 import GameBoard from '../components/game/GameBoard';
 import './GamePage.css';
 
@@ -38,7 +38,7 @@ interface Props {
 
 export default function GamePage({ gameId, onBack }: Props) {
     const [gameState, setGameState] = useState<GameState | null>(null);
-    const [seriesRow, setSeriesRow] = useState<import('../types/game').SeriesRow | null>(null);
+    const [seriesRow, setSeriesRow] = useState<SeriesRow | null>(null);
     /** Last gameState we processed — used as the diff base for client-side
      *  movement computation when the server-supplied runnerMovements field
      *  is missing (e.g. after a brief reconnect). */
@@ -123,12 +123,11 @@ export default function GamePage({ gameId, onBack }: Props) {
         userId: string;
         role: PlayerRole;
         lineupData: any;
-        seriesContext: any;
     } | null>(null);
 
     const connectWs = useCallback(() => {
         if (!connDataRef.current || !mountedRef.current) return;
-        const { userId, role, lineupData, seriesContext } = connDataRef.current;
+        const { userId, role, lineupData } = connDataRef.current;
 
         // Close existing connection if any
         if (wsRef.current) {
@@ -147,7 +146,7 @@ export default function GamePage({ gameId, onBack }: Props) {
             reconnectAttemptRef.current = 0;
             setConn('open');
             setStatus('Connected. Joining game...');
-            ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData, seriesContext }));
+            ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
         };
 
         ws.onmessage = (event) => {
@@ -306,8 +305,8 @@ export default function GamePage({ gameId, onBack }: Props) {
                 setGameRow(game);
                 // Hydrate readyNext from the row's dedicated boolean columns
                 setReadyNext({
-                    home: !!(game as any).home_ready_next,
-                    away: !!(game as any).away_ready_next,
+                    home: !!game.home_ready_next,
+                    away: !!game.away_ready_next,
                 });
                 const role = getMyRole(game, user.id);
                 if (!role) throw new Error('Not a participant');
@@ -340,15 +339,14 @@ export default function GamePage({ gameId, onBack }: Props) {
                     } catch (e) { /* series row optional for UI */ }
                 }
 
-                // The server builds its own authoritative seriesContext from
-                // the game + series rows, so we don't need to send one — any
+                // No seriesContext is sent with the join: the server builds
+                // its own authoritative one from the game + series rows. Any
                 // client-side race (e.g. starter_offset not yet synced) would
-                // be harder to recover from there than in the server's DB-read
-                // path, which has its own fallbacks.
-                const seriesContext = undefined;
+                // be harder to recover from there than in the server's
+                // DB-read path, which has its own fallbacks.
 
                 // Cache connection data for reconnects
-                connDataRef.current = { userId: user.id, role, lineupData, seriesContext };
+                connDataRef.current = { userId: user.id, role, lineupData };
                 connectWs();
 
             } catch (err: any) {
@@ -605,10 +603,10 @@ export default function GamePage({ gameId, onBack }: Props) {
         if (!gameRow?.series_id) return;
         if ((gameRow?.game_number || 1) !== 1) return;
         if (!gameState || gameState.phase === 'sp_roll') return;
-        const offset = findGame1StarterNumber(gameState as any);
+        const offset = findGame1StarterNumber(gameState);
         if (!offset) return;
         starterOffsetSyncedRef.current = true;
-        updateSeries(gameRow.series_id, { starter_offset: offset } as any).catch(console.error);
+        updateSeries(gameRow.series_id, { starter_offset: offset }).catch(console.error);
     }, [gameState, gameRow?.series_id, gameRow?.game_number]);
 
     // Subscribe to series-game inserts so when the opponent creates the next
@@ -640,21 +638,6 @@ export default function GamePage({ gameId, onBack }: Props) {
         actionLockTimerRef.current = setTimeout(releaseActionLock, ACTION_LOCK_MS);
         ws.send(JSON.stringify({ type: 'action', action }));
     }, [releaseActionLock]);
-
-    // Either client can click "Next Game". ensureNextSeriesGame is race-safe:
-    // if the opponent created it first, this returns the existing row.
-    const handleNextSeriesGame = useCallback(async () => {
-        if (!gameRow?.series_id) return;
-        try {
-            const next = await ensureNextSeriesGame(
-                gameRow.series_id,
-                (gameRow.game_number || 1) + 1,
-            );
-            window.location.hash = `game/${next.id}`;
-        } catch (e) {
-            console.error('Failed to advance to next series game', e);
-        }
-    }, [gameRow]);
 
     if (error) {
         return (
@@ -711,7 +694,6 @@ export default function GamePage({ gameId, onBack }: Props) {
                     homeWins: creatorIsHome ? creatorWins : opponentWins,
                     awayWins: creatorIsHome ? opponentWins : creatorWins,
                 } : undefined}
-                onNextSeriesGame={seriesRow ? handleNextSeriesGame : undefined}
                 onExit={onBack}
                 myReadyForNext={myRole ? readyNext[myRole] : false}
                 oppReadyForNext={myRole ? readyNext[myRole === 'home' ? 'away' : 'home'] : false}

@@ -64,26 +64,3 @@
     letter-spacing: 1px;
     cursor: pointer;
 }
-
-.game-exit-btn {
-    position: fixed;
-    top: 8px;
-    left: 12px;
-    background: #002868;
-    color: #f0c840;
-    border: 2px solid #d4a018;
-    padding: 6px 16px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 12px;
-    font-weight: 900;
-    letter-spacing: 2px;
-    font-family: Impact, Arial, sans-serif;
-    z-index: 2000;
-}
-
-.game-exit-btn:hover {
-    background: #1e42a0;
-    color: white;
-    border-color: #f0c840;
-}
