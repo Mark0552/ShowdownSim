@@ -321,6 +321,51 @@ describe('set-lineup screen', () => {
         expect(position['Ace One']).toBe('Starter-1');
     });
 
+    test('edits survive the opponent submitting their lineup', async () => {
+        const { socket } = await mountSetLineup();
+        drag(cardOf(row('Batting Order'), 'Cal Catcher'), slotOf(row('Batting Order'), 'Sam Second'));
+        drag(cardOf(row('Starting Rotation'), 'Ace One'), slotOf(row('Starting Rotation'), 'Arm Four'));
+        drag(cardOf(row('Position Assignment'), 'Finn First'), slotOf(row('Position Assignment'), 'Dana Hitter'));
+
+        // The server broadcasts the whole setting-lineup state again; my lineup
+        // in it is still the untouched default.
+        socket.receive({ type: 'set_lineup_update', state: settingLineupState({ awaySubmitted: true }) });
+
+        expect(screen.getByText('Opponent ready ✓')).toBeInTheDocument();
+        expect(labelOf(row('Batting Order'), 'Sam Second')).toBe('#1');
+        const { position, order } = submitLineup(socket);
+        expect(order['Sam Second']).toBe(1);
+        expect(order['Cal Catcher']).toBe(3);
+        expect(position['Ace One']).toBe('Starter-4');
+        expect(position['Finn First']).toBe('DH');
+    });
+
+    test('edits survive a reconnect that re-sends the draft result', async () => {
+        const { socket } = await mountSetLineup();
+        fireEvent.click(cardOf(row('Batting Order'), 'Dana Hitter'));
+        fireEvent.click(cardOf(row('Batting Order'), 'Cal Catcher'));
+
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+        socket.receive({ type: 'draft_complete', state: settingLineupState() });
+
+        const { order } = submitLineup(socket);
+        expect(order['Dana Hitter']).toBe(1);
+        expect(order['Cal Catcher']).toBe(9);
+    });
+
+    test('after submitting, the screen waits for the opponent and then for the game', async () => {
+        const { socket } = await mountSetLineup();
+        submitLineup(socket);
+        socket.receive({ type: 'set_lineup_update', state: settingLineupState({ homeSubmitted: true }) });
+        expect(screen.getByText('LINEUP SUBMITTED')).toBeInTheDocument();
+        expect(screen.getByText('Waiting for opponent to submit lineup…')).toBeInTheDocument();
+
+        socket.receive({ type: 'set_lineup_update', state: settingLineupState({ homeSubmitted: true, awaySubmitted: true }) });
+        expect(screen.getByText('Starting game…')).toBeInTheDocument();
+        socket.receive({ type: 'game_state', state: {}, turn: 'home' });
+        expect(onPlayStart).toHaveBeenCalledWith('game-1');
+    });
+
     test('an illegal position swap is flagged and blocks submit until it is undone', async () => {
         await mountSetLineup();
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));

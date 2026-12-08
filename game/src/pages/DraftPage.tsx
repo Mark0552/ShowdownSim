@@ -266,6 +266,11 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         const oppSubmitted = myRole === 'home' ? settingLineup.awaySubmitted : settingLineup.homeSubmitted;
         return (
             <SetLineupScreen
+                // Remounted only when the roster itself changes: the screen
+                // keeps the player's unsent edits in local state, and the
+                // server re-sends this same lineup (as a new object) whenever
+                // the opponent submits or this client reconnects.
+                key={myLineup.slots.map(s => s.card.id).sort().join('\n')}
                 lineup={myLineup}
                 allCards={allCards}
                 mySubmitted={mySubmitted}
@@ -576,15 +581,14 @@ interface SetLineupProps {
 }
 
 function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit, onLeave }: SetLineupProps) {
-    // Hydrate slot.card from canonical pool (server may send partial card objects).
-    const byId = useMemo(() => new Map(allCards.map(c => [c.id, c])), [allCards]);
-    const hydratedSlots = useMemo<RosterSlot[]>(() => lineup.slots.map(s => {
-        const full = byId.get(s.card.id) || s.card;
-        return { ...s, card: full };
-    }), [lineup, byId]);
-
-    const [slots, setSlots] = useState<RosterSlot[]>(hydratedSlots);
-    useEffect(() => { setSlots(hydratedSlots); }, [hydratedSlots]);
+    // The working copy the player edits, seeded once from the server's lineup
+    // (see the `key` where this screen is rendered). Each card is swapped for
+    // the client's own copy, which carries the image path this deployment
+    // serves from.
+    const [slots, setSlots] = useState<RosterSlot[]>(() => {
+        const byId = new Map(allCards.map(c => [c.id, c]));
+        return lineup.slots.map(s => ({ ...s, card: byId.get(s.card.id) || s.card }));
+    });
 
     // Group slots
     const startingHitters = slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench');
