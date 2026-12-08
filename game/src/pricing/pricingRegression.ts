@@ -393,3 +393,17 @@ export function fitBullpenPricing(pitchers: RawPitcher[], lambda: number = 0.5):
     const bullpen = pitchers.filter(p => p.Position === 'Reliever' || p.Position === 'Closer');
     return fitPitcherSubset(bullpen, bullpenFeatureRow, bullpenFeatureNames(), lambda);
 }
+
+/** Card display name → price residual for the whole catalog. Starters and
+ *  bullpen are priced on different scales (the IP range alone makes a combined
+ *  fit noisy), so each gets its own model; their residuals share one map. */
+export function fitPriceResiduals(
+    cards: { hitters: RawHitter[]; pitchers: RawPitcher[] },
+): { hitters: Map<string, number>; pitchers: Map<string, number> } {
+    const byName = (...fits: PricingFit[]) =>
+        new Map(fits.flatMap(fit => fit.rows.map(r => [r.name, r.residual] as [string, number])));
+    return {
+        hitters: byName(fitHitterPricing(cards.hitters)),
+        pitchers: byName(fitStarterPricing(cards.pitchers), fitBullpenPricing(cards.pitchers)),
+    };
+}
