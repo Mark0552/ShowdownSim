@@ -280,6 +280,25 @@ describe('series games', () => {
         assert.equal(state.homeTeam.pitcher.assignedPosition, 'Starter-4');
     });
 
+    test('a player who drops while the game is being set up is reported to the one who stayed', async () => {
+        const series = seedSeriesAtGame3(() => ({ starter_offset: 2, reliever_history: null }));
+        const home = await join(server, { gameId: series.game3.id, userId: series.creatorId, role: 'home' });
+        await home.next('waiting');
+
+        // Away is seated, then disconnects while the series rows are loading.
+        fake.intercept = async ({ method, table }) => { if (method === 'GET' && table === 'series') await sleep(250); };
+        const away = await join(server, { gameId: series.game3.id, userId: series.opponentId, role: 'away' });
+        away.close();
+
+        await waitFor(() => home.peek('game_state').length > 0, 'the game to start');
+        await home.sync();
+        // The client clears its "opponent disconnected" flag on game_state,
+        // so the notice that arrived before the state is not enough.
+        const order = home.drain().map(m => m.type).filter(t => t === 'game_state' || t === 'player_left');
+        assert.deepEqual(order.slice(-2), ['game_state', 'player_left']);
+        home.close();
+    });
+
     test('a failed series read does not start the game with a guessed rotation', async () => {
         const series = seedSeriesAtGame3(() => ({ starter_offset: 2, reliever_history: null }));
         fake.intercept = ({ method, table }) => (method === 'GET' && table === 'series' ? 'fail' : undefined);

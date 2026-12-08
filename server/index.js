@@ -671,23 +671,25 @@ async function joinRoom(conn, room, { userId, role, lineupData }) {
         }
         return;
     }
-    if (stateJustSet) {
-        for (const player of room.players.values()) {
-            send(player.ws, stateMessage(room, player.role));
-        }
-    } else {
-        send(ws, stateMessage(room, role));
+    const recipients = stateJustSet ? [...room.players.values()] : [{ ws, role }];
+    for (const player of recipients) {
+        send(player.ws, stateMessage(room, player.role));
+    }
+    if (!stateJustSet) {
         room.broadcast({ type: 'player_joined', userId }, userId);
     }
 
     // The clients take a state message to mean the opponent is connected,
-    // and unblock their controls. When that is not so, say it, after the
-    // state so it is the last word.
-    const opponent = role === 'home' ? 'away' : 'home';
-    if (!room.hasRole(opponent)) {
+    // and unblock their controls. Where that is not so, say it, after the
+    // state so it is the last word. Usually that is the joiner returning to
+    // an empty room; it can also be the player who was waiting, when the
+    // joiner dropped while the new game's series data was loading.
+    for (const player of recipients) {
+        const opponent = player.role === 'home' ? 'away' : 'home';
+        if (room.hasRole(opponent)) continue;
         const opponentId = room.participants?.[opponent]
             || (opponent === 'home' ? room.homeUserId : room.awayUserId);
-        send(ws, { type: 'player_left', userId: opponentId });
+        send(player.ws, { type: 'player_left', userId: opponentId });
     }
 }
 
