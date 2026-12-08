@@ -1,6 +1,6 @@
 import { Children } from 'react';
 import type { GameState, GameAction, TeamState } from '../../engine/gameEngine';
-import { getCurrentBatter, getCurrentPitcher } from '../../engine/gameEngine';
+import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import type { SubTab } from './SubstitutionModal';
 
 interface ActionButtonsProps {
@@ -109,11 +109,19 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
     const curPitcher = getCurrentPitcher(state);
     const ctrl = curPitcher.control || 0;
     const ob = curBatter.onBase || 0;
-    const fatigue = state.fatiguePenalty || 0;
-    const ctrlMod = state.controlModifier || 0;
-    const effCtrl = ctrl - fatigue + ctrlMod;
+    // The preview has to match what the server will roll with, term for term:
+    //   fatigue — computed live for the pitcher now on the mound.
+    //             state.fatiguePenalty is the LAST pitch's penalty, often the
+    //             other team's pitcher or the man this one just relieved.
+    //   icons   — an RP bonus only counts for the pitcher who activated it.
+    //   total   — effective control never goes below zero.
+    const fatigue = getPitcherFatigue(fieldingTeam, state.inning).penalty;
+    const rpIsAnotherPitchers = !!state.rpActivePitcherId && state.rpActivePitcherId !== curPitcher.cardId;
+    const ctrlMod = Math.max(0, (state.controlModifier || 0) - (rpIsAnotherPitchers ? 3 : 0));
+    const effCtrl = Math.max(0, ctrl - fatigue + ctrlMod);
+    const effCtrl20 = Math.max(0, ctrl - fatigue + ctrlMod + 3);
     const pitchMath = `d20+Ctrl(${ctrl}${fatigue ? `-${fatigue}` : ''}${ctrlMod ? `+${ctrlMod}` : ''}${(fatigue || ctrlMod) ? `=${effCtrl}` : ''}) vs OB(${ob})`;
-    const pitch20Math = `d20+Ctrl(${ctrl}${fatigue ? `-${fatigue}` : ''}+3${ctrlMod ? `+${ctrlMod}` : ''}=${effCtrl + 3}) vs OB(${ob})`;
+    const pitch20Math = `d20+Ctrl(${ctrl}${fatigue ? `-${fatigue}` : ''}+3${ctrlMod ? `+${ctrlMod}` : ''}=${effCtrl20}) vs OB(${ob})`;
     const swingMath = `d20 on ${state.usedPitcherChart ? 'Pitcher' : 'Batter'} chart`;
 
     // ============ HTML mobile mode ============

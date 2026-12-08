@@ -1,0 +1,164 @@
+import { describe, it, expect, vi } from 'vitest';
+import { render } from '@testing-library/react';
+import type { GameAction, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
+import ActionButtons from './ActionButtons';
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+const SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
+
+function hitter(id: string, slot: string, over: Partial<PlayerSlot> = {}): PlayerSlot {
+    const pos = slot.replace(/-\d+$/, '');
+    return {
+        cardId: id, name: `Hitter ${id}`, onBase: 10, speed: 15, chart: {}, icons: [],
+        imagePath: '', type: 'hitter', assignedPosition: slot, fielding: 2, arm: 0,
+        positions: pos === 'DH' ? [] : [{ position: pos === 'LF-RF' ? 'LF' : pos, fielding: 2 }],
+        ...over,
+    };
+}
+
+function pitcher(id: string, over: Partial<PlayerSlot> = {}): PlayerSlot {
+    return {
+        cardId: id, name: `Pitcher ${id}`, onBase: 0, speed: 0, chart: {}, icons: [],
+        imagePath: '', type: 'pitcher', control: 4, ip: 7, role: 'Starter',
+        ...over,
+    };
+}
+
+function team(prefix: string, over: Partial<TeamState> = {}): TeamState {
+    return {
+        userId: `${prefix}-user`,
+        lineup: SLOTS.map((slot, i) => hitter(`${prefix}${i + 1}`, slot)),
+        pitcher: pitcher(`${prefix}P`),
+        bullpen: [], bench: [],
+        currentBatterIndex: 0,
+        runsPerInning: [0],
+        hits: 0,
+        usedPlayers: [], iconUsage: {},
+        inningsPitched: 0, pitcherEntryInning: 1,
+        totalInfieldFielding: 8, totalOutfieldFielding: 6, catcherArm: 3,
+        batterStats: {}, pitcherStats: {},
+        ...over,
+    };
+}
+
+function makeState(over: Partial<GameState> = {}): GameState {
+    return {
+        inning: 1, halfInning: 'top', outs: 0,
+        bases: { first: null, second: null, third: null },
+        score: { home: 0, away: 0 },
+        homeTeam: team('h'), awayTeam: team('a'),
+        phase: 'pitch',
+        lastPitchRoll: 0, lastPitchTotal: 0, lastSwingRoll: 0,
+        lastOutcome: null, usedPitcherChart: false,
+        gameLog: [], isOver: false, winnerId: null,
+        fatiguePenalty: 0, controlModifier: 0, lastPitchControlMod: 0,
+        pendingDpResult: null, extraBaseEligible: null, pendingExtraBaseResult: null,
+        iconPrompt: null, subPhaseStep: null,
+        halfInningClean: true, icon20UsedThisInning: false, rpActiveInning: null,
+        rollSequence: 0, iconChangeSequence: 0,
+        gbOptions: null, pendingSteal: null, pendingStealResult: null,
+        outsBeforeSwing: 0, spRoll: null, lastRoll: null, lastRollType: null,
+        ...over,
+    };
+}
+
+type Layout = 'html' | 'svg';
+
+/** Render the buttons for whichever side is to act in `state`, the way
+ *  GameBoard does. Returns the rendered labels plus a click helper. */
+function renderActions(state: GameState, layout: Layout, myRole: 'home' | 'away') {
+    const onAction = vi.fn<(action: GameAction) => void>();
+    const battingTeam = state.halfInning === 'top' ? state.awayTeam : state.homeTeam;
+    const fieldingTeam = state.halfInning === 'top' ? state.homeTeam : state.awayTeam;
+    const buttons = (
+        <ActionButtons
+            layout={layout} state={state} myRole={myRole} isMyTurn
+            iAmBatting={(state.halfInning === 'top') === (myRole === 'away')}
+            onAction={onAction} battingTeam={battingTeam} fieldingTeam={fieldingTeam}
+            hasRunners={!!(state.bases.first || state.bases.second || state.bases.third)}
+            outcomeNames={{}} onShowSubPanel={vi.fn()}
+        />
+    );
+    const { container } = render(layout === 'svg' ? <svg>{buttons}</svg> : buttons);
+    // One entry per button: its texts joined with ' | ' (label first).
+    const entries = layout === 'html'
+        ? Array.from(container.querySelectorAll('button')).map(el => ({
+            el: el as Element,
+            text: Array.from(el.querySelectorAll('span')).map(s => s.textContent).join(' | '),
+        }))
+        : Array.from(container.querySelectorAll('g.roll-button')).map(el => ({
+            el: el as Element,
+            text: Array.from(el.querySelectorAll('text')).map(t => t.textContent).join(' | '),
+        }));
+    return {
+        container, onAction,
+        texts: entries.map(e => e.text),
+        find: (label: string) => entries.find(e => e.text.startsWith(label)),
+    };
+}
+
+const LAYOUTS: Layout[] = ['html', 'svg'];
+
+// ---------------------------------------------------------------------------
+
+describe.each(LAYOUTS)('pitch math preview (%s)', (layout) => {
+    it('ignores the previous pitch\'s fatigue when a fresh pitcher is on the mound', () => {
+        // Bottom of the 8th. The tired home starter threw the last pitch at
+        // -1; the away pitcher now on the mound is good for nine.
+        const state = makeState({
+            inning: 8, halfInning: 'bottom', phase: 'pitch', fatiguePenalty: 1,
+            awayTeam: team('a', { pitcher: pitcher('aP', { control: 5, ip: 9 }) }),
+            homeTeam: team('h', { lineup: SLOTS.map((slot, i) => hitter(`h${i + 1}`, slot, { onBase: 11 })) }),
+        });
+        const { find } = renderActions(state, layout, 'away');
+        expect(find('ROLL PITCH')?.text).toBe('ROLL PITCH | d20+Ctrl(5) vs OB(11)');
+    });
+
+    it('shows the fatigue the next pitch will actually carry', () => {
+        // First pitch of the 8th by a starter good for six: state.fatiguePenalty
+        // still holds what the other team's pitcher last threw with.
+        const state = makeState({
+            inning: 8, phase: 'pitch', fatiguePenalty: 0,
+            homeTeam: team('h', { pitcher: pitcher('hP', { control: 4, ip: 6, icons: ['20'] }) }),
+        });
+        const { find } = renderActions(state, layout, 'home');
+        expect(find('ROLL PITCH')?.text).toBe('ROLL PITCH | d20+Ctrl(4-2=2) vs OB(10)');
+        expect(find('USE 20 ICON')?.text).toBe('USE 20 ICON | d20+Ctrl(4-2+3=5) vs OB(10)');
+    });
+
+    it('counts the series-fatigue penalty and runs allowed', () => {
+        const state = makeState({
+            inning: 9, phase: 'pitch',
+            homeTeam: team('h', {
+                pitcher: pitcher('hP', { control: 5, ip: 2, ipPenalty: 1, role: 'Reliever' }),
+                pitcherEntryInning: 9,
+                pitcherStats: { hP: { ip: 0, h: 3, r: 3, bb: 0, ibb: 0, so: 0, hr: 0, bf: 4 } },
+            }),
+        });
+        const { find } = renderActions(state, layout, 'home');
+        expect(find('ROLL PITCH')?.text).toBe('ROLL PITCH | d20+Ctrl(5-1=4) vs OB(10)');
+    });
+
+    it('floors effective control at zero, as the server does', () => {
+        const state = makeState({
+            inning: 9, phase: 'pitch',
+            homeTeam: team('h', { pitcher: pitcher('hP', { control: 1, ip: 5 }) }),
+        });
+        const { find } = renderActions(state, layout, 'home');
+        expect(find('ROLL PITCH')?.text).toBe('ROLL PITCH | d20+Ctrl(1-4=0) vs OB(10)');
+    });
+
+    it('applies an RP bonus only for the pitcher who activated it', () => {
+        const withRp = (rpActivePitcherId: string) => makeState({
+            inning: 7, phase: 'pitch', controlModifier: 3, rpActivePitcherId,
+            homeTeam: team('h', { pitcher: pitcher('hP', { control: 4, ip: 9 }) }),
+        });
+        expect(renderActions(withRp('hP'), layout, 'home').find('ROLL PITCH')?.text)
+            .toBe('ROLL PITCH | d20+Ctrl(4+3=7) vs OB(10)');
+        expect(renderActions(withRp('someone-else'), layout, 'home').find('ROLL PITCH')?.text)
+            .toBe('ROLL PITCH | d20+Ctrl(4) vs OB(10)');
+    });
+});
