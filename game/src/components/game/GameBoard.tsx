@@ -490,7 +490,7 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     onLeave: () => void;
 }) {
     const pitcher = team.pitcher;
-    const { effectiveIp: effIp, inningsPitching: curInn } = getPitcherFatigue(team, displayInning);
+    const { effectiveIp: effIp, inningsPitching: curInn, penalty } = getPitcherFatigue(team, displayInning);
     const icons = buildIconItems(pitcher, team, isFielding, displayIcon20Used);
     const shortName = pitcher.name.includes(' ')
         ? pitcher.name.slice(pitcher.name.lastIndexOf(' ') + 1)
@@ -500,7 +500,11 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
             onMouseEnter={(e) => onHover(pitcher, e)} onMouseLeave={onLeave}>
             {pitcher.imagePath && <img src={pitcher.imagePath} alt=""/>}
             <div className="name">{shortName}</div>
-            <div className="ip">IP {curInn}/{effIp}</div>
+            {/* The control penalty, in red, once he is past his IP — the
+                diamond's mound tag says the same but is ~4px tall here. */}
+            <div className={`ip${penalty > 0 ? ' fatigued' : ''}`}>
+                IP {curInn}/{effIp}{penalty > 0 ? ` \u2212${penalty}` : ''}
+            </div>
             {icons.length > 0 && (
                 <div className="icons">
                     {icons.map((item, idx) => (

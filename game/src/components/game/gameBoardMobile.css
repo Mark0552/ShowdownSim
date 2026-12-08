@@ -989,6 +989,11 @@
 .gb-m-sb-pitcher .ip {
     font: 9px/1.1 Arial, sans-serif;
     color: #d4a018;
+    white-space: nowrap;
+}
+.gb-m-sb-pitcher .ip.fatigued {
+    color: #ff6060;
+    font-weight: 700;
 }
 
 .gb-m-sb-pitcher .icons {

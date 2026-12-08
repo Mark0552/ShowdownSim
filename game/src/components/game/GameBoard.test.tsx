@@ -466,8 +466,18 @@ describe('pitcher IP readouts', () => {
             homeTeam: team('h', { pitcher: pitcher('hP', { ip: 2, ipPenalty: 1, role: 'Reliever' }), pitcherEntryInning: 8 }),
         });
         const { container } = render(<GameBoard {...boardProps(state)} />);
-        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip')?.textContent).toBe('IP 2/1');
+        const ip = container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip');
+        expect(ip?.textContent).toBe('IP 2/1 \u22121');
+        expect(ip?.classList.contains('fatigued')).toBe(true);
         expect(container.querySelector('.gb-m-diamond-svg')?.textContent).toContain('IP: 2/1 (-1)');
+    });
+
+    it('mobile: a pitcher within his IP shows no penalty', () => {
+        setViewport(true);
+        const { container } = render(<GameBoard {...boardProps(makeState({ inning: 3 }))} />);
+        const ip = container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip');
+        expect(ip?.textContent).toBe('IP 3/7');
+        expect(ip?.classList.contains('fatigued')).toBe(false);
     });
 });
 
