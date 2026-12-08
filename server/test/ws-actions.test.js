@@ -46,6 +46,68 @@ describe('client-supplied game setup', () => {
     });
 });
 
+describe('actions outside their phase or side', () => {
+    /** Play legal actions until `reached(state)`; returns that game_state message. */
+    async function playUntil(clients, reached) {
+        let latest = clients.home.latestState();
+        for (let step = 0; !reached(latest.state); step++) {
+            assert.ok(step < 400 && !latest.state.isOver, 'the phase under test was never reached');
+            const actor = clients[latest.turn];
+            actor.action(legalAction(latest.state));
+            await actor.sync();
+            await clients.home.sync();
+            latest = clients.home.latestState();
+        }
+        return latest;
+    }
+
+    test('USE_ICON cannot hand the defence a 20 icon', async () => {
+        const { home, away } = await startGame();
+        const clients = { home, away };
+        const before = await playUntil(clients, state => state.phase === 'defense_sub' || state.phase === 'pitch');
+        const defence = clients[before.turn];
+        const fielding = before.state.halfInning === 'top' ? before.state.homeTeam : before.state.awayTeam;
+
+        // The 20 icon is spent with ROLL_PITCH { useIcon20 }, which checks
+        // the pitcher and the once-an-inning limit. This path checked neither.
+        for (let i = 0; i < 4; i++) {
+            defence.action({ type: 'USE_ICON', cardId: fielding.pitcher.cardId, icon: '20' });
+        }
+        await defence.sync();
+        await home.sync();
+        assert.equal(home.latestState(), before, 'nothing was applied');
+        assert.equal(before.state.controlModifier, 0);
+        home.close();
+        away.close();
+    });
+
+    test("the offence cannot use the defence's icons or substitutions before the at-bat", async () => {
+        const { home, away } = await startGame();
+        const clients = { home, away };
+        // pre_atbat is only offered when the offence has something to
+        // decide, which takes a runner on base this early in a game.
+        const before = await playUntil(clients, state => state.phase === 'pre_atbat');
+        const offence = clients[before.turn];
+        const fielding = before.state.halfInning === 'top' ? before.state.homeTeam : before.state.awayTeam;
+
+        offence.action({ type: 'USE_ICON', cardId: fielding.pitcher.cardId, icon: '20' });
+        offence.action({ type: 'USE_ICON', cardId: fielding.pitcher.cardId, icon: 'RP' });
+        offence.action({ type: 'DEFENSIVE_SUB', position: fielding.lineup[0].assignedPosition, benchCardId: fielding.bench[0].cardId });
+        await offence.sync();
+        await home.sync();
+        assert.equal(home.latestState(), before, 'the defence still has its turn to come');
+        assert.equal(home.peek('error').length + away.peek('error').length, 0);
+
+        // The offence's own step still works.
+        offence.action({ type: 'SKIP_SUB' });
+        await offence.sync();
+        await home.sync();
+        assert.equal(home.latestState().state.phase, 'defense_sub');
+        home.close();
+        away.close();
+    });
+});
+
 describe('mistimed actions', () => {
     test('acting out of turn is refused without an error', async () => {
         const { home, away } = await startGame();

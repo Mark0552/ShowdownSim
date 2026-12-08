@@ -1081,11 +1081,13 @@ function startPlayFromSubmittedLineups(room) {
     });
 }
 
-// Valid actions per game phase
+// Valid actions per game phase. The sender is always the side whoseTurn()
+// names for the phase, so each list holds only that side's actions:
+// pre_atbat belongs to the offence and therefore has no DEFENSIVE_SUB.
 const VALID_ACTIONS = {
     'sp_roll':           ['ROLL_STARTERS'],
     'defense_setup':     ['DEFENSE_SETUP_COMMIT', 'POSITION_SWAP'],
-    'pre_atbat':         ['PINCH_HIT', 'PINCH_RUN', 'DEFENSIVE_SUB', 'SKIP_SUB', 'USE_ICON', 'STEAL'],
+    'pre_atbat':         ['PINCH_HIT', 'PINCH_RUN', 'SKIP_SUB', 'USE_ICON', 'STEAL'],
     'defense_sub':       ['PITCHING_CHANGE', 'DEFENSIVE_SUB', 'DEFENSE_SETUP_COMMIT', 'POSITION_SWAP', 'SKIP_SUB', 'USE_ICON', 'INTENTIONAL_WALK', 'ROLL_PITCH'],
     'ibb_decision':      ['INTENTIONAL_WALK', 'SKIP_IBB', 'ROLL_PITCH', 'USE_ICON'],
     'bunt_decision':     ['SAC_BUNT', 'SKIP_BUNT'],
@@ -1098,6 +1100,19 @@ const VALID_ACTIONS = {
     'steal_resolve':             ['STEAL_G_DECISION'],
     'extra_base_offer':  ['SEND_RUNNERS', 'HOLD_RUNNERS'],
     'extra_base':        ['EXTRA_BASE_THROW'],
+};
+
+// Which icons USE_ICON may spend in each pre-pitch phase: the stolen-base
+// icon in the offence's step, RP in the defence's. The 20 icon is absent on
+// purpose. It is spent with ROLL_PITCH { useIcon20 }, the path that checks
+// the pitcher has the icon and has not used it this inning; through USE_ICON
+// it would be granted to any pitcher, any number of times. result_icons is
+// not listed because there the engine accepts only the icons it offered.
+const USE_ICON_BY_PHASE = {
+    'pre_atbat':    ['SB'],
+    'defense_sub':  ['RP'],
+    'ibb_decision': ['RP'],
+    'pitch':        ['RP'],
 };
 
 function handleAction(conn, msg) {
@@ -1157,6 +1172,11 @@ function handleAction(conn, msg) {
     const allowed = VALID_ACTIONS[room.state.phase] || [];
     if (!allowed.includes(actionType)) {
         console.log(`Ignored invalid action '${actionType}' for phase '${room.state.phase}' (likely race condition)`);
+        return;
+    }
+    const iconsHere = USE_ICON_BY_PHASE[room.state.phase];
+    if (actionType === 'USE_ICON' && iconsHere && !iconsHere.includes(action.icon)) {
+        console.log(`Ignored USE_ICON '${String(action.icon)}' in phase '${room.state.phase}'`);
         return;
     }
 
