@@ -12,7 +12,7 @@ vi.mock('../lib/auth', () => ({
 }));
 
 import LoginPage from './LoginPage';
-import { signIn, signUp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword } from '../lib/auth';
+import { signIn, signUp, verifyOtp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword } from '../lib/auth';
 
 const type = (placeholder: string | RegExp, value: string) =>
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
@@ -22,22 +22,23 @@ const submit = (placeholder: string | RegExp) =>
 
 beforeEach(() => {
     localStorage.clear();
-    for (const fn of [signIn, signUp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword]) vi.mocked(fn).mockReset();
+    for (const fn of [signIn, signUp, verifyOtp, resetPasswordForEmail, verifyRecoveryOtp, updatePassword]) vi.mocked(fn).mockReset();
 });
 
 afterEach(() => cleanup());
 
+async function reachNewPasswordScreen() {
+    vi.mocked(resetPasswordForEmail).mockResolvedValue(undefined);
+    const onLogin = vi.fn();
+    render(<LoginPage onLogin={onLogin} />);
+    fireEvent.click(screen.getByText('Forgot password?'));
+    type('Email', 'a@b.co');
+    submit('Email');
+    await screen.findByText('New Password');
+    return onLogin;
+}
+
 describe('LoginPage password reset', () => {
-    async function reachNewPasswordScreen() {
-        vi.mocked(resetPasswordForEmail).mockResolvedValue(undefined);
-        const onLogin = vi.fn();
-        render(<LoginPage onLogin={onLogin} />);
-        fireEvent.click(screen.getByText('Forgot password?'));
-        type('Email', 'a@b.co');
-        submit('Email');
-        await screen.findByText('New Password');
-        return onLogin;
-    }
 
     it('retries only the password update after the code has been accepted', async () => {
         const onLogin = await reachNewPasswordScreen();
@@ -137,13 +138,30 @@ describe('LoginPage messages that accompany a view change', () => {
     });
 
     it('confirms a reset code was requested when moving to the new-password screen', async () => {
-        vi.mocked(resetPasswordForEmail).mockResolvedValue(undefined);
-        render(<LoginPage onLogin={vi.fn()} />);
-        fireEvent.click(screen.getByText('Forgot password?'));
-        type('Email', 'a@b.co');
-        submit('Email');
+        await reachNewPasswordScreen();
 
-        expect(await screen.findByText(/a 6-digit reset code is on its way/)).toBeTruthy();
+        // Once, in the view's own card, which names the address.
+        expect(screen.getAllByText(/a 6-digit code is on its way/)).toHaveLength(1);
+        expect(screen.getByText('a@b.co')).toBeTruthy();
+    });
+
+    it('drops the last confirmation when a new attempt fails', async () => {
+        vi.mocked(signUp).mockResolvedValue({} as any);
+        vi.mocked(verifyOtp).mockRejectedValue(new Error('That code is wrong or has expired. Check it, or use "Resend code" for a new one.'));
+        render(<LoginPage onLogin={vi.fn()} />);
+        fireEvent.click(screen.getByText('Create account'));
+        type('Email', 'new@player.co');
+        type('Username', 'newplayer');
+        type('Password (min 8 characters)', 'hunter222');
+        type('Confirm password', 'hunter222');
+        submit('Username');
+        await screen.findByText(/Account created/);
+
+        type('Verification code', '111111');
+        submit('Verification code');
+
+        expect(await screen.findByRole('alert')).toBeTruthy();
+        expect(screen.queryByText(/Account created/)).toBeNull();
     });
 
     it('still clears an old error when the user navigates to another view', async () => {
@@ -193,11 +211,10 @@ describe('LoginPage message announcements', () => {
 
     it('announces confirmations as status messages', async () => {
         vi.mocked(resetPasswordForEmail).mockResolvedValue(undefined);
-        render(<LoginPage onLogin={vi.fn()} />);
-        fireEvent.click(screen.getByText('Forgot password?'));
-        type('Email', 'a@b.co');
-        submit('Email');
+        await reachNewPasswordScreen();
 
-        expect((await screen.findByRole('status')).textContent).toMatch(/reset code is on its way/);
+        fireEvent.click(screen.getByText('Resend code'));
+
+        expect((await screen.findByRole('status')).textContent).toBe('New code sent. Check your email.');
     });
 });

@@ -181,6 +181,11 @@
     .login-card input { padding: 14px 14px; font-size: 16px; }
     .login-btn { padding: 14px; font-size: 16px; min-height: 48px; }
     .login-toggle { padding: 12px 0; font-size: 14px; min-height: 44px; }
+    /* The "code sent" card took a third of the screen and pushed the
+       form and its links below the fold (and under the keyboard). */
+    .login-success-card { padding: 12px 14px; margin-bottom: 4px; }
+    .login-success-icon { display: none; }
+    .login-success-card p { margin: 4px 0; }
     /* Forgot password / Create account / Resend code / Back to sign in:
        thumb-sized, matching the toggle on the other views. */
     .login-links { margin-top: 0; }

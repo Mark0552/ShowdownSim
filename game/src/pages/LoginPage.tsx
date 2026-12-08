@@ -65,7 +65,9 @@ export default function LoginPage({ onLogin }: Props) {
 
     const handleSignIn = async (e: React.FormEvent) => {
         e.preventDefault();
+        // A new attempt replaces whatever the last one said.
         setError('');
+        setInfo('');
         if (!identifier.trim() || !password) {
             setError('Enter your email/username and password.');
             return;
@@ -92,7 +94,9 @@ export default function LoginPage({ onLogin }: Props) {
 
     const handleSignUp = async (e: React.FormEvent) => {
         e.preventDefault();
+        // A new attempt replaces whatever the last one said.
         setError('');
+        setInfo('');
         if (!email.trim() || !username.trim() || !password) {
             setError('Fill in all fields.');
             return;
@@ -130,7 +134,9 @@ export default function LoginPage({ onLogin }: Props) {
 
     const handleVerifyOtp = async (e: React.FormEvent) => {
         e.preventDefault();
+        // A new attempt replaces whatever the last one said.
         setError('');
+        setInfo('');
         if (!/^\d{6,10}$/.test(otpCode.trim())) {
             setError('Enter the code from your email.');
             return;
@@ -164,7 +170,9 @@ export default function LoginPage({ onLogin }: Props) {
 
     const handleForgot = async (e: React.FormEvent) => {
         e.preventDefault();
+        // A new attempt replaces whatever the last one said.
         setError('');
+        setInfo('');
         if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) {
             setError('Enter the email address for your account.');
             return;
@@ -173,7 +181,7 @@ export default function LoginPage({ onLogin }: Props) {
         try {
             await resetPasswordForEmail(email);
             setRecoveryVerified(false);
-            setInfo("If that email is registered, a 6-digit reset code is on its way.");
+            // The new-password view's own card says a code is on its way.
             setView('reset-verify');
         } catch (err: any) {
             setError(err.message || 'Could not send reset code.');
@@ -184,7 +192,9 @@ export default function LoginPage({ onLogin }: Props) {
 
     const handleResetVerify = async (e: React.FormEvent) => {
         e.preventDefault();
+        // A new attempt replaces whatever the last one said.
         setError('');
+        setInfo('');
         if (!recoveryVerified && !/^\d{6,10}$/.test(otpCode.trim())) {
             setError('Enter the code from your email.');
             return;
@@ -384,7 +394,7 @@ export default function LoginPage({ onLogin }: Props) {
                     <form onSubmit={handleResetVerify}>
                         <div className="login-success-card">
                             <div className="login-success-icon">&#9993;</div>
-                            <p>If <span className="login-success-email">{email}</span> is registered, a reset code is on its way.</p>
+                            <p>If <span className="login-success-email">{email}</span> is registered, a 6-digit code is on its way.</p>
                             <p>Enter the code and pick a new password.</p>
                         </div>
                         <input
