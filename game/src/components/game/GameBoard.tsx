@@ -1073,8 +1073,12 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         onToggleDiceRolls={() => setShowDiceRolls(s => !s)} onExit={onExit} />
                 )}
                 <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} />
-                {showFullLog && <GameLogOverlay gameLog={state.gameLog} onClose={() => setShowFullLog(false)} />}
-                {showDiceRolls && <DiceRollsOverlay gameLog={state.gameLog} homeName={homeName} awayName={awayName} onClose={() => setShowDiceRolls(false)} />}
+                {/* The log, dice-roll and box-score overlays read the frozen
+                    log and teams, like the board behind them: live ones
+                    would show a roll's result while its die is still
+                    spinning. */}
+                {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
+                {showDiceRolls && <DiceRollsOverlay gameLog={displayedGameLog} homeName={homeName} awayName={awayName} onClose={() => setShowDiceRolls(false)} />}
                 {showStats && (
                     <div className="overlay-panel" style={{ minWidth: 'min(1200px, 95vw)', maxWidth: '95vw', maxHeight: '90vh' }}>
                         <div className="overlay-panel-header">
@@ -1082,7 +1086,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             <button className="overlay-close" onClick={() => setShowStats(false)}>CLOSE</button>
                         </div>
                         <div className="overlay-panel-body" style={{ overflowX: 'auto' }}>
-                            <BoxScore awayTeam={state.awayTeam} homeTeam={state.homeTeam} awayName={awayName} homeName={homeName} />
+                            <BoxScore awayTeam={displayAwayTeam} homeTeam={displayHomeTeam} awayName={awayName} homeName={homeName} />
                         </div>
                     </div>
                 )}
@@ -1510,10 +1514,11 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             {/* Toast notifications */}
             <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} />
 
-            {showFullLog && <GameLogOverlay gameLog={state.gameLog} onClose={() => setShowFullLog(false)} />}
+            {/* Frozen log and teams, as on mobile: see there. */}
+            {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
             {showDiceRolls && (
                 <DiceRollsOverlay
-                    gameLog={state.gameLog}
+                    gameLog={displayedGameLog}
                     homeName={homeName}
                     awayName={awayName}
                     onClose={() => setShowDiceRolls(false)}
@@ -1527,7 +1532,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         <button className="overlay-close" onClick={() => setShowStats(false)}>CLOSE</button>
                     </div>
                     <div className="overlay-panel-body" style={{ overflowX: 'auto' }}>
-                        <BoxScore awayTeam={state.awayTeam} homeTeam={state.homeTeam} awayName={awayName} homeName={homeName} />
+                        <BoxScore awayTeam={displayAwayTeam} homeTeam={displayHomeTeam} awayName={awayName} homeName={homeName} />
                     </div>
                 </div>
             )}

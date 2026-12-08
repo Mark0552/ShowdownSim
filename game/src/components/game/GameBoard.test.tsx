@@ -361,6 +361,38 @@ describe('scoreboard during a scoring roll', () => {
     });
 });
 
+describe('log overlays during a roll', () => {
+    const pitch = makeState({
+        phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1,
+        gameLog: ['Pitch: 2 + 4 = 6 vs OB 10 -> Hitter a1\'s chart'],
+    });
+    const homeRun = makeState({
+        phase: 'pitch', lastRoll: 20, lastRollType: 'swing', lastPitchRoll: 2, lastPitchTotal: 6, lastSwingRoll: 20,
+        lastOutcome: 'HR', rollSequence: 2, score: { home: 0, away: 1 },
+        awayTeam: team('a', { currentBatterIndex: 1, runsPerInning: [1] }),
+        gameLog: [...pitch.gameLog, 'Swing: 20 -> HR', 'HOME RUN! Hitter a1'],
+    });
+
+    it.each([['GAME LOG', '.game-log-entries'], ['DICE ROLLS', '.overlay-panel']] as const)(
+        'mobile: %s does not show the play before the die settles', (button, panel) => {
+            setViewport(true);
+            const { container, rerender } = render(<GameBoard {...boardProps(pitch)} />);
+            act(() => { vi.advanceTimersByTime(1300); });
+            fireEvent.click(container.querySelector('.gb-m-sb-menu-btn')!);
+            fireEvent.click(Array.from(container.querySelectorAll('.gb-m-menu-btn')).find(b => b.textContent === button)!);
+            const shown = () => container.querySelector(panel)?.textContent || '';
+            expect(shown()).not.toContain('20');
+
+            rerender(<GameBoard {...boardProps(homeRun)} />);
+            act(() => { vi.advanceTimersByTime(600); });
+            expect(shown()).not.toContain('20');
+
+            act(() => { vi.advanceTimersByTime(700); });
+            expect(shown()).toContain('20');
+        },
+    );
+});
+
 describe('runner animation overlay', () => {
     const overlayCard = (c: HTMLElement) => c.querySelector('rect[width="70"][height="100"]');
     const move = (fromBase: string, toBase: string, segments: number) =>
