@@ -155,7 +155,7 @@ function stackedRows(gRows: number) {
     return { labelY: mainY - 6, mainY, gY, gPitch, gH: gPitch - 4 };
 }
 
-/** One compact gold "USE G" button (desktop). The math line is dropped when
+/** One compact blue "USE G" button (desktop) — blue like every icon. The math line is dropped when
  *  the row has been tightened below two lines' height. */
 function GSubButton({ x, y, w, h, title, math, onClick }: {
     x: number; y: number; w: number; h: number; title: string; math: string; onClick: () => void;
@@ -163,7 +163,7 @@ function GSubButton({ x, y, w, h, title, math, onClick }: {
     const twoLines = h >= G_ROW_H;
     return (
         <g className="roll-button" onClick={onClick} cursor="pointer">
-            <rect x={x} y={y} width={w} height={h} rx="4" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
+            <rect x={x} y={y} width={w} height={h} rx="4" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
             <text x={x + w / 2} y={twoLines ? y + 12 : y + h / 2 + 4} textAnchor="middle"
                 fontSize={twoLines ? 12 : Math.min(12, h - 5)} fill="#002" fontWeight="normal" fontFamily="Impact">{title}</text>
             {twoLines && <text x={x + w / 2} y={y + 24} textAnchor="middle" fontSize="10" fill="rgba(0,0,0,0.7)" fontFamily="monospace">{math}</text>}
@@ -602,8 +602,8 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
             {/* SP Roll phase: home team rolls for starting pitchers */}
             {!state.isOver && isMyTurn && state.phase === 'sp_roll' && (
                 <g className="roll-button" onClick={() => onAction({ type: 'ROLL_STARTERS' })} cursor="pointer">
-                    <rect x={CX - 130} y={ROW1} width="260" height={ROW1_H} rx="8" fill="#d4a018" stroke="#f0c840" strokeWidth="2"/>
-                    <text x={CX} y={ROW1 + 46} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="3">ROLL FOR PITCHERS</text>
+                    <rect x={CX - 130} y={ROW1} width="260" height={ROW1_H} rx="8" fill="#e94560" stroke="#ff6b8a" strokeWidth="2"/>
+                    <text x={CX} y={ROW1 + 46} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="3">ROLL FOR PITCHERS</text>
                 </g>
             )}
             {!state.isOver && !isMyTurn && state.phase === 'sp_roll' && (
@@ -781,15 +781,15 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             );
                             case 'ibb': return (
                                 <g key="ibb" className="roll-button" onClick={() => onAction({ type: 'INTENTIONAL_WALK' })} cursor="pointer">
-                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#f59e0b" stroke="#fbbf24" strokeWidth="1.5"/>
-                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">INTENTIONAL WALK</text>
-                                    <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.7)" fontFamily="Arial">Walk batter to 1st</text>
+                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="6" fill="#8b5cf6" stroke="#a78bfa" strokeWidth="1.5"/>
+                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact">INTENTIONAL WALK</text>
+                                    <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,0.8)" fontFamily="Arial">Walk batter to 1st</text>
                                 </g>
                             );
                             case 'pitch_bunt': return (
                                 <g key="pitch_bunt" className="roll-button" onClick={() => onAction({ type: 'SKIP_SUB' })} cursor="pointer">
-                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="8" fill="#e94560" stroke="#ff6b8a" strokeWidth="2"/>
-                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="24" fill="white" fontWeight="normal" fontFamily="Impact" letterSpacing="1">READY TO PITCH</text>
+                                    <rect x={x} y={y} width={item.width} height={ROW1_H} rx="8" fill="#334155" stroke="#64748b" strokeWidth="2"/>
+                                    <text x={x + item.width / 2} y={y + 32} textAnchor="middle" fontSize="24" fill="#ccc" fontWeight="normal" fontFamily="Impact" letterSpacing="1">READY TO PITCH</text>
                                     <text x={x + item.width / 2} y={y + 58} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,0.7)" fontFamily="Arial">Bunt option next</text>
                                 </g>
                             );
@@ -828,9 +828,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
             {!state.isOver && isMyTurn && state.phase === 'bunt_decision' && (
                 <g>
                     <g className="roll-button" onClick={() => onAction({ type: 'SAC_BUNT' })} cursor="pointer">
-                        <rect x={CX - 196} y={ROW1} width="190" height={ROW1_H} rx="6" fill="#8b5cf6" stroke="#a78bfa" strokeWidth="1.5"/>
-                        <text x={CX - 101} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact">SAC BUNT</text>
-                        <text x={CX - 101} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(255,255,255,0.75)" fontFamily="Arial">Batter out, runners advance</text>
+                        <rect x={CX - 216} y={ROW1} width="210" height={ROW1_H} rx="6" fill="#22c55e" stroke="#4ade80" strokeWidth="1.5"/>
+                        <text x={CX - 111} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">SAC BUNT</text>
+                        <text x={CX - 111} y={ROW1 + 58} textAnchor="middle" fontSize="15" fill="rgba(0,0,0,0.75)" fontFamily="Arial">Batter out, runners advance</text>
                     </g>
                     <g className="roll-button" onClick={() => onAction({ type: 'SKIP_BUNT' })} cursor="pointer">
                         <rect x={CX + 6} y={ROW1} width="160" height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
@@ -885,9 +885,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
             {/* Swing phase */}
             {!state.isOver && isMyTurn && state.phase === 'swing' && (
                 <g className="roll-button" onClick={() => onAction({ type: 'ROLL_SWING' })} cursor="pointer">
-                    <rect x={CX - 120} y={ROW1} width="240" height={ROW1_H} rx="8" fill="#4ade80" stroke="#6bff9a" strokeWidth="2"/>
-                    <text x={CX} y={ROW1 + 32} textAnchor="middle" fontSize="24" fill="#002" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="2">ROLL SWING</text>
-                    <text x={CX} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(0,0,0,0.8)" fontFamily="monospace">{swingMath}</text>
+                    <rect x={CX - 120} y={ROW1} width="240" height={ROW1_H} rx="8" fill="#e94560" stroke="#ff6b8a" strokeWidth="2"/>
+                    <text x={CX} y={ROW1 + 32} textAnchor="middle" fontSize="24" fill="white" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="2">ROLL SWING</text>
+                    <text x={CX} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{swingMath}</text>
                 </g>
             )}
 
@@ -1017,8 +1017,8 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 const buttons: { label: string; sub: string; choice: GbChoice; color: string; needsRoll: boolean; useHoldRoll?: boolean }[] = [];
                 if (state.gbOptions.canDP) buttons.push({ label: 'DOUBLE PLAY', sub: rollVs, choice: 'dp', color: '#e94560', needsRoll: true });
                 if (state.gbOptions.canForceHome) buttons.push({ label: 'FORCE HOME', sub: 'Out at home, batter to 1st', choice: 'force_home', color: '#8b5cf6', needsRoll: false });
-                if (state.gbOptions.canHoldThird) buttons.push({ label: 'HOLD RUNNER', sub: holdRollVs, choice: 'hold', color: '#d4a018', needsRoll: true, useHoldRoll: true });
-                if (state.gbOptions.canHoldRunners) buttons.push({ label: 'HOLD RUNNERS', sub: holdRollVs, choice: 'hold', color: '#d4a018', needsRoll: true, useHoldRoll: true });
+                if (state.gbOptions.canHoldThird) buttons.push({ label: 'HOLD RUNNER', sub: holdRollVs, choice: 'hold', color: '#e94560', needsRoll: true, useHoldRoll: true });
+                if (state.gbOptions.canHoldRunners) buttons.push({ label: 'HOLD RUNNERS', sub: holdRollVs, choice: 'hold', color: '#e94560', needsRoll: true, useHoldRoll: true });
                 if (state.gbOptions.canAdvanceRunners) buttons.push({ label: 'LET ADVANCE', sub: 'Runners advance, out at 1st', choice: 'advance', color: '#334155', needsRoll: false });
                 if (!state.gbOptions.canDP && !state.gbOptions.canHoldRunners && !state.gbOptions.canHoldThird && !state.gbOptions.canAdvanceRunners) {
                     buttons.push({ label: 'LET ADVANCE', sub: 'Runners advance', choice: 'advance', color: '#334155', needsRoll: false });
@@ -1038,7 +1038,9 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                 <g className="roll-button" onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice })} cursor="pointer">
                                     <rect x={startX + i * (bw + gap)} y={rows.mainY} width={bw} height={ROW1_H} rx="6" fill={btn.color} stroke="rgba(255,255,255,0.3)" strokeWidth="1.5"/>
                                     <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 32} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact">{btn.label}</text>
-                                    <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{btn.sub}</text>
+                                    {/* Math in monospace; a plain-words sub-line ("Out at home,
+                                        batter to 1st") in Arial, which fits the 175-wide button. */}
+                                    <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 58} textAnchor="middle" fontSize={btn.needsRoll ? 12 : 13} fill="rgba(255,255,255,0.9)" fontFamily={btn.needsRoll ? 'monospace' : 'Arial'}>{btn.sub}</text>
                                 </g>
                                 {btn.needsRoll && gPlayers.map((gp, gi) => (
                                     <GSubButton key={`gb-g-${i}-${gi}`}
@@ -1068,7 +1070,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             {t.runnerName} {t.fromBase ? `(${t.fromBase} → ${t.toBase})` : ''} — Use SB icon for automatic safe?
                         </text>
                         <g className="roll-button" onClick={() => onAction({ type: 'STEAL_SB_DECISION', useSB: true })} cursor="pointer">
-                            <rect x={CX - 206} y={ROW1} width="200" height={ROW1_H} rx="6" fill="#4ade80" stroke="#6bff9a" strokeWidth="1.5"/>
+                            <rect x={CX - 206} y={ROW1} width="200" height={ROW1_H} rx="6" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
                             <text x={CX - 106} y={ROW1 + 32} textAnchor="middle" fontSize="20" fill="#002" fontWeight="normal" fontFamily="Impact">USE SB (AUTO SAFE)</text>
                             <text x={CX - 106} y={ROW1 + 58} textAnchor="middle" fontSize="14" fill="rgba(0,0,0,0.75)" fontFamily="Arial">Runner safe automatically</text>
                         </g>
@@ -1147,14 +1149,14 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             return (
                                 <g key={`thr-${i}`} className="roll-button" cursor="pointer"
                                    onClick={() => onAction({ type: 'STEAL_G_DECISION', targetRunnerId: t.runnerId })}>
-                                    <rect x={x} y={ROW1} width={btnW} height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
+                                    <rect x={x} y={ROW1} width={btnW} height={ROW1_H} rx="6" fill="#e94560" stroke="#ff6b8a" strokeWidth="1.5"/>
                                     <text x={x + btnW / 2} y={ROW1 + 30} textAnchor="middle" fontSize="18" fill="#fff" fontWeight="normal" fontFamily="Impact">
                                         THROW TO {String(t.toBase).toUpperCase()}
                                     </text>
-                                    <text x={x + btnW / 2} y={ROW1 + 50} textAnchor="middle" fontSize="11" fill="rgba(255,255,255,0.85)" fontFamily="monospace">
+                                    <text x={x + btnW / 2} y={ROW1 + 50} textAnchor="middle" fontSize="11" fill="rgba(255,255,255,0.9)" fontFamily="monospace">
                                         ({t.runnerName})
                                     </text>
-                                    <text x={x + btnW / 2} y={ROW1 + 66} textAnchor="middle" fontSize="11" fill="rgba(255,255,255,0.7)" fontFamily="monospace">{def}</text>
+                                    <text x={x + btnW / 2} y={ROW1 + 66} textAnchor="middle" fontSize="11" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{def}</text>
                                 </g>
                             );
                         })}

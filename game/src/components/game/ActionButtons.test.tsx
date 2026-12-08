@@ -159,6 +159,53 @@ describe.each(LAYOUTS)('extra-base throw G buttons (%s)', (layout) => {
     });
 });
 
+describe('button colours mean the same on both boards', () => {
+    // red rolls dice, green is an offensive choice, purple a defensive one,
+    // blue uses an icon, gold opens a substitution picker, gray skips.
+    const SVG_FILL: Record<string, string[]> = {
+        red: ['#e94560'], green: ['#22c55e', '#4ade80'], purple: ['#8b5cf6'],
+        blue: ['#60a5fa'], gold: ['#d4a018'], gray: ['#334155'],
+    };
+    const colourOf = (layout: Layout, el: Element) => {
+        if (layout === 'html') return /gb-m-act-btn-(\w+)/.exec(el.className)![1];
+        const fill = el.querySelector('rect')!.getAttribute('fill')!;
+        return Object.keys(SVG_FILL).find(c => SVG_FILL[c].includes(fill));
+    };
+    const twentyOnMound = team('h', { pitcher: pitcher('hP', { icons: ['20'] }) });
+    const cases: [string, GameState, 'home' | 'away', Record<string, string>][] = [
+        ['sp_roll', makeState({ phase: 'sp_roll' }), 'home', { 'ROLL FOR PITCHERS': 'red' }],
+        ['swing', makeState({ phase: 'swing' }), 'away', { 'ROLL SWING': 'red' }],
+        ['defense_sub (bunt possible)', makeState({ phase: 'defense_sub', bases: { first: 'a1', second: null, third: null } }), 'home',
+            { 'DEFENSIVE SUB': 'gold', 'INTENTIONAL WALK': 'purple', 'READY TO PITCH': 'gray' }],
+        ['defense_sub', makeState({ phase: 'defense_sub', homeTeam: twentyOnMound }), 'home',
+            { 'ROLL PITCH': 'red', 'USE 20 ICON': 'blue' }],
+        ['bunt_decision', makeState({ phase: 'bunt_decision', bases: { first: 'a1', second: null, third: null } }), 'away',
+            { 'SAC BUNT': 'green', 'NO BUNT': 'gray' }],
+        ['gb_decision', makeState({
+            phase: 'gb_decision', bases: { first: 'a1', second: null, third: 'a3' },
+            gbOptions: { canDP: true, canForceHome: true, canHoldRunners: true, canAdvanceRunners: true, gPlayers: [{ cardId: 'h3', name: 'Glove', position: '2B' }] },
+        } as Partial<GameState>), 'home',
+            { 'DOUBLE PLAY': 'red', 'FORCE HOME': 'purple', 'HOLD RUNNERS': 'red', 'LET ADVANCE': 'gray', 'USE G': 'blue' }],
+        ['steal_sb', makeState({
+            phase: 'steal_sb', bases: { first: 'a1', second: null, third: null },
+            pendingSteal: { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'first', toBase: 'second', catcherArm: 3 } as GameState['pendingSteal'],
+        }), 'away', { 'USE SB': 'blue', 'NORMAL STEAL': 'gray' }],
+        ['steal_resolve', makeState({
+            phase: 'steal_resolve', bases: { first: 'a1', second: null, third: null },
+            pendingSteal: { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'first', toBase: 'second', catcherArm: 3 } as GameState['pendingSteal'],
+        }), 'home', { 'THROW TO SECOND': 'red' }],
+    ];
+
+    it.each(LAYOUTS.flatMap(layout => cases.map(c => [layout, ...c] as const)))(
+        '%s: %s', (layout, _phase, state, myRole, expected) => {
+            const { find } = renderActions(state, layout, myRole);
+            for (const [label, colour] of Object.entries(expected)) {
+                expect([label, colourOf(layout, find(label)!.el)]).toEqual([label, colour]);
+            }
+        },
+    );
+});
+
 describe.each(LAYOUTS)('steal decisions (%s)', (layout) => {
     const lead = { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'second', toBase: 'third', throwBonus: 5 };
     const trailing = { runnerId: 'a2', runnerName: 'Hitter a2', runnerSpeed: 14, fromBase: 'first', toBase: 'second', throwBonus: 0 };
