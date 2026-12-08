@@ -3,7 +3,7 @@ import type { GameRow, SeriesRow } from '../types/game';
 import type { SavedLineup } from '../lib/lineups';
 import { createGame, getOpenGames, getMyGames, joinGame, selectLineup, markReadyForDraft, deleteGame, subscribeToGame, subscribeToLobby, subscribeToMyGames, getMyRole } from '../lib/games';
 import type { GameMode } from '../types/game';
-import { createSeries, getSeries, deleteSeries } from '../lib/series';
+import { createSeries, getSeriesByIds, deleteSeries } from '../lib/series';
 import SeriesCard from '../components/lobby/SeriesCard';
 import { getLineups } from '../lib/lineups';
 import { validateTeam } from '../logic/teamRules';
@@ -54,7 +54,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     useEffect(() => {
         getUser().then((user) => {
             if (user) setUserId(user.id);
-        });
+        }).catch(() => { /* loadData reports the failure */ });
     }, []);
 
     // Load data
@@ -63,17 +63,28 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             try {
                 const mine = await getMyGames();
                 setMyGames(mine);
-                // Pre-fetch any newly-referenced series rows we don't have yet
+                // One request for every series these games belong to. Rows
+                // we already hold are replaced, so the cards' records follow
+                // games finishing while the lobby is open.
                 const seriesIds = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
                 if (seriesIds.length > 0) {
-                    const rows = await Promise.all(seriesIds.map(id => getSeries(id).catch(() => null)));
+                    const rows = await getSeriesByIds(seriesIds);
                     setSeriesById(prev => {
                         const map = { ...prev };
-                        for (const row of rows) { if (row && !map[row.id]) map[row.id] = row; }
+                        for (const row of rows) map[row.id] = row;
                         return map;
                     });
                 }
             } catch { /* ignore transient */ }
+        };
+
+        // The games table changes on every action of every game this user
+        // can see, often several rows at once. Collapse a burst of events
+        // into one refetch.
+        let refreshTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleRefresh = () => {
+            if (refreshTimer) return;
+            refreshTimer = setTimeout(() => { refreshTimer = null; refreshMyGames(); }, 400);
         };
 
         const loadData = async () => {
@@ -89,9 +100,11 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 // Pre-fetch series data for any games tied to a series
                 const seriesIds = Array.from(new Set([...open, ...mine].map(g => g.series_id).filter(Boolean) as string[]));
                 if (seriesIds.length > 0) {
-                    const rows = await Promise.all(seriesIds.map(id => getSeries(id).catch(() => null)));
+                    // Series rows only decorate the list; don't fail the
+                    // whole lobby over them (the next refresh retries).
+                    const rows = await getSeriesByIds(seriesIds).catch(() => []);
                     const map: Record<string, SeriesRow> = {};
-                    for (const row of rows) { if (row) map[row.id] = row; }
+                    for (const row of rows) map[row.id] = row;
                     setSeriesById(map);
                 }
             } catch (err: any) {
@@ -105,8 +118,12 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         // Subscribe to both: open-games (so inserts/deletes appear live) and
         // my-games (so a game deleted by the opponent disappears from my list).
         const lobbyCh = subscribeToLobby(setOpenGames);
-        const myCh = subscribeToMyGames(refreshMyGames);
-        return () => { lobbyCh.unsubscribe(); myCh.unsubscribe(); };
+        const myCh = subscribeToMyGames(scheduleRefresh);
+        return () => {
+            if (refreshTimer) clearTimeout(refreshTimer);
+            lobbyCh.unsubscribe();
+            myCh.unsubscribe();
+        };
     }, []);
 
     // Subscribe to active game for lineup select + poll as fallback
@@ -236,10 +253,19 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
 
     const handleCancelGame = async () => {
         if (activeGame) {
+            const game = activeGame;
             selfDeletingRef.current = true;
             try {
-                await deleteGame(activeGame.id);
-            } catch (e) { /* ignore */ }
+                await deleteGame(game.id);
+                // Don't wait for the realtime DELETE to drop it from the list.
+                setMyGames(prev => prev.filter(g => g.id !== game.id));
+            } catch (err: any) {
+                // The game still exists, so don't leave the user believing
+                // it was cancelled. It stays reachable under My Games.
+                setError(game.home_user_id === userId
+                    ? (err?.message || 'Could not cancel the game.')
+                    : 'Only the host can cancel this game. It stays in My Games until they do.');
+            }
             // Clear shortly after — long enough for the realtime DELETE
             // handler to no-op, short enough not to swallow a truly
             // opponent-initiated cancel later in the session.
@@ -261,7 +287,9 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             onGameStart(game.id, 'draft');
             return;
         }
-        if (game.status === 'lineup_select') {
+        if (game.status === 'waiting' || game.status === 'lineup_select') {
+            // Back into the waiting-for-opponent / lineup-select view, which
+            // also carries the Cancel button for a game nobody has joined.
             setActiveGame(game);
         } else if (game.status === 'finished' && game.series_id) {
             // Finished series game awaiting next-game.
@@ -568,7 +596,9 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                             <span className="game-opponent">
                                                                 {role === 'away'
                                                                     ? `@ ${game.home_username || 'Home'}`
-                                                                    : `vs ${game.away_username || 'Away'}`
+                                                                    : game.status === 'waiting'
+                                                                        ? 'Open game'
+                                                                        : `vs ${game.away_username || 'Away'}`
                                                                 }
                                                             </span>
                                                             <span className={`game-status status-${game.status}`}>{game.status === 'in_progress' && game.state?.inning

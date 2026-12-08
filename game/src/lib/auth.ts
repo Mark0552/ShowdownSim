@@ -35,22 +35,42 @@ export async function signUp(email: string, username: string, password: string) 
             data: { username: username.trim() },
         },
     });
-    if (error) {
-        // Username uniqueness violation comes back as a trigger error; the
-        // server message contains "duplicate key value" + the index name.
-        if (error.message.includes('profiles_username_lower_idx')
-            || error.message.toLowerCase().includes('duplicate')
-            && error.message.toLowerCase().includes('username')) {
-            throw new Error('That username is already taken. Try another.');
-        }
-        if (error.message.toLowerCase().includes('already registered')) {
-            throw new Error('An account with that email already exists. Try signing in.');
-        }
-        throw error;
+    if (error) throw describeSignUpError(error);
+    // With email confirmation on, Supabase does not report an address that
+    // already has an account as an error (that would let anyone probe for
+    // registered emails through the API). It answers with a placeholder
+    // user that has no identities, and sends no code — so without this
+    // check the caller would wait on the OTP screen for an email that is
+    // never coming.
+    if (data.user?.identities && data.user.identities.length === 0) {
+        throw new Error(EMAIL_TAKEN_MESSAGE);
     }
     // data.session is null here — user must confirm email before they're
     // signed in. The caller transitions to the OTP-entry view.
     return data;
+}
+
+const USERNAME_TAKEN_MESSAGE = 'That username is already taken. Try another.';
+const EMAIL_TAKEN_MESSAGE = 'An account with that email already exists. Try signing in.';
+
+/** Turn a signUp failure into something the player can act on. */
+export function describeSignUpError(error: { message: string }): Error {
+    const message = error.message.toLowerCase();
+    // A taken username fails the profiles insert inside the
+    // on_auth_user_created trigger, which rolls the signup back. The auth
+    // server does not pass the Postgres error on: it reports a generic
+    // "Database error saving new user". That insert's unique index is the
+    // only thing in the trigger that can fail, so the generic message is
+    // the username. The other two patterns cover the raw Postgres wording.
+    if (message.includes('database error saving new user')
+        || message.includes('profiles_username_lower_idx')
+        || (message.includes('duplicate') && message.includes('username'))) {
+        return new Error(USERNAME_TAKEN_MESSAGE);
+    }
+    if (message.includes('already registered')) {
+        return new Error(EMAIL_TAKEN_MESSAGE);
+    }
+    return error instanceof Error ? error : new Error(error.message);
 }
 
 export async function signIn(identifier: string, password: string) {
@@ -167,27 +187,27 @@ export async function updatePassword(newPassword: string) {
     if (error) throw error;
 }
 
-let _userPromise: Promise<User | null> | null = null;
-let _userCache: User | null = null;
-let _userCacheTime = 0;
-const USER_CACHE_MS = 5000;
-
+/**
+ * The signed-in user, or null when signed out.
+ *
+ * Read from the locally stored session rather than supabase.auth.getUser():
+ * that call asks the auth server every time, and this function runs at the
+ * top of nearly every lib call — an extra round trip per query, and on a
+ * flaky connection at startup a valid stored session looked like "signed
+ * out". getSession() only touches the network when the access token needs
+ * refreshing, and reflects sign-in / sign-out immediately.
+ *
+ * The user is used for filters and display names. What a user may read or
+ * write is decided server-side by row-level security from the access token,
+ * so relying on the stored copy here grants nothing.
+ *
+ * Rejects when a stored session could not be refreshed (e.g. offline with
+ * an expired token), which is different from being signed out.
+ */
 export async function getUser(): Promise<User | null> {
-    const now = Date.now();
-    if (_userCache && now - _userCacheTime < USER_CACHE_MS) return _userCache;
-    if (_userPromise) return _userPromise;
-    _userPromise = supabase.auth.getUser()
-        .then(({ data: { user } }) => {
-            _userCache = user;
-            _userCacheTime = Date.now();
-            _userPromise = null;
-            return user;
-        })
-        .catch((err) => {
-            _userPromise = null;
-            throw err;
-        });
-    return _userPromise;
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    return data.session?.user ?? null;
 }
 
 /** Display name for a user. Always a username — never the email.

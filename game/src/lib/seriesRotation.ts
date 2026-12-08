@@ -1,4 +1,4 @@
-import type { GameRow, SeriesRow } from '../types/game';
+import type { GameRow } from '../types/game';
 
 /**
  * Compute the SP slot number (1-4) for a given game in a series.
@@ -16,51 +16,6 @@ export function findStarterNameInLineup(lineup: any, slotNum: number): string | 
     if (!lineup?.slots || !slotNum) return null;
     const slot = lineup.slots.find((s: any) => s.assignedPosition === `Starter-${slotNum}`);
     return slot?.card?.name ?? null;
-}
-
-/** Find the active pitcher's name on the live team state. */
-function livePitcherName(team: any): string | null {
-    return team?.pitcher?.name ?? null;
-}
-
-export interface StarterNames {
-    home: string | null;
-    away: string | null;
-}
-
-/**
- * Get the starter names for a game. For live/finished games we prefer the
- * actual active pitcher on the live team state (reflects any mid-game subs
- * for the purposes of the box score line). For lineup-select/upcoming games
- * we compute from the rotation formula against the locked lineup snapshot.
- */
-export function getGameStarterNames(
-    game: GameRow | null,
-    series: SeriesRow | null,
-    gameNum: number,
-    fallbackLineups?: { home?: any; away?: any },
-): StarterNames {
-    // Live / finished: read the game 1 SP from state.spRoll on that game, or
-    // the active pitcher on the live team state.
-    if (game?.state?.homeTeam?.pitcher && game?.state?.awayTeam?.pitcher) {
-        return {
-            home: livePitcherName(game.state.homeTeam),
-            away: livePitcherName(game.state.awayTeam),
-        };
-    }
-
-    // Computed (upcoming or lineup-select) — need both the offset and the
-    // locked lineups.
-    const offset = series?.starter_offset || 0;
-    const slot = computeStarterSlot(offset, gameNum);
-    if (!slot) return { home: null, away: null };
-
-    const homeLineup = game?.state?.homeLineup || fallbackLineups?.home;
-    const awayLineup = game?.state?.awayLineup || fallbackLineups?.away;
-    return {
-        home: findStarterNameInLineup(homeLineup, slot),
-        away: findStarterNameInLineup(awayLineup, slot),
-    };
 }
 
 /** Derive a single winner side ('home' | 'away' | null) from a finished game row. */

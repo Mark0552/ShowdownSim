@@ -1,9 +1,15 @@
 import { supabase } from './supabase';
 import { getUsername, getUser } from './auth';
-import type { GameRow, PlayerRole } from '../types/game';
+import type { GameMode, GameRow, PlayerRole } from '../types/game';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
-export type GameMode = 'lineup' | 'draft';
+/**
+ * WebSocket endpoint of the game server (server/index.js). Defaults to the
+ * production deployment; set VITE_WS_URL (e.g. ws://localhost:3001 in
+ * game/.env.local) to play against a locally running server.
+ */
+export const GAME_SERVER_URL: string = import.meta.env.VITE_WS_URL
+    || 'wss://showdownsim-production.up.railway.app';
 
 export async function createGame(password?: string, mode: GameMode = 'lineup'): Promise<GameRow> {
     const user = await getUser();
@@ -44,12 +50,15 @@ export async function getMyGames(): Promise<GameRow[]> {
     const user = await getUser();
     if (!user) throw new Error('Not logged in');
 
-    // Actively-playable games (lineup-select / drafting / setting-lineup / in-progress)
+    // Games I can act on: my own open game still waiting for an opponent
+    // (getOpenGames hides it from me, so without it here a reload would
+    // leave it joinable by others but unreachable and uncancellable by its
+    // creator), plus lineup-select / drafting / setting-lineup / in-progress.
     const { data: active, error: e1 } = await supabase
         .from('games')
         .select('*')
         .or(`home_user_id.eq.${user.id},away_user_id.eq.${user.id}`)
-        .in('status', ['lineup_select', 'drafting', 'setting_lineup', 'in_progress'])
+        .in('status', ['waiting', 'lineup_select', 'drafting', 'setting_lineup', 'in_progress'])
         .order('updated_at', { ascending: false });
     if (e1) throw e1;
 
@@ -57,42 +66,63 @@ export async function getMyGames(): Promise<GameRow[]> {
     // isn't decided yet and no later game_number exists. These render in
     // My Games as a Ready-Up entry so both players can meet back up and
     // toggle ready for the next series game after exiting the end-screen.
+    //
+    // Every finished series game I have ever played matches this query, and
+    // each row's `state` holds the whole game (lineups, stats, log), so the
+    // scan reads three small columns and the full rows are fetched only for
+    // the few games that turn out to be awaiting a next game.
     const { data: finished, error: e2 } = await supabase
         .from('games')
-        .select('*')
+        .select('id, series_id, game_number')
         .or(`home_user_id.eq.${user.id},away_user_id.eq.${user.id}`)
         .eq('status', 'finished')
-        .not('series_id', 'is', null)
-        .order('game_number', { ascending: false });
+        .not('series_id', 'is', null);
     if (e2) throw e2;
-
-    // Group all my series games (active + finished) by series so we can
-    // pick "latest game in its series" without a separate query per row.
-    const allBySeries: Record<string, GameRow[]> = {};
-    for (const g of [...(active || []), ...(finished || [])]) {
-        if (!g.series_id) continue;
-        (allBySeries[g.series_id] ??= []).push(g);
-    }
 
     // Load each series's status (so we can skip decided series)
     const seriesIds = Array.from(new Set((finished || []).map(f => f.series_id).filter(Boolean) as string[]));
-    const seriesStatus = new Map<string, string>();
+    const decidedSeries = new Set<string>();
     if (seriesIds.length > 0) {
         const { data: rows } = await supabase.from('series').select('id,status').in('id', seriesIds);
-        for (const r of (rows || []) as Array<{ id: string; status: string }>) seriesStatus.set(r.id, r.status);
+        for (const r of (rows || []) as Array<{ id: string; status: string }>) {
+            if (r.status === 'finished') decidedSeries.add(r.id);
+        }
     }
 
-    const awaitingNext: GameRow[] = [];
-    for (const f of finished || []) {
-        if (!f.series_id) continue;
-        if (seriesStatus.get(f.series_id) === 'finished') continue; // series decided
-        const games = allBySeries[f.series_id] || [];
-        const maxNum = Math.max(...games.map(g => g.game_number || 0));
-        if ((f.game_number || 0) !== maxNum) continue; // not the latest; a newer game exists
-        awaitingNext.push(f);
+    const awaitingIds = pickAwaitingNextGameIds(finished || [], active || [], decidedSeries);
+    let awaitingNext: GameRow[] = [];
+    if (awaitingIds.length > 0) {
+        const { data: rows, error: e3 } = await supabase
+            .from('games')
+            .select('*')
+            .in('id', awaitingIds);
+        if (e3) throw e3;
+        awaitingNext = rows || [];
     }
 
     return [...(active || []), ...awaitingNext];
+}
+
+/**
+ * Of a player's finished series games, the ids of those still waiting for
+ * the series' next game: the series is undecided and the game is the latest
+ * one in it (no active or later finished game exists).
+ */
+export function pickAwaitingNextGameIds(
+    finished: Array<{ id: string; series_id: string | null; game_number: number | null }>,
+    active: Array<{ series_id: string | null; game_number: number | null }>,
+    decidedSeries: Set<string>,
+): string[] {
+    const latestInSeries = new Map<string, number>();
+    for (const g of [...active, ...finished]) {
+        if (!g.series_id) continue;
+        latestInSeries.set(g.series_id, Math.max(latestInSeries.get(g.series_id) ?? 0, g.game_number || 0));
+    }
+    return finished
+        .filter(f => !!f.series_id
+            && !decidedSeries.has(f.series_id)
+            && (f.game_number || 0) === latestInSeries.get(f.series_id))
+        .map(f => f.id);
 }
 
 export async function joinGame(gameId: string): Promise<GameRow> {
@@ -157,16 +187,32 @@ export async function markReadyForDraft(gameId: string, role: PlayerRole): Promi
 }
 
 export async function selectLineup(gameId: string, role: PlayerRole, lineupId: string, lineupName: string, lineupData: any): Promise<void> {
-    // Use separate JSONB fields to avoid race condition when both players write simultaneously
-    // We use a Postgres jsonb merge via raw SQL-like approach, but since we can't do that
-    // easily with the JS client, we use separate columns per role via the pending_action field
-    // as a temp store for the away lineup, OR we just retry the merge
+    // Both players store their lineup snapshot in the one shared `state`
+    // JSON, so each write is a read-modify-write that the other player's
+    // write can land in the middle of — and a plain UPDATE would then put
+    // back a `state` without their lineup, with no error to retry on.
+    //
+    // The other player's write always flips their ready flag, exactly once
+    // per game. Making our UPDATE conditional on that flag still holding the
+    // value we read turns it into a compare-and-swap: if they got in first,
+    // our update matches no row, and we merge again from a fresh read.
+    const otherReadyColumn = role === 'home' ? 'away_ready' : 'home_ready';
+    let lastError: { message?: string } | null = null;
 
-    // Retry loop to handle race condition
-    for (let attempt = 0; attempt < 3; attempt++) {
-        const { data: current } = await supabase.from('games').select('state').eq('id', gameId).single();
-        const existingState = (typeof current?.state === 'object' && current?.state !== null) ? current.state : {};
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const { data: current, error: readError } = await supabase
+            .from('games')
+            .select('state, home_ready, away_ready')
+            .eq('id', gameId)
+            .maybeSingle();
+        if (readError) {
+            lastError = readError;
+            await new Promise(r => setTimeout(r, 500));
+            continue;
+        }
+        if (!current) throw new Error('That game is no longer available.');
 
+        const existingState = (typeof current.state === 'object' && current.state !== null) ? current.state : {};
         const newState = {
             ...existingState,
             [`${role}Lineup`]: lineupData,
@@ -176,32 +222,22 @@ export async function selectLineup(gameId: string, role: PlayerRole, lineupId: s
             ? { home_lineup_id: lineupId, home_lineup_name: lineupName, home_ready: true, state: newState }
             : { away_lineup_id: lineupId, away_lineup_name: lineupName, away_ready: true, state: newState };
 
-        const { error } = await supabase
-            .from('games')
-            .update(update)
-            .eq('id', gameId);
+        const otherReady: boolean | null = current[otherReadyColumn] ?? null;
+        const pending = supabase.from('games').update(update).eq('id', gameId);
+        const { data: written, error } = await (otherReady === null
+            ? pending.is(otherReadyColumn, null)
+            : pending.eq(otherReadyColumn, otherReady)
+        ).select('id');
 
-        if (!error) return;
-        // Wait a bit and retry
-        await new Promise(r => setTimeout(r, 500));
+        if (!error && written && written.length > 0) return;
+        lastError = error;
+        // A clean miss means the other player's write just landed, so the
+        // next read already has it. Only back off after a real error.
+        if (error) await new Promise(r => setTimeout(r, 500));
     }
-    throw new Error('Failed to save lineup after retries');
-}
-
-export async function startGame(gameId: string, initialState: any): Promise<void> {
-    const { error } = await supabase
-        .from('games')
-        .update({ status: 'in_progress', state: initialState })
-        .eq('id', gameId);
-    if (error) throw error;
-}
-
-export async function updateGameState(gameId: string, state: any): Promise<void> {
-    const { error } = await supabase
-        .from('games')
-        .update({ state })
-        .eq('id', gameId);
-    if (error) throw error;
+    throw new Error(lastError?.message
+        ? `Failed to save lineup: ${lastError.message}`
+        : 'Failed to save lineup after retries');
 }
 
 export async function deleteGame(gameId: string): Promise<void> {
@@ -213,11 +249,19 @@ export async function deleteGame(gameId: string): Promise<void> {
         .eq('id', gameId)
         .maybeSingle();
 
-    const { error } = await supabase
+    // .select() makes the delete return the rows it removed. A delete that
+    // row-level security filters out is not an error — it removes nothing
+    // and reports success — so the returned rows are the only evidence that
+    // it happened. A row that was already gone before we started is fine.
+    const { data: deleted, error } = await supabase
         .from('games')
         .delete()
-        .eq('id', gameId);
+        .eq('id', gameId)
+        .select('id');
     if (error) throw error;
+    if (row && (!deleted || deleted.length === 0)) {
+        throw new Error('This game could not be deleted: you do not have permission to delete it.');
+    }
 
     const seriesId = row?.series_id;
     if (!seriesId) return;
@@ -293,8 +337,12 @@ export function subscribeToMyGames(callback: () => void): RealtimeChannel {
 }
 
 export function subscribeToLobby(callback: (games: GameRow[]) => void): RealtimeChannel {
+    // A refetch that fails keeps the list the caller already has; the next
+    // change event tries again.
+    const refetch = () => { getOpenGames().then(callback).catch(() => { /* transient */ }); };
+
     // Initial fetch + subscribe to changes
-    getOpenGames().then(callback);
+    refetch();
 
     return supabase
         .channel('lobby')
@@ -307,9 +355,7 @@ export function subscribeToLobby(callback: (games: GameRow[]) => void): Realtime
             schema: 'public',
             table: 'games',
             filter: 'status=eq.waiting',
-        }, () => {
-            getOpenGames().then(callback);
-        })
+        }, refetch)
         .subscribe();
 }
 

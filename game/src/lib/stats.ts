@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { getUser } from './auth';
+import type { GameRow } from '../types/game';
 
 export async function saveGameStats(gameId: string, seriesId: string | null, gameState: any) {
     const user = await getUser();
@@ -113,19 +114,52 @@ export async function saveGameStats(gameId: string, seriesId: string | null, gam
     }
 }
 
-// Get finished games for current user
-export async function getGameHistory() {
+/**
+ * What the history list reads from a finished game. `state` is the whole
+ * game (both rosters, every stat line, the full log), so instead of the
+ * column itself the query pulls the final score and the two pitchers of
+ * record out of it; the box score / log view loads the full row on demand.
+ */
+const HISTORY_COLUMNS = [
+    'id', 'status', 'mode',
+    'home_user_id', 'away_user_id', 'home_username', 'away_username',
+    'home_lineup_name', 'away_lineup_name',
+    'winner_user_id', 'series_id', 'game_number', 'created_at', 'updated_at',
+    'score:state->score',
+    'home_pitcher:state->homeTeam->pitcher->>name',
+    'away_pitcher:state->awayTeam->pitcher->>name',
+].join(',');
+
+/** Rebuild the slice of `state` that list code reads from a history row. */
+export function toHistoryGame(row: any): GameRow {
+    const { score, home_pitcher, away_pitcher, ...columns } = row;
+    return {
+        ...columns,
+        state: {
+            score: score ?? undefined,
+            homeTeam: home_pitcher ? { pitcher: { name: home_pitcher } } : undefined,
+            awayTeam: away_pitcher ? { pitcher: { name: away_pitcher } } : undefined,
+        },
+    } as GameRow;
+}
+
+/**
+ * Finished games for the current user, newest first. Each row's `state` is
+ * a summary (see HISTORY_COLUMNS): score plus each side's final pitcher.
+ * Use getGame(id) for the complete state.
+ */
+export async function getGameHistory(): Promise<GameRow[]> {
     const user = await getUser();
     if (!user) return [];
 
     const { data, error } = await supabase
         .from('games')
-        .select('*')
+        .select(HISTORY_COLUMNS)
         .or(`home_user_id.eq.${user.id},away_user_id.eq.${user.id}`)
         .eq('status', 'finished')
         .order('created_at', { ascending: false });
     if (error) throw error;
-    return data || [];
+    return (data || []).map(toHistoryGame);
 }
 
 // Get career batting stats aggregated by card
@@ -155,6 +189,35 @@ export async function getCareerBattingStats() {
         if (row.win) agg.wins++;
     }
     return Array.from(map.values());
+}
+
+/**
+ * The number a career pitching row sorts by for a column. ERA and WHIP are
+ * derived — the aggregate has no such fields — and a pitcher who has not
+ * recorded an out has neither, which is reported as null.
+ */
+export function pitchingSortValue(row: any, key: string): number | null {
+    if (key === 'era') return row.ip > 0 ? (row.r * 9) / (row.ip / 3) : null;
+    if (key === 'whip') return row.ip > 0 ? ((row.h || 0) + (row.bb || 0)) / (row.ip / 3) : null;
+    return row[key] ?? 0;
+}
+
+/**
+ * Order two career pitching rows by a column. Rows with no value for the
+ * column (see pitchingSortValue) go last in either direction, so a pitcher
+ * with no innings never tops the ERA or WHIP list. Ties fall back to card id
+ * to keep the order stable.
+ */
+export function comparePitchingRows(a: any, b: any, key: string, dir: 'asc' | 'desc'): number {
+    const av = pitchingSortValue(a, key);
+    const bv = pitchingSortValue(b, key);
+    if (av === null || bv === null) {
+        if (av !== bv) return av === null ? 1 : -1;
+    } else {
+        const primary = dir === 'desc' ? bv - av : av - bv;
+        if (primary !== 0) return primary;
+    }
+    return (a.card_id || '').localeCompare(b.card_id || '');
 }
 
 // Get career pitching stats aggregated by card

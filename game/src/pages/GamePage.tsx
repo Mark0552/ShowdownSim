@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { GameState, GameAction } from '../engine/gameEngine';
 import { computeRunnerMovements } from '../engine/movements';
-import { getGame, getMyRole } from '../lib/games';
+import { getGame, getMyRole, GAME_SERVER_URL } from '../lib/games';
 import {
     getSeries,
     ensureNextSeriesGame,
@@ -11,19 +11,26 @@ import {
     subscribeToSeriesGames,
     setReadyForNextGame,
     finalizeSeriesGame,
+    isSeriesDecided,
 } from '../lib/series';
 import { getLineups } from '../lib/lineups';
 import { saveGameStats } from '../lib/stats';
 import { getUser } from '../lib/auth';
 import { playSound } from '../lib/sounds';
 import { supabase } from '../lib/supabase';
-import type { GameRow, PlayerRole } from '../types/game';
+import type { GameRow, PlayerRole, SeriesRow } from '../types/game';
 import GameBoard from '../components/game/GameBoard';
 import './GamePage.css';
 
-const WS_URL = 'wss://showdownsim-production.up.railway.app';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000; // 1 second
+/** How long a sent action blocks further actions when the server never answers. */
+const ACTION_LOCK_MS = 2000;
+/** Minimum gap between self-healing re-joins on the same socket. */
+const REJOIN_COOLDOWN_MS = 10000;
+/** Liveness ping interval, and how long the server has to answer one. */
+const HEARTBEAT_MS = 20000;
+const PONG_TIMEOUT_MS = 8000;
 
 interface Props {
     gameId: string;
@@ -32,7 +39,7 @@ interface Props {
 
 export default function GamePage({ gameId, onBack }: Props) {
     const [gameState, setGameState] = useState<GameState | null>(null);
-    const [seriesRow, setSeriesRow] = useState<import('../types/game').SeriesRow | null>(null);
+    const [seriesRow, setSeriesRow] = useState<SeriesRow | null>(null);
     /** Last gameState we processed — used as the diff base for client-side
      *  movement computation when the server-supplied runnerMovements field
      *  is missing (e.g. after a brief reconnect). */
@@ -44,9 +51,21 @@ export default function GamePage({ gameId, onBack }: Props) {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(true);
     const [status, setStatus] = useState('Connecting...');
-    const [opponentDisconnected, setOpponentDisconnected] = useState(false);
+    const [opponentDisconnected, setOpponentDisconnectedState] = useState(false);
+    // Same value, readable from socket handlers without a stale closure.
+    const opponentAwayRef = useRef(false);
+    const setOpponentDisconnected = useCallback((away: boolean) => {
+        opponentAwayRef.current = away;
+        setOpponentDisconnectedState(away);
+    }, []);
+    const lastRejoinRef = useRef(0);
     const [pendingMovements, setPendingMovements] = useState<any[]>([]);
     const wsRef = useRef<WebSocket | null>(null);
+    // Whether the game has ended, for the socket's onclose handler. A ref
+    // rather than a connectWs dependency: the init effect depends on
+    // connectWs, so a callback that changed identity at the final out would
+    // close the socket and re-run the whole join on both clients.
+    const isOverRef = useRef(false);
     const [gameRow, setGameRow] = useState<GameRow | null>(null);
     const statsSavedRef = useRef(false);
     const mountedRef = useRef(true);
@@ -66,6 +85,39 @@ export default function GamePage({ gameId, onBack }: Props) {
     // with the pre-write DB row.
     const readyWriteDeadlineRef = useRef(0);
     const advancingRef = useRef(false);
+    // No opponent socket was in the room when this client last joined, and
+    // none has been announced since. Lets the join echo tell "the state we
+    // were just sent is a rejoin snapshot, the opponent is away" apart from
+    // "the state was broadcast because the opponent is here".
+    const aloneAtJoinRef = useRef(false);
+    // An action has been sent and the server has not answered yet.
+    const actionInFlightRef = useRef(false);
+    const actionLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+    const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** Show a toast. Without `ms` it stays until another toast replaces it. */
+    const showToast = useCallback((text: string, kind: 'ok' | 'err', ms?: number) => {
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = ms ? setTimeout(() => setToast(null), ms) : null;
+        setToast({ text, kind });
+    }, []);
+
+    const releaseActionLock = useCallback(() => {
+        actionInFlightRef.current = false;
+        if (actionLockTimerRef.current) clearTimeout(actionLockTimerRef.current);
+        actionLockTimerRef.current = null;
+    }, []);
+
+    // State of this client's own socket. Shown over the board, because a
+    // dropped connection otherwise looks like a turn that ignores taps.
+    const [conn, setConn] = useState<'connecting' | 'open' | 'reconnecting' | 'failed' | 'closed'>('connecting');
+    // Pending "no pong yet" timer for the liveness ping.
+    const pongTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const clearPongTimer = useCallback(() => {
+        if (pongTimerRef.current) clearTimeout(pongTimerRef.current);
+        pongTimerRef.current = null;
+    }, []);
 
     // Play "I'm pumped up" once when the game first finishes loading
     useEffect(() => {
@@ -80,36 +132,42 @@ export default function GamePage({ gameId, onBack }: Props) {
         userId: string;
         role: PlayerRole;
         lineupData: any;
-        seriesContext: any;
     } | null>(null);
 
     const connectWs = useCallback(() => {
         if (!connDataRef.current || !mountedRef.current) return;
-        const { userId, role, lineupData, seriesContext } = connDataRef.current;
+        const { userId, role, lineupData } = connDataRef.current;
 
         // Close existing connection if any
         if (wsRef.current) {
             wsRef.current.onclose = null; // prevent reconnect loop
             wsRef.current.close();
         }
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+        clearPongTimer();
 
-        const ws = new WebSocket(WS_URL);
+        const ws = new WebSocket(GAME_SERVER_URL);
         wsRef.current = ws;
 
         ws.onopen = () => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
             reconnectAttemptRef.current = 0;
+            setConn('open');
             setStatus('Connected. Joining game...');
-            ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData, seriesContext }));
+            ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
         };
 
         ws.onmessage = (event) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
+            // Anything the server sends proves the socket is alive.
+            clearPongTimer();
             const msg = JSON.parse(event.data);
             switch (msg.type) {
                 case 'game_state': {
                     const prev = prevGameStateRef.current;
                     const next = msg.state as GameState;
+                    isOverRef.current = !!next.isOver;
                     setGameState(next);
                     setMyTurn(msg.turn);
                     // Prefer the server-supplied movements when present, but
@@ -120,54 +178,150 @@ export default function GamePage({ gameId, onBack }: Props) {
                         : computeRunnerMovements(prev, next);
                     if (movements.length > 0) setPendingMovements(movements);
                     prevGameStateRef.current = next;
+                    releaseActionLock();
                     setLoading(false);
                     setStatus('');
+                    // States are broadcast when the room's game is set up
+                    // (both players have arrived) and after every action
+                    // (which the server refuses unless both are connected).
+                    // The one exception is undone by the join echo below.
                     setOpponentDisconnected(false);
                     break;
                 }
                 case 'joined':
                     setMyRole(msg.role as PlayerRole);
                     setStatus(`Joined as ${msg.role}. ${msg.players < 2 ? 'Waiting for opponent...' : 'Starting...'}`);
-                    if (msg.players >= 2) setOpponentDisconnected(false);
+                    // `players` counts this socket too.
+                    aloneAtJoinRef.current = msg.players < 2;
+                    setOpponentDisconnected(msg.players < 2);
                     break;
                 case 'waiting':
                     setStatus(msg.message);
+                    setOpponentDisconnected(true);
                     break;
                 case 'player_left':
+                    aloneAtJoinRef.current = true;
                     setOpponentDisconnected(true);
                     setStatus('Opponent disconnected — waiting for them to reconnect...');
                     break;
                 case 'player_joined':
+                    if (msg.userId && msg.userId === userId) {
+                        // The server echoes a join to the joiner only when
+                        // the room already had its game, in which case it
+                        // also sent that game's state straight to us — the
+                        // exception above. If nobody else was in the room
+                        // then and nobody has arrived since, we are alone.
+                        if (aloneAtJoinRef.current) setOpponentDisconnected(true);
+                        break;
+                    }
+                    aloneAtJoinRef.current = false;
                     setOpponentDisconnected(false);
                     setStatus('');
                     break;
                 case 'error':
-                    setError(msg.message);
+                    releaseActionLock();
+                    // Once a board is up, 'error' is how the server rejects a
+                    // single action (not your turn, opponent reconnecting,
+                    // game over): the socket and the game are fine, so the
+                    // board must stay. Before the first state there is
+                    // nothing to fall back to.
+                    if (!prevGameStateRef.current) {
+                        setError(msg.message);
+                        break;
+                    }
+                    showToast(msg.message, 'err', 4000);
+                    // The server says this only when it counts fewer than two
+                    // sockets in the room. If we were never told the opponent
+                    // left, its view and ours have diverged — the missing
+                    // socket may even be ours: it drops a player by user id
+                    // when any of their sockets closes, including a stale one
+                    // that outlived a reconnect. Joining again re-registers
+                    // this socket and re-reads who is there (at most once in
+                    // a while: if the opponent really is away, the join
+                    // itself marks them so and this does not repeat).
+                    if (!opponentAwayRef.current
+                        && /opponent to reconnect/i.test(String(msg.message))
+                        && Date.now() - lastRejoinRef.current > REJOIN_COOLDOWN_MS) {
+                        lastRejoinRef.current = Date.now();
+                        ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
+                    }
                     break;
             }
         };
 
         ws.onclose = () => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
+            releaseActionLock();
+            clearPongTimer();
             const attempt = reconnectAttemptRef.current;
-            if (attempt < MAX_RECONNECT_ATTEMPTS && !gameState?.isOver) {
+            if (attempt < MAX_RECONNECT_ATTEMPTS && !isOverRef.current) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
                 reconnectAttemptRef.current = attempt + 1;
+                setConn('reconnecting');
                 setStatus(`Connection lost. Reconnecting in ${Math.round(delay / 1000)}s... (attempt ${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
                 reconnectTimerRef.current = setTimeout(() => {
                     if (mountedRef.current) connectWs();
                 }, delay);
-            } else if (gameState?.isOver) {
+            } else if (isOverRef.current) {
+                setConn('closed');
                 setStatus('Game over. Connection closed.');
             } else {
-                setStatus('Unable to reconnect. Please refresh the page.');
+                setConn('failed');
+                setStatus('Unable to reconnect.');
             }
         };
 
         ws.onerror = () => {
             // onclose will fire after onerror, which handles reconnection
         };
-    }, [gameId, gameState?.isOver]);
+    }, [gameId, showToast, releaseActionLock, clearPongTimer, setOpponentDisconnected]);
+
+    /** Drop whatever socket we have and start a fresh run of reconnect attempts. */
+    const reconnectNow = useCallback(() => {
+        if (!mountedRef.current || !connDataRef.current) return;
+        reconnectAttemptRef.current = 0;
+        setConn('reconnecting');
+        setStatus('Reconnecting...');
+        connectWs();
+    }, [connectWs]);
+
+    // A socket can die without the browser noticing (phone asleep, Wi-Fi to
+    // cellular hand-off): no close event fires and sends vanish. Ping an open
+    // socket and replace it if the server does not answer.
+    const probeConnection = useCallback(() => {
+        const ws = wsRef.current;
+        if (!ws || ws.readyState !== WebSocket.OPEN || pongTimerRef.current) return;
+        ws.send(JSON.stringify({ type: 'ping' }));
+        pongTimerRef.current = setTimeout(() => {
+            pongTimerRef.current = null;
+            if (mountedRef.current && wsRef.current === ws && !isOverRef.current) reconnectNow();
+        }, PONG_TIMEOUT_MS);
+    }, [reconnectNow]);
+
+    // The network coming back or the page returning to the foreground is the
+    // moment a reconnect is most likely to work, including after the backoff
+    // attempts have run out.
+    const recoverConnection = useCallback(() => {
+        if (!connDataRef.current || isOverRef.current) return;
+        const ws = wsRef.current;
+        if (!ws || ws.readyState === WebSocket.CLOSING || ws.readyState === WebSocket.CLOSED) {
+            reconnectNow();
+        } else {
+            probeConnection();
+        }
+    }, [reconnectNow, probeConnection]);
+
+    useEffect(() => {
+        const heartbeat = setInterval(probeConnection, HEARTBEAT_MS);
+        const onVisible = () => { if (document.visibilityState === 'visible') recoverConnection(); };
+        window.addEventListener('online', recoverConnection);
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            clearInterval(heartbeat);
+            window.removeEventListener('online', recoverConnection);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [probeConnection, recoverConnection]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -181,8 +335,8 @@ export default function GamePage({ gameId, onBack }: Props) {
                 setGameRow(game);
                 // Hydrate readyNext from the row's dedicated boolean columns
                 setReadyNext({
-                    home: !!(game as any).home_ready_next,
-                    away: !!(game as any).away_ready_next,
+                    home: !!game.home_ready_next,
+                    away: !!game.away_ready_next,
                 });
                 const role = getMyRole(game, user.id);
                 if (!role) throw new Error('Not a participant');
@@ -215,15 +369,14 @@ export default function GamePage({ gameId, onBack }: Props) {
                     } catch (e) { /* series row optional for UI */ }
                 }
 
-                // The server builds its own authoritative seriesContext from
-                // the game + series rows, so we don't need to send one — any
+                // No seriesContext is sent with the join: the server builds
+                // its own authoritative one from the game + series rows. Any
                 // client-side race (e.g. starter_offset not yet synced) would
-                // be harder to recover from there than in the server's DB-read
-                // path, which has its own fallbacks.
-                const seriesContext = undefined;
+                // be harder to recover from there than in the server's
+                // DB-read path, which has its own fallbacks.
 
                 // Cache connection data for reconnects
-                connDataRef.current = { userId: user.id, role, lineupData, seriesContext };
+                connDataRef.current = { userId: user.id, role, lineupData };
                 connectWs();
 
             } catch (err: any) {
@@ -236,6 +389,9 @@ export default function GamePage({ gameId, onBack }: Props) {
         return () => {
             mountedRef.current = false;
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+            if (actionLockTimerRef.current) clearTimeout(actionLockTimerRef.current);
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+            if (pongTimerRef.current) clearTimeout(pongTimerRef.current);
             if (wsRef.current) {
                 wsRef.current.onclose = null;
                 wsRef.current.close();
@@ -248,7 +404,6 @@ export default function GamePage({ gameId, onBack }: Props) {
     // reconnect after over, etc.) doesn't duplicate. Small retry on
     // transient errors so a flaky connection at game-end doesn't silently
     // lose stats. Toast the result either way.
-    const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
     useEffect(() => {
         if (!gameState?.isOver) return;
         // Extra guards: a winnerId and a non-zero score confirm this is a real
@@ -262,13 +417,12 @@ export default function GamePage({ gameId, onBack }: Props) {
                 for (let attempt = 0; attempt < 3; attempt++) {
                     try {
                         await saveGameStats(gameId, gameRow?.series_id || null, gameState);
-                        setToast({ text: 'Stats saved', kind: 'ok' });
-                        setTimeout(() => setToast(null), 2500);
+                        showToast('Stats saved', 'ok', 2500);
                         return;
                     } catch (e: any) {
                         if (attempt === 2) {
                             console.error('Failed to save stats after retries', e);
-                            setToast({ text: `Stats save failed: ${e?.message || 'unknown error'}`, kind: 'err' });
+                            showToast(`Stats save failed: ${e?.message || 'unknown error'}`, 'err');
                         }
                         await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
                     }
@@ -276,22 +430,43 @@ export default function GamePage({ gameId, onBack }: Props) {
             })();
         }
         if (gameRow?.series_id) {
+            const seriesId = gameRow.series_id;
+            const gameNumber = gameRow.game_number || 1;
+            let cancelled = false;
             // Consolidate wins + reliever history + starter offset into a
-            // single call. finalizeSeriesGame awaits each sync in order and
-            // returns the updated series row for the scoreboard.
-            finalizeSeriesGame(gameRow.series_id)
-                .then(setSeriesRow)
-                .catch(console.error);
+            // single call. The server broadcasts the final state before its
+            // DB write lands, so the first read can miss this game's result:
+            // retry until the tally accounts for every game played so far,
+            // otherwise the board keeps offering READY UP on a decided series.
+            (async () => {
+                for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
+                    try {
+                        const fresh = await finalizeSeriesGame(seriesId);
+                        if (cancelled) return;
+                        setSeriesRow(fresh);
+                        if ((fresh.home_wins || 0) + (fresh.away_wins || 0) >= gameNumber) return;
+                    } catch (e) {
+                        console.error(e);
+                    }
+                    await new Promise(r => setTimeout(r, 1500));
+                }
+            })();
+            return () => { cancelled = true; };
         }
     }, [gameState?.isOver, gameId, gameRow?.series_id]);
 
     // Keep readyNext in sync with the DB's home_ready_next / away_ready_next
     // columns via both realtime AND a 3s poll. The poll is the authoritative
     // source of truth; realtime is a latency optimization that we can't fully
-    // trust here (UPDATE payloads only carry changed columns, and missed
-    // events have happened in practice).
+    // trust here (missed events have happened in practice).
+    //
+    // Only between series games: the flags mean nothing until a series game
+    // has ended, and during play the server rewrites this row on every
+    // action, so a subscription would re-deliver the whole game state that
+    // already arrives over the WebSocket.
+    const awaitingNextGame = !!gameState?.isOver && !!gameRow?.series_id;
     useEffect(() => {
-        if (!gameId) return;
+        if (!gameId || !awaitingNextGame) return;
 
         const applyFromDb = (home: boolean, away: boolean) => {
             setReadyNext(prev => {
@@ -308,14 +483,17 @@ export default function GamePage({ gameId, onBack }: Props) {
         };
 
         const fetchAndApply = async () => {
-            const { data } = await supabase
+            const { data, error } = await supabase
                 .from('games')
                 .select('home_ready_next, away_ready_next')
                 .eq('id', gameId)
                 .maybeSingle();
             if (!mountedRef.current) return;
-            const row: any = data || {};
-            applyFromDb(!!row.home_ready_next, !!row.away_ready_next);
+            // A failed poll says nothing about the flags. Treating it as
+            // "nobody is ready" would un-ready both players and cancel a
+            // running advance countdown.
+            if (error || !data) return;
+            applyFromDb(!!data.home_ready_next, !!data.away_ready_next);
         };
 
         fetchAndApply();
@@ -323,46 +501,45 @@ export default function GamePage({ gameId, onBack }: Props) {
 
         const ch = supabase
             .channel(`game-row-${gameId}`)
-            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, (payload) => {
-                const n = payload.new as any;
-                if (!n) return;
-                // Only react if at least one of the readyNext columns is in
-                // the payload — UPDATE payloads carry only changed columns,
-                // so the server's state-only writes won't trip us up.
-                const hasHome = Object.prototype.hasOwnProperty.call(n, 'home_ready_next');
-                const hasAway = Object.prototype.hasOwnProperty.call(n, 'away_ready_next');
-                if (!hasHome && !hasAway) return;
-                // Re-fetch instead of trusting partial payload — a single
-                // round trip is fine and guarantees we see both columns.
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, () => {
+                // Re-fetch rather than read the payload: one small round
+                // trip that goes through the same reconcile as the poll.
                 fetchAndApply();
             })
             .subscribe();
 
         return () => { clearInterval(poll); ch.unsubscribe(); };
-    }, [gameId, myRole]);
+    }, [gameId, myRole, awaitingNextGame]);
 
     // Auto-advance when both players are ready for the next game in the series.
     // Hold the advance for 2.5s with a visible countdown so the game-over
     // card stays readable when the other player readies last.
     const [advanceCountdown, setAdvanceCountdown] = useState<number | null>(null);
+    // Bumped to re-run the effect below after a failed advance attempt.
+    const [advanceRetry, setAdvanceRetry] = useState(0);
+    const advanceFailuresRef = useRef(0);
     useEffect(() => {
-        if (!readyNext.home || !readyNext.away) { setAdvanceCountdown(null); return; }
+        if (!readyNext.home || !readyNext.away) {
+            setAdvanceCountdown(null);
+            advanceFailuresRef.current = 0;
+            return;
+        }
         if (advancingRef.current) return;
         if (!gameRow?.series_id) return;
         if (!gameState?.isOver) return;
         // Series already decided — nothing to advance to
-        const bestOf = seriesRow?.best_of || 1;
-        const maxWins = Math.max(seriesRow?.home_wins || 0, seriesRow?.away_wins || 0);
-        if (maxWins > bestOf / 2) return;
+        if (isSeriesDecided(seriesRow?.best_of || 1, seriesRow?.home_wins || 0, seriesRow?.away_wins || 0)) return;
         if (!gameRow.away_user_id) return; // guarded at ensureNextSeriesGame too; short-circuit
 
         advancingRef.current = true;
         let n = 2;
+        let fired = false;
         setAdvanceCountdown(n);
         const tick = setInterval(() => {
             n -= 1;
             if (n <= 0) {
                 clearInterval(tick);
+                fired = true;
                 setAdvanceCountdown(0);
                 (async () => {
                     try {
@@ -373,7 +550,19 @@ export default function GamePage({ gameId, onBack }: Props) {
                         // a belt-and-suspenders await that closes the race
                         // that otherwise relied on server-side derivation
                         // fallbacks.
-                        await finalizeSeriesGame(gameRow.series_id!).catch(console.error);
+                        const fresh = await finalizeSeriesGame(gameRow.series_id!)
+                            .catch((e) => { console.error(e); return null; });
+                        if (fresh) {
+                            setSeriesRow(fresh);
+                            // The countdown was started from seriesRow, which
+                            // can predate the game that just ended. The
+                            // re-synced row is the one to trust.
+                            if (isSeriesDecided(fresh.best_of, fresh.home_wins || 0, fresh.away_wins || 0)) {
+                                advancingRef.current = false;
+                                setAdvanceCountdown(null);
+                                return;
+                            }
+                        }
                         const next = await ensureNextSeriesGame(
                             gameRow.series_id!,
                             (gameRow.game_number || 1) + 1,
@@ -386,14 +575,38 @@ export default function GamePage({ gameId, onBack }: Props) {
                         console.warn('Auto-advance hiccup', e);
                         advancingRef.current = false;
                         setAdvanceCountdown(null);
+                        // The usual cause is the finished game's final write
+                        // not having reached the DB yet (ensureNextSeriesGame
+                        // refuses until it has). Run the countdown again
+                        // shortly instead of leaving both players on READY
+                        // with nothing happening.
+                        if (advanceFailuresRef.current < 3) {
+                            advanceFailuresRef.current += 1;
+                            setTimeout(() => {
+                                if (mountedRef.current) setAdvanceRetry(r => r + 1);
+                            }, 2000);
+                        } else if (mountedRef.current) {
+                            // Out of retries: say so, or both players just
+                            // see two READY ticks and nothing happening.
+                            // Un-readying and readying again starts over.
+                            const reason = e instanceof Error ? e.message : '';
+                            showToast(`Could not start the next game. ${reason}`.trim(), 'err');
+                        }
                     }
                 })();
             } else {
                 setAdvanceCountdown(n);
             }
         }, 1000);
-        return () => { clearInterval(tick); };
-    }, [readyNext.home, readyNext.away, gameState?.isOver, gameRow?.series_id, seriesRow?.best_of, seriesRow?.home_wins, seriesRow?.away_wins]); // eslint-disable-line
+        return () => {
+            clearInterval(tick);
+            // A countdown interrupted before it fired (a player un-readied,
+            // or the series row changed underneath it) has not started an
+            // advance, so the next run of this effect must be free to start
+            // a new one. Once fired, the in-flight advance owns the flag.
+            if (!fired) advancingRef.current = false;
+        };
+    }, [readyNext.home, readyNext.away, gameState?.isOver, gameRow?.series_id, seriesRow?.best_of, seriesRow?.home_wins, seriesRow?.away_wins, advanceRetry]); // eslint-disable-line
 
     const toggleReadyForNext = useCallback(async () => {
         if (!gameId || !myRole) return;
@@ -426,10 +639,10 @@ export default function GamePage({ gameId, onBack }: Props) {
         if (!gameRow?.series_id) return;
         if ((gameRow?.game_number || 1) !== 1) return;
         if (!gameState || gameState.phase === 'sp_roll') return;
-        const offset = findGame1StarterNumber(gameState as any);
+        const offset = findGame1StarterNumber(gameState);
         if (!offset) return;
         starterOffsetSyncedRef.current = true;
-        updateSeries(gameRow.series_id, { starter_offset: offset } as any).catch(console.error);
+        updateSeries(gameRow.series_id, { starter_offset: offset }).catch(console.error);
     }, [gameState, gameRow?.series_id, gameRow?.game_number]);
 
     // Subscribe to series-game inserts so when the opponent creates the next
@@ -449,25 +662,18 @@ export default function GamePage({ gameId, onBack }: Props) {
     }, [gameRow?.series_id, gameRow?.game_number, gameState?.isOver]);
 
     const handleAction = useCallback((action: GameAction) => {
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(JSON.stringify({ type: 'action', action }));
-        }
-    }, []);
-
-    // Either client can click "Next Game". ensureNextSeriesGame is race-safe:
-    // if the opponent created it first, this returns the existing row.
-    const handleNextSeriesGame = useCallback(async () => {
-        if (!gameRow?.series_id) return;
-        try {
-            const next = await ensureNextSeriesGame(
-                gameRow.series_id,
-                (gameRow.game_number || 1) + 1,
-            );
-            window.location.hash = `game/${next.id}`;
-        } catch (e) {
-            console.error('Failed to advance to next series game', e);
-        }
-    }, [gameRow]);
+        const ws = wsRef.current;
+        if (ws?.readyState !== WebSocket.OPEN) return;
+        // One action per server reply. A second tap inside the round trip
+        // would reach the server after the first one has passed the turn and
+        // come back as "Not your turn". The lock is released by the next
+        // state or error; the timer covers actions the server drops without
+        // replying (wrong action for the phase).
+        if (actionInFlightRef.current) return;
+        actionInFlightRef.current = true;
+        actionLockTimerRef.current = setTimeout(releaseActionLock, ACTION_LOCK_MS);
+        ws.send(JSON.stringify({ type: 'action', action }));
+    }, [releaseActionLock]);
 
     if (error) {
         return (
@@ -485,6 +691,9 @@ export default function GamePage({ gameId, onBack }: Props) {
         return (
             <div className="game-page loading">
                 <div>{status || 'Loading game...'}</div>
+                {conn === 'failed' && (
+                    <button onClick={reconnectNow} className="back-btn-simple">Try Again</button>
+                )}
                 <button onClick={onBack} className="back-btn-simple" style={{ marginTop: 20 }}>
                     &larr; Back to Lobby
                 </button>
@@ -492,7 +701,17 @@ export default function GamePage({ gameId, onBack }: Props) {
         );
     }
 
-    const isMyTurn = myTurn === myRole && !opponentDisconnected;
+    // The server only accepts actions over a live socket, so don't offer the
+    // turn while this client is disconnected.
+    const connectionLost = !gameState.isOver && (conn === 'reconnecting' || conn === 'failed');
+    const isMyTurn = myTurn === myRole && !opponentDisconnected && !connectionLost;
+
+    // series.home_wins / away_wins are the creator's / opponent's wins, but
+    // the board labels the record with THIS game's home and away names, and
+    // the schedule swaps who is home from game to game.
+    const creatorIsHome = !gameRow || !seriesRow || gameRow.home_user_id === seriesRow.home_user_id;
+    const creatorWins = seriesRow?.home_wins || 0;
+    const opponentWins = seriesRow?.away_wins || 0;
 
     return (
         <div className="game-page">
@@ -508,16 +727,29 @@ export default function GamePage({ gameId, onBack }: Props) {
                 seriesInfo={seriesRow ? {
                     gameNumber: gameRow?.game_number || 1,
                     bestOf: seriesRow.best_of,
-                    homeWins: seriesRow.home_wins || 0,
-                    awayWins: seriesRow.away_wins || 0,
+                    homeWins: creatorIsHome ? creatorWins : opponentWins,
+                    awayWins: creatorIsHome ? opponentWins : creatorWins,
                 } : undefined}
-                onNextSeriesGame={seriesRow ? handleNextSeriesGame : undefined}
                 onExit={onBack}
                 myReadyForNext={myRole ? readyNext[myRole] : false}
                 oppReadyForNext={myRole ? readyNext[myRole === 'home' ? 'away' : 'home'] : false}
                 onToggleReadyForNext={toggleReadyForNext}
             />
-            {opponentDisconnected && !gameState.isOver && (
+            {connectionLost && (
+                <div className="game-conn-banner" role="status">
+                    {conn === 'failed' ? (
+                        <>
+                            <span>Connection lost.</span>
+                            <button onClick={reconnectNow}>RECONNECT</button>
+                        </>
+                    ) : (
+                        <span>Connection lost — reconnecting&hellip;</span>
+                    )}
+                </div>
+            )}
+            {/* While this client is offline it cannot know whether the
+                opponent is there, so its own connection banner takes over. */}
+            {opponentDisconnected && !connectionLost && !gameState.isOver && (
                 <DisconnectModal onExit={onBack} />
             )}
             {advanceCountdown !== null && advanceCountdown > 0 && (
@@ -537,6 +769,8 @@ export default function GamePage({ gameId, onBack }: Props) {
                     color: '#fff', padding: '10px 16px', borderRadius: 6,
                     fontFamily: 'Arial, sans-serif', fontSize: 13, fontWeight: 600,
                     boxShadow: '0 6px 16px rgba(0,0,0,0.5)',
+                    // It sits over the action bar on phones: never swallow a tap.
+                    maxWidth: 'calc(100vw - 32px)', pointerEvents: 'none',
                 }}>
                     {toast.text}
                 </div>

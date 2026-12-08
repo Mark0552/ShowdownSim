@@ -6,10 +6,13 @@
 export {
     createSeries,
     getSeries,
+    getSeriesByIds,
     getSeriesGames,
+    getSeriesGameSummaries,
     updateSeries,
     deleteSeries,
     ensureNextSeriesGame,
+    nextSeriesGameBlocker,
     setReadyForNextGame,
     subscribeToSeriesGames,
 } from './db';
@@ -23,13 +26,12 @@ export {
 
 export { finalizeSeriesGame } from './finalize';
 
-export { isCreatorHomeInGame, homeFieldLabel } from '../seriesSchedule';
+export { isCreatorHomeInGame, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 export {
     computeStarterSlot,
     findStarterNameInLineup,
-    getGameStarterNames,
     winnerSide,
     gameScore,
     liveInning,
 } from '../seriesRotation';
-export type { StarterNames, GameScore, InningMarker } from '../seriesRotation';
+export type { GameScore, InningMarker } from '../seriesRotation';

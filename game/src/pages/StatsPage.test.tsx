@@ -1,0 +1,74 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import type { GameRow } from '../types/game';
+
+vi.mock('../components/game/BoxScore', () => ({
+    default: (props: any) => <div data-testid="box-score">{props.homeTeam.lineup.length} hitters</div>,
+}));
+vi.mock('../components/game/GameLogOverlay', () => ({ default: () => <div data-testid="game-log" /> }));
+vi.mock('../components/cards/CardTooltip', () => ({ default: () => null }));
+vi.mock('../data/cardData', () => ({ loadCards: vi.fn().mockResolvedValue({ all: [] }) }));
+vi.mock('../lib/supabase', () => ({ supabase: {} }));
+vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
+vi.mock('../lib/series', () => ({ getSeriesByIds: vi.fn().mockResolvedValue([]) }));
+vi.mock('../lib/games', () => ({ getGame: vi.fn() }));
+vi.mock('../lib/stats', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../lib/stats')>()),
+    getGameHistory: vi.fn(),
+    getCareerBattingStats: vi.fn().mockResolvedValue([]),
+    getCareerPitchingStats: vi.fn().mockResolvedValue([]),
+}));
+
+import StatsPage from './StatsPage';
+import { getGame } from '../lib/games';
+import { getGameHistory, toHistoryGame } from '../lib/stats';
+
+/** A history row as getGameHistory returns it: summary state only. */
+const historyGame = toHistoryGame({
+    id: 'g1', status: 'finished', home_user_id: 'me', away_user_id: 'them',
+    home_username: 'me', away_username: 'Rival', winner_user_id: 'me',
+    series_id: null, game_number: 1, created_at: '2026-01-01T00:00:00Z',
+    score: { home: 5, away: 2 }, home_pitcher: 'Santana', away_pitcher: 'Halladay',
+});
+
+const fullGame = {
+    ...historyGame,
+    state: {
+        score: { home: 5, away: 2 },
+        homeTeam: { lineup: new Array(9).fill({}), pitcher: { name: 'Santana' } },
+        awayTeam: { lineup: new Array(9).fill({}), pitcher: { name: 'Halladay' } },
+        gameLog: [],
+    },
+} as GameRow;
+
+beforeEach(() => {
+    vi.mocked(getGameHistory).mockReset().mockResolvedValue([historyGame]);
+    vi.mocked(getGame).mockReset();
+});
+
+afterEach(() => cleanup());
+
+describe('StatsPage game history', () => {
+    it('lists a game from its summary and loads the full game for the box score', async () => {
+        vi.mocked(getGame).mockResolvedValue(fullGame);
+        render(<StatsPage onBack={vi.fn()} />);
+
+        expect(await screen.findByText('W 5-2')).toBeTruthy();
+        expect(getGame).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByText('View'));
+
+        expect((await screen.findByTestId('box-score')).textContent).toBe('9 hitters');
+        expect(getGame).toHaveBeenCalledWith('g1');
+    });
+
+    it('says so when the full game cannot be loaded', async () => {
+        vi.mocked(getGame).mockRejectedValue(new Error('offline'));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(await screen.findByText('View'));
+
+        expect(await screen.findByText(/Could not load that game/)).toBeTruthy();
+        expect(screen.queryByTestId('box-score')).toBeNull();
+    });
+});

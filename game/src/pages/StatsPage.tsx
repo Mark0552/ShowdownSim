@@ -1,8 +1,8 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getGameHistory, getCareerBattingStats, getCareerPitchingStats } from '../lib/stats';
-import { supabase } from '../lib/supabase';
+import { getGameHistory, getCareerBattingStats, getCareerPitchingStats, comparePitchingRows } from '../lib/stats';
 import { getUser } from '../lib/auth';
-import { getSeries } from '../lib/series';
+import { getSeriesByIds } from '../lib/series';
+import { getGame } from '../lib/games';
 import type { GameRow, SeriesRow } from '../types/game';
 import type { Card } from '../types/cards';
 import { loadCards } from '../data/cardData';
@@ -56,7 +56,7 @@ export default function StatsPage({ onBack }: Props) {
     useEffect(() => {
         getUser().then((user) => {
             if (user) setUserId(user.id);
-        });
+        }).catch(() => { /* the data loads below fail the same way and end the spinner */ });
     }, []);
 
     useEffect(() => {
@@ -75,14 +75,27 @@ export default function StatsPage({ onBack }: Props) {
         const ids = Array.from(new Set(games.map(g => g.series_id).filter(Boolean) as string[]));
         const missing = ids.filter(id => !seriesById[id]);
         if (missing.length === 0) return;
-        Promise.all(missing.map(id => getSeries(id).catch(() => null))).then(rows => {
+        getSeriesByIds(missing).then(rows => {
             setSeriesById(prev => {
                 const next = { ...prev };
-                for (const r of rows) { if (r) next[r.id] = r; }
+                for (const r of rows) next[r.id] = r;
                 return next;
             });
-        });
+        }).catch(() => { /* series cards stay hidden; the games still list */ });
     }, [games]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // History rows carry only a summary of each game's state, so the box
+    // score / log view fetches the full game when one is opened.
+    const [detailStatus, setDetailStatus] = useState<'loading' | 'error' | null>(null);
+    const openGameDetail = (game: GameRow) => {
+        setDetailStatus('loading');
+        getGame(game.id).then(full => {
+            if (!full.state?.homeTeam || !full.state?.awayTeam) throw new Error('Game has no saved state');
+            setSelectedGame(full);
+            setDetailTab('box');
+            setDetailStatus(null);
+        }).catch(() => setDetailStatus('error'));
+    };
 
     const handleSort = (key: string) => {
         if (sortKey === key) {
@@ -110,13 +123,7 @@ export default function StatsPage({ onBack }: Props) {
         return (a.card_id || '').localeCompare(b.card_id || '');
     });
 
-    const sortedPitching = [...pitchingStats].sort((a, b) => {
-        const av = sortKey === 'era' ? (a.ip > 0 ? (a.r * 9) / (a.ip / 3) : 99) : (a[sortKey] ?? 0);
-        const bv = sortKey === 'era' ? (b.ip > 0 ? (b.r * 9) / (b.ip / 3) : 99) : (b[sortKey] ?? 0);
-        const primary = sortDir === 'desc' ? bv - av : av - bv;
-        if (primary !== 0) return primary;
-        return (a.card_id || '').localeCompare(b.card_id || '');
-    });
+    const sortedPitching = [...pitchingStats].sort((a, b) => comparePitchingRows(a, b, sortKey, sortDir));
 
     const fmt3 = (n: number) => n === 0 ? '.000' : n.toFixed(3).replace(/^0/, '');
     const fmtAvg = (h: number, ab: number) => ab === 0 ? '.000' : fmt3(h / ab);
@@ -217,10 +224,7 @@ export default function StatsPage({ onBack }: Props) {
                                             games={seriesGames}
                                             userId={userId}
                                             onGameClick={(game) => {
-                                                if (game.state?.homeTeam && game.state?.awayTeam) {
-                                                    setSelectedGame(game);
-                                                    setDetailTab('box');
-                                                }
+                                                if (game.state?.homeTeam && game.state?.awayTeam) openGameDetail(game);
                                             }}
                                         />
                                     );
@@ -243,7 +247,7 @@ export default function StatsPage({ onBack }: Props) {
                                             {won ? 'W' : 'L'} {score}
                                         </span>
                                         {hasState && (
-                                            <button className="stats-view-btn" onClick={() => { setSelectedGame(game); setDetailTab('box'); }}>
+                                            <button className="stats-view-btn" onClick={() => openGameDetail(game)}>
                                                 View
                                             </button>
                                         )}
@@ -375,6 +379,14 @@ export default function StatsPage({ onBack }: Props) {
             </div>
 
             {hoveredCard && <CardTooltip card={hoveredCard} />}
+
+            {detailStatus && (
+                <div className="stats-game-modal" onClick={() => setDetailStatus(null)}>
+                    <p className="stats-loading">
+                        {detailStatus === 'loading' ? 'Loading game...' : 'Could not load that game. Tap to dismiss.'}
+                    </p>
+                </div>
+            )}
 
             {selectedGame && selectedGame.state?.homeTeam && selectedGame.state?.awayTeam && (
                 <div className="stats-game-modal" onClick={() => setSelectedGame(null)}>

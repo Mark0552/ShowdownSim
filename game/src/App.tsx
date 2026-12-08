@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { Card } from './types/cards';
 import type { SavedLineup } from './lib/lineups';
 import { loadCards } from './data/cardData';
@@ -21,30 +21,44 @@ import TeamBuilder from './pages/TeamBuilder';
 
 type Page = 'login' | 'menu' | 'lineups' | 'builder' | 'lobby' | 'game' | 'draft' | 'stats' | 'simulation' | 'pricing' | 'rules' | 'strategy-cards';
 
-/** Read page + gameId from URL hash */
-function readHash(): { page: Page | null; gameId: string | null } {
+interface HashRoute {
+    page: Page;
+    gameId: string | null;
+}
+
+/**
+ * Pages the URL hash alone can bring back. 'builder' is deliberately not
+ * one of them: the lineup being edited and the team store live only in
+ * memory, so reopening the builder from a hash (reload, Back/Forward after
+ * leaving it) would show it detached from the lineup it was editing.
+ */
+const HASH_PAGES: Page[] = ['menu', 'lineups', 'lobby', 'stats', 'simulation', 'pricing', 'rules', 'strategy-cards'];
+
+/** The page (and game id) the URL hash asks for, or null if it names none. */
+function readHash(): HashRoute | null {
     const hash = window.location.hash.replace('#', '');
-    if (!hash) return { page: null, gameId: null };
-    if (hash.startsWith('game/')) {
-        return { page: 'game', gameId: hash.slice(5) };
+    if (!hash) return null;
+    for (const page of ['game', 'draft'] as const) {
+        if (hash.startsWith(`${page}/`)) {
+            const gameId = hash.slice(page.length + 1);
+            // These pages cannot render without an id; the lobby is where
+            // games are picked up from.
+            return gameId ? { page, gameId } : { page: 'lobby', gameId: null };
+        }
     }
-    if (hash.startsWith('draft/')) {
-        return { page: 'draft', gameId: hash.slice(6) };
-    }
-    const validPages: Page[] = ['menu', 'lineups', 'builder', 'lobby', 'stats', 'simulation', 'pricing', 'rules', 'strategy-cards'];
-    if (validPages.includes(hash as Page)) {
-        return { page: hash as Page, gameId: null };
-    }
-    return { page: null, gameId: null };
+    return HASH_PAGES.includes(hash as Page) ? { page: hash as Page, gameId: null } : null;
 }
 
 export default function App() {
     const [cards, setCards] = useState<Card[]>([]);
     const [cardsLoading, setCardsLoading] = useState(true);
+    const [cardsError, setCardsError] = useState(false);
     const [page, setPageState] = useState<Page>('login');
     const [username, setUsername] = useState('');
     const [editingLineup, setEditingLineup] = useState<SavedLineup | null>(null);
     const [activeGameId, setActiveGameId] = useState<string | null>(null);
+    // Whether a user is signed in, for the hashchange listener.
+    const signedInRef = useRef(false);
     const teamStore = useTeamStore();
     const dragStore = useDragStore();
 
@@ -62,66 +76,78 @@ export default function App() {
         }
     }, []);
 
-    useEffect(() => {
+    const loadCardData = useCallback(() => {
+        setCardsError(false);
         loadCards().then(({ all }) => {
             setCards(all);
             setCardsLoading(false);
+        }).catch((err) => {
+            // Nothing in the app works without the card pool, so this
+            // screen stays up — but with a way to try again.
+            console.error('Failed to load card data', err);
+            setCardsError(true);
         });
     }, []);
+
+    useEffect(() => { loadCardData(); }, [loadCardData]);
+
+    /** Show the page the hash points at, or the menu when it points nowhere. */
+    const enterFromHash = useCallback(() => {
+        const route = readHash();
+        if (!route) { setPage('menu'); return; }
+        if (route.gameId) setActiveGameId(route.gameId);
+        setPageState(route.page);
+    }, [setPage]);
 
     useEffect(() => {
         getUser().then((user) => {
             if (user) {
+                signedInRef.current = true;
                 setUsername(getUsername(user));
                 // Restore page from hash if user is logged in
-                const { page: hashPage, gameId } = readHash();
-                if (hashPage === 'game' && gameId) {
-                    setActiveGameId(gameId);
-                    setPageState('game');
-                } else if (hashPage === 'draft' && gameId) {
-                    setActiveGameId(gameId);
-                    setPageState('draft');
-                } else if (hashPage) {
-                    setPageState(hashPage);
-                } else {
-                    setPage('menu');
-                }
+                enterFromHash();
             }
+        }).catch((err) => {
+            // A stored session that could not be refreshed (offline with an
+            // expired token). Stay on the login page; signing in again, or a
+            // reload once back online, recovers.
+            console.warn('Could not restore session', err);
         });
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
             if (event === 'SIGNED_OUT') {
+                signedInRef.current = false;
                 setPage('login');
                 setUsername('');
             }
         });
 
         return () => subscription.unsubscribe();
-    }, [setPage]);
+    }, [setPage, enterFromHash]);
 
     // Listen for browser back/forward
     useEffect(() => {
         const onHashChange = () => {
-            const { page: hashPage, gameId } = readHash();
-            if (hashPage === 'game' && gameId) {
-                setActiveGameId(gameId);
-                setPageState('game');
-            } else if (hashPage === 'draft' && gameId) {
-                setActiveGameId(gameId);
-                setPageState('draft');
-            } else if (hashPage) {
-                setPageState(hashPage);
-            }
+            // Every page behind a hash needs a session. Without this, Back
+            // after signing out would put a signed-out user on one of them.
+            if (!signedInRef.current) return;
+            const route = readHash();
+            if (!route) return;
+            if (route.gameId) setActiveGameId(route.gameId);
+            setPageState(route.page);
         };
         window.addEventListener('hashchange', onHashChange);
         return () => window.removeEventListener('hashchange', onHashChange);
     }, []);
 
     const handleLogin = async () => {
-        const user = await getUser();
+        const user = await getUser().catch(() => null);
         if (user) {
+            signedInRef.current = true;
             setUsername(getUsername(user));
-            setPage('menu');
+            // A link opened while signed out (e.g. a game URL) is still in
+            // the hash; go there rather than discarding it.
+            enterFromHash();
         }
     };
 
@@ -150,8 +176,20 @@ export default function App() {
 
     if (cardsLoading) {
         return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh' }}>
-                <div style={{ color: 'var(--text-dim)', fontSize: 18 }}>Loading cards...</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, justifyContent: 'center', alignItems: 'center', height: '100vh', padding: 24, textAlign: 'center' }}>
+                {cardsError ? (
+                    <>
+                        <div style={{ color: 'var(--text-dim)', fontSize: 18 }}>
+                            Could not load the card data. Check your connection and try again.
+                        </div>
+                        <button
+                            onClick={loadCardData}
+                            style={{ minHeight: 44, padding: '10px 24px', fontSize: 16, background: 'var(--accent)', color: 'white', border: 'none', borderRadius: 6, cursor: 'pointer' }}
+                        >Retry</button>
+                    </>
+                ) : (
+                    <div style={{ color: 'var(--text-dim)', fontSize: 18 }}>Loading cards...</div>
+                )}
             </div>
         );
     }
@@ -164,7 +202,7 @@ export default function App() {
                 <MainMenu
                     username={username}
                     onNavigate={(p) => setPage(p as Page)}
-                    onLogout={() => setPage('login')}
+                    onLogout={() => { signedInRef.current = false; setPage('login'); }}
                 />
             );
         case 'lineups':

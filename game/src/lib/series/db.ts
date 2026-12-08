@@ -9,16 +9,16 @@
 
 import { supabase } from '../supabase';
 import { getUser, getUsername } from '../auth';
-import { isCreatorHomeInGame } from '../seriesSchedule';
+import { isCreatorHomeInGame, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 import { deleteGame } from '../games';
-import type { GameRow, SeriesRow, PlayerRole } from '../../types/game';
+import type { GameMode, GameRow, SeriesRow, PlayerRole } from '../../types/game';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 // ============================================================================
 // CRUD
 // ============================================================================
 
-export async function createSeries(bestOf: number, password?: string, mode: 'lineup' | 'draft' = 'lineup'): Promise<{ series: SeriesRow; game: GameRow }> {
+export async function createSeries(bestOf: number, password?: string, mode: GameMode = 'lineup'): Promise<{ series: SeriesRow; game: GameRow }> {
     const user = await getUser();
     if (!user) throw new Error('Not logged in');
 
@@ -65,10 +65,41 @@ export async function getSeries(seriesId: string): Promise<SeriesRow> {
     return data;
 }
 
+/** Several series rows in one request (for lists that show many series). */
+export async function getSeriesByIds(seriesIds: string[]): Promise<SeriesRow[]> {
+    if (seriesIds.length === 0) return [];
+    const { data, error } = await supabase
+        .from('series')
+        .select('*')
+        .in('id', seriesIds);
+    if (error) throw error;
+    return data || [];
+}
+
+/**
+ * Every game of a series, WITH its `state` JSON — the full play state of
+ * each game, box score and log included. Only for callers that read lineups
+ * or pitcher usage out of the states; otherwise use getSeriesGameSummaries.
+ */
 export async function getSeriesGames(seriesId: string): Promise<GameRow[]> {
     const { data, error } = await supabase
         .from('games')
         .select('*')
+        .eq('series_id', seriesId)
+        .order('game_number', { ascending: true });
+    if (error) throw error;
+    return data || [];
+}
+
+/** What a series game looks like without its `state`. */
+export type SeriesGameSummary = Pick<GameRow,
+    'id' | 'status' | 'game_number' | 'home_user_id' | 'away_user_id' | 'winner_user_id'>;
+
+/** Every game of a series without `state`: enough to count wins or list ids. */
+export async function getSeriesGameSummaries(seriesId: string): Promise<SeriesGameSummary[]> {
+    const { data, error } = await supabase
+        .from('games')
+        .select('id, status, game_number, home_user_id, away_user_id, winner_user_id')
         .eq('series_id', seriesId)
         .order('game_number', { ascending: true });
     if (error) throw error;
@@ -90,34 +121,79 @@ export async function updateSeries(seriesId: string, updates: Partial<SeriesRow>
  * fires an explicit series delete at the end for the mid-series case where
  * the orphan path's RLS filter (waiting-only) wouldn't fire.
  *
- * Errors are NOT swallowed. The Supabase JS client returns `{ data, error }`
- * — RLS denials and other failures come back via `.error` rather than
- * throwing — so we have to inspect it explicitly. Without this, an RLS
- * denial silently no-ops, the caller's optimistic UI clears the series,
- * and the row reappears on the next page load.
+ * Failures are NOT swallowed: the caller clears the series from its UI on
+ * success, and a row that was not really deleted would reappear on the
+ * next page load. Two kinds have to be looked for explicitly, because the
+ * Supabase client never throws:
+ *   - request errors come back in `.error`;
+ *   - a delete that row-level security filters out is not an error at all —
+ *     it succeeds having removed nothing.
  */
 export async function deleteSeries(seriesId: string): Promise<void> {
-    const games = await getSeriesGames(seriesId);
+    const games = await getSeriesGameSummaries(seriesId);
     const gameFailures: string[] = [];
     for (const g of games) {
         try { await deleteGame(g.id); }
         catch (e: any) { gameFailures.push(e?.message || String(e)); }
     }
+    const gamesLeft = gameFailures.length > 0
+        ? `${gameFailures.length} game${gameFailures.length === 1 ? '' : 's'} could not be removed (${gameFailures[0]})`
+        : null;
     const { error } = await supabase.from('series').delete().eq('id', seriesId);
     if (error) {
-        const detail = error.code === '42501'
-            ? 'permission denied (RLS). Only the user who created the series can delete it.'
-            : (error.message || 'unknown error');
+        // With games left behind, the error here is just the foreign key
+        // refusing to orphan them; the games are the real reason.
+        const detail = gamesLeft
+            ?? (error.code === '42501'
+                ? 'permission denied (RLS). Only the user who created the series can delete it.'
+                : (error.message || 'unknown error'));
         throw new Error(`Failed to delete series: ${detail}`);
     }
-    if (gameFailures.length > 0) {
-        throw new Error(`Series row deleted, but ${gameFailures.length} game${gameFailures.length === 1 ? '' : 's'} could not be removed: ${gameFailures.join('; ')}`);
+    // Zero rows deleted is ambiguous here — deleteGame already removes a
+    // series along with its last game — so check what is left instead.
+    const { data: remaining } = await supabase
+        .from('series')
+        .select('id')
+        .eq('id', seriesId)
+        .maybeSingle();
+    if (remaining) {
+        throw new Error(`Failed to delete series: ${gamesLeft ?? 'only the user who created the series can delete it.'}`);
+    }
+    if (gamesLeft) {
+        throw new Error(`Series row deleted, but ${gamesLeft}`);
     }
 }
 
 // ============================================================================
 // NEXT-GAME CREATION
 // ============================================================================
+
+/**
+ * Why game `gameNumber` of a series must not be created, or null when it may
+ * be. Judged from the game rows themselves: series.home_wins / status are
+ * written by clients after the fact and can lag behind the game that just
+ * ended, and callers decide to advance from that possibly-stale copy.
+ */
+export function nextSeriesGameBlocker(
+    series: Pick<SeriesRow, 'best_of' | 'home_user_id'>,
+    games: Array<Pick<GameRow, 'game_number' | 'status' | 'winner_user_id'>>,
+    gameNumber: number,
+): string | null {
+    if (gameNumber > series.best_of) {
+        return `a best-of-${series.best_of} series has no game ${gameNumber}.`;
+    }
+    const { creatorWins, opponentWins } = tallySeriesWins(games, series.home_user_id);
+    if (isSeriesDecided(series.best_of, creatorWins, opponentWins)) {
+        return 'the series is already decided.';
+    }
+    if (gameNumber > 1) {
+        const prev = games.find(g => g.game_number === gameNumber - 1);
+        if (!prev || prev.status !== 'finished') {
+            return `game ${gameNumber - 1} has not finished yet.`;
+        }
+    }
+    return null;
+}
 
 /**
  * Create the next game in a series, or return the existing one if already
@@ -135,6 +211,8 @@ export async function deleteSeries(seriesId: string): Promise<void> {
  *
  * Both ready flags are set to true so the lobby skips lineup-select. The
  * server reads state.homeLineup/awayLineup on join and starts immediately.
+ *
+ * Throws when the game must not exist (see nextSeriesGameBlocker).
  */
 export async function ensureNextSeriesGame(seriesId: string, gameNumber: number): Promise<GameRow> {
     const games = await getSeriesGames(seriesId);
@@ -142,6 +220,8 @@ export async function ensureNextSeriesGame(seriesId: string, gameNumber: number)
     if (existing) return existing;
 
     const series = await getSeries(seriesId);
+    const blocker = nextSeriesGameBlocker(series, games, gameNumber);
+    if (blocker) throw new Error(`Cannot advance series: ${blocker}`);
     const creatorUserId = series.home_user_id;
     const creatorUsername = series.home_username;
     // series.away_user_id wasn't populated for older series (joinGame only
@@ -170,7 +250,7 @@ export async function ensureNextSeriesGame(seriesId: string, gameNumber: number)
                 await updateSeries(seriesId, {
                     away_user_id: opponentUserId,
                     away_username: opponentUsername,
-                } as Partial<SeriesRow>);
+                });
             } catch { /* non-fatal */ }
         }
     }
@@ -239,8 +319,12 @@ export async function ensureNextSeriesGame(seriesId: string, gameNumber: number)
         // (RLS, FK, network) is a real failure and must bubble up.
         const isUniqueViolation = e?.code === '23505' || /duplicate key|unique/i.test(e?.message || '');
         if (!isUniqueViolation) throw e;
-        const refetched = await getSeriesGames(seriesId);
-        const found = refetched.find(g => g.game_number === gameNumber);
+        const { data: found } = await supabase
+            .from('games')
+            .select('*')
+            .eq('series_id', seriesId)
+            .eq('game_number', gameNumber)
+            .maybeSingle();
         if (found) return found;
         throw e;
     }
