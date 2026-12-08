@@ -473,24 +473,23 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             return (
                                                 <button
                                                     key={lineup.id}
-                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''}`}
+                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''} ${validation.valid ? '' : 'invalid'}`}
                                                     onClick={() => validation.valid ? setSelectedLineup(isSelected ? null : lineup) : undefined}
                                                     disabled={!validation.valid}
-                                                    style={{
-                                                        opacity: validation.valid ? 1 : 0.4,
-                                                        cursor: validation.valid ? 'pointer' : 'not-allowed',
-                                                        border: isSelected ? '2px solid #4ade80' : undefined,
-                                                    }}
                                                 >
-                                                    <span className="pick-name">
-                                                        <span style={{ color: isSelected ? '#4ade80' : validation.valid ? '#8aade0' : '#e94560', marginRight: 6 }}>
-                                                            {isSelected ? '\u2713' : validation.valid ? '\u25CB' : '\u2717'}
+                                                    <span className="pick-main">
+                                                        <span className="pick-name">
+                                                            <span className="pick-glyph">
+                                                                {isSelected ? '\u2713' : validation.valid ? '\u25CB' : '\u2717'}
+                                                            </span>
+                                                            {lineup.name}
                                                         </span>
-                                                        {lineup.name}
+                                                        <span className="pick-meta">{count} players {'\u2022'} {validation.totalPoints.toLocaleString()} pts</span>
                                                     </span>
-                                                    <span className="pick-meta">{count} players {'\u2022'} {validation.totalPoints.toLocaleString()} pts</span>
+                                                    {/* The reason is what the row is for: full strength,
+                                                        on its own line. Only the name and counts dim. */}
                                                     {!validation.valid && (
-                                                        <span className="pick-meta" style={{ color: '#e94560', fontSize: 10 }}>
+                                                        <span className="pick-reason">
                                                             Can't play {'\u2014'} {validation.errors[0] || 'invalid'}
                                                             {validation.errors.length > 1 && ` (+${validation.errors.length - 1} more)`}
                                                         </span>

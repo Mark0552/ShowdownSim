@@ -243,8 +243,33 @@
     cursor: pointer;
 }
 .lineup-deselect-btn:hover { border-color: var(--accent); color: var(--text); }
-.pick-name { font-weight: 600; font-size: 15px; }
-.pick-meta { font-size: 12px; color: var(--text-dim); }
+.pick-main {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+}
+.pick-name { font-weight: 600; font-size: 15px; min-width: 0; }
+.pick-meta { font-size: 12px; color: var(--text-dim); flex: none; white-space: nowrap; }
+.pick-glyph { margin-right: 6px; color: #8aade0; }
+
+.lineup-pick-btn.selected { border-color: var(--success); }
+.lineup-pick-btn.selected .pick-glyph { color: var(--success); }
+
+/* A lineup that cannot be played: the reason gets its own full-strength
+   line; only the name and counts are dimmed. */
+.lineup-pick-btn.invalid {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    cursor: not-allowed;
+}
+.lineup-pick-btn.invalid:hover { border-color: var(--border); }
+.lineup-pick-btn.invalid .pick-name,
+.lineup-pick-btn.invalid .pick-meta { opacity: 0.55; }
+.lineup-pick-btn.invalid .pick-glyph { color: var(--error); }
+.pick-reason { font-size: 12px; color: var(--error); line-height: 1.35; }
 
 /* Lock icon for password games */
 .game-lock { font-size: 13px; }
