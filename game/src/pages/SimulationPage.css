@@ -27,6 +27,7 @@
 
 .sim-back {
     justify-self: start;
+    white-space: nowrap;
     background: none;
     border: 1px solid var(--border);
     color: var(--text-dim);
