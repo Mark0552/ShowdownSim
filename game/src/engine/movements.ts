@@ -1,10 +1,11 @@
 /**
- * Client-side port of server/engine/movements.js.
+ * Client-side counterpart of server/engine/movements.js.
  *
  * Computes runner movements by diffing the previous game state against the
- * new one. Used as a fallback (and now the primary source) so animations
- * fire even if the server-supplied runnerMovements field is missing — e.g.
- * after a brief WebSocket reconnect or a race in message delivery.
+ * new one. GamePage uses the server-supplied runnerMovements when that list
+ * is non-empty and falls back to this diff otherwise (a reconnect, a race in
+ * message delivery — or a play the server found nothing to animate in), so
+ * the two implementations have to agree on what a pair of states means.
  */
 
 import type { GameState, PlayerSlot } from './gameEngine';
