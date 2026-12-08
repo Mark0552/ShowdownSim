@@ -17,6 +17,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const ss = require('simple-statistics');
 const seedrandom = require('seedrandom');
 const defaultConfig = require('./config');
@@ -25,30 +26,38 @@ const defaultConfig = require('./config');
 // CLI ARGUMENT PARSING
 // ============================================================================
 
+/** Parse CLI arguments into a config. Throws an Error describing any usage mistake. */
 function parseArgs(argv) {
     const args = argv.slice(2);
     const config = { ...defaultConfig };
 
+    // The value that follows the flag at index i.
+    const valueAfter = (i) => {
+        const value = args[i + 1];
+        if (value === undefined || value.startsWith('--')) {
+            throw new Error(`${args[i]} requires a value`);
+        }
+        return value;
+    };
+
     for (let i = 0; i < args.length; i++) {
         switch (args[i]) {
             case '--at-bats':
-                config.AT_BATS_PER_MATCHUP = parseInt(args[++i], 10);
+                config.AT_BATS_PER_MATCHUP = parseInt(valueAfter(i++), 10);
                 if (isNaN(config.AT_BATS_PER_MATCHUP) || config.AT_BATS_PER_MATCHUP < 1) {
-                    console.error('Error: --at-bats must be a positive integer');
-                    process.exit(1);
+                    throw new Error('--at-bats must be a positive integer');
                 }
                 break;
             case '--seed':
-                config.SEED = args[++i];
+                config.SEED = valueAfter(i++);
                 break;
             case '--output':
-                config.OUTPUT = args[++i];
+                config.OUTPUT = valueAfter(i++);
                 break;
             case '--format':
-                config.FORMAT = args[++i];
+                config.FORMAT = valueAfter(i++);
                 if (!['html', 'xlsx'].includes(config.FORMAT)) {
-                    console.error('Error: --format must be "html" or "xlsx"');
-                    process.exit(1);
+                    throw new Error('--format must be "html" or "xlsx"');
                 }
                 break;
             case '--help':
@@ -56,8 +65,7 @@ function parseArgs(argv) {
                 process.exit(0);
                 break;
             default:
-                console.error(`Unknown option: ${args[i]}. Use --help for usage.`);
-                process.exit(1);
+                throw new Error(`Unknown option: ${args[i]}. Use --help for usage.`);
         }
     }
 
@@ -778,12 +786,25 @@ function escapeHtml(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Card images are served by the deployed site. Pointing at it, rather than at
+// a path relative to the report, keeps the tooltips working wherever the
+// output file is written or opened.
+const CARD_URL_BASE = 'https://mark0552.github.io/ShowdownSim/';
+
+/** Absolute URL for a card's imagePath, which is stored with backslashes. */
+function absoluteImageUrl(imagePath) {
+    if (!imagePath) return '';
+    const normalized = String(imagePath).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (/^https?:\/\//.test(normalized)) return normalized;
+    return CARD_URL_BASE + normalized;
+}
+
 function generateTooltipHtml(row, isHitter) {
     const chart = row.chart;
     if (!chart) return '';
 
     const imgTag = row.imagePath
-        ? `<div class='tt-img'><img src='${escapeHtml(row.imagePath)}' alt='card'></div>`
+        ? `<div class='tt-img'><img src='${escapeHtml(absoluteImageUrl(row.imagePath))}' alt='card'></div>`
         : '';
 
     if (isHitter) {
@@ -1409,11 +1430,16 @@ function simulateBothModes(hitters, pitchers, config, startTime = Date.now()) {
     return { seed, iconsOn, iconsOff };
 }
 
+/** Load the card data that sits next to this script, whatever the working directory. */
+function loadCards() {
+    const read = file => JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8'));
+    return { hitters: read('hitters.json'), pitchers: read('pitchers.json') };
+}
+
 function runSimulation(config) {
     const startTime = Date.now();
 
-    const hitters = JSON.parse(fs.readFileSync('./hitters.json'));
-    const pitchers = JSON.parse(fs.readFileSync('./pitchers.json'));
+    const { hitters, pitchers } = loadCards();
 
     console.log(`Hitters: ${hitters.length} | Pitchers: ${pitchers.length} | At-bats/matchup: ${config.AT_BATS_PER_MATCHUP}`);
     console.log(`Seed: ${config.SEED ? '"' + config.SEED + '"' : 'random'} | Output: ${config.OUTPUT} (${config.FORMAT})`);
@@ -1442,7 +1468,13 @@ function runSimulation(config) {
 }
 
 if (require.main === module) {
-    const config = parseArgs(process.argv);
+    let config;
+    try {
+        config = parseArgs(process.argv);
+    } catch (err) {
+        console.error(`Error: ${err.message}`);
+        process.exit(1);
+    }
     runSimulation(config);
 }
 
@@ -1450,5 +1482,6 @@ module.exports = {
     runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
     updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
-    calculatePercentiles, groupPitchersByRole, simulateBothModes
+    calculatePercentiles, groupPitchersByRole, simulateBothModes,
+    parseArgs, loadCards, absoluteImageUrl
 };

@@ -5,13 +5,15 @@
  */
 
 const assert = require('assert');
+const os = require('os');
 const seedrandom = require('seedrandom');
 const config = require('./config');
 const {
     parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
     updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
-    calculatePercentiles, groupPitchersByRole, simulateBothModes
+    calculatePercentiles, groupPitchersByRole, simulateBothModes,
+    parseArgs, loadCards, absoluteImageUrl
 } = require('./sim');
 
 let passed = 0;
@@ -600,6 +602,56 @@ test('every real pitcher lands in a role group, including "Closer+0"', () => {
     const suffixed = PITCHERS.find(p => p.Position === 'Closer+0');
     assert.ok(suffixed, 'expected the catalog to still contain the "Closer+0" row');
     assert.ok(groups['Relievers+Closers'].includes(suffixed));
+});
+
+// ============================================================================
+// Command line and file locations
+// ============================================================================
+
+console.log('\nCommand line and file locations:');
+
+const cli = (...args) => parseArgs(['node', 'sim.js', ...args]);
+
+test('parseArgs applies the defaults and reads each option', () => {
+    assert.strictEqual(cli().OUTPUT, config.OUTPUT);
+    const parsed = cli('--at-bats', '25', '--seed', 'abc', '--output', 'out.html');
+    assert.strictEqual(parsed.AT_BATS_PER_MATCHUP, 25);
+    assert.strictEqual(parsed.SEED, 'abc');
+    assert.strictEqual(parsed.OUTPUT, 'out.html');
+    assert.strictEqual(cli('--output', 'results.xlsx').FORMAT, 'xlsx');
+});
+
+test('parseArgs rejects an option with no value', () => {
+    assert.throws(() => cli('--output'), /--output requires a value/);
+    assert.throws(() => cli('--seed'), /--seed requires a value/);
+    assert.throws(() => cli('--output', '--seed', 'x'), /--output requires a value/);
+});
+
+test('parseArgs rejects bad values and unknown options', () => {
+    assert.throws(() => cli('--at-bats', 'many'), /positive integer/);
+    assert.throws(() => cli('--format', 'pdf'), /"html" or "xlsx"/);
+    assert.throws(() => cli('--nope'), /Unknown option: --nope/);
+});
+
+test('card data loads from any working directory', () => {
+    const cwd = process.cwd();
+    process.chdir(os.tmpdir());
+    try {
+        const cards = loadCards();
+        assert.strictEqual(cards.hitters.length, HITTERS.length);
+        assert.strictEqual(cards.pitchers.length, PITCHERS.length);
+    } finally {
+        process.chdir(cwd);
+    }
+});
+
+test('card image paths become absolute URLs with forward slashes', () => {
+    assert.strictEqual(
+        absoluteImageUrl('cards\\2004-Base\\349687.jpg'),
+        'https://mark0552.github.io/ShowdownSim/cards/2004-Base/349687.jpg'
+    );
+    assert.strictEqual(absoluteImageUrl('https://example.com/a.jpg'), 'https://example.com/a.jpg');
+    assert.strictEqual(absoluteImageUrl(null), '');
 });
 
 // ============================================================================
