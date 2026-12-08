@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act } from '@testing-library/react';
 import type { GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
+import { BASE_COORDS } from './Diamond';
 
 vi.mock('../../lib/sounds', () => ({
     playSound: vi.fn(),
@@ -284,6 +285,29 @@ describe('scoreboard during a scoring roll', () => {
         act(() => { vi.advanceTimersByTime(1000); });
         expect(awayFirstInning(container)?.textContent).toBe('1');
     });
+});
+
+describe('runner animation overlay', () => {
+    const overlayCard = (c: HTMLElement) => c.querySelector('rect[width="70"][height="100"]');
+    const move = (fromBase: string, toBase: string, segments: number) =>
+        [{ cardId: 'a1', imagePath: '', fromBase, toBase, segments }];
+
+    it.each([['desktop', false], ['mobile', true]] as const)(
+        '%s: a second movement for the same runner starts from his new base', (_name, mobile) => {
+            setViewport(mobile);
+            const state = makeState({ bases: { first: null, second: null, third: 'a1' } });
+            // Double with a runner on first: he is still running first-to-third...
+            const { container, rerender } = render(
+                <GameBoard {...boardProps(state, { pendingMovements: move('first', 'third', 2) })} />,
+            );
+            expect(overlayCard(container)?.getAttribute('x')).toBe(String(BASE_COORDS.first.x));
+
+            // ...when the offense sends him home and the throw resolves.
+            rerender(<GameBoard {...boardProps(state, { pendingMovements: move('third', 'scored', 1) })} />);
+            expect(overlayCard(container)?.getAttribute('x')).toBe(String(BASE_COORDS.third.x));
+            expect(overlayCard(container)?.getAttribute('y')).toBe(String(BASE_COORDS.third.y));
+        },
+    );
 });
 
 describe('pitcher IP readouts', () => {

@@ -69,6 +69,13 @@ interface Props {
     onToggleReadyForNext?: () => void;
 }
 
+/** React key for a runner overlay. RunnerAnimOverlay builds its path and
+ *  starts its animation once, on mount, so the key has to change whenever
+ *  the movement does: keyed by card alone, a runner who gets a second
+ *  movement while the first overlay is still mounted (sent home before his
+ *  first-to-third run has finished) would keep playing the old path. */
+const runnerAnimKey = (anim: RunnerMovement) => `ra-${anim.cardId}-${anim.fromBase}-${anim.toBase}`;
+
 /** Animated runner card — pure SVG with requestAnimationFrame interpolation */
 function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
     anim: RunnerMovement; baseCoords: Record<string, { x: number; y: number }>; baseAnimMs: number;
@@ -1123,7 +1130,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                 onPlayerLeave={handlePlayerLeave}
                             />
                             {runnerAnims.map(anim => (
-                                <RunnerAnimOverlay key={`ra-${anim.cardId}`} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
+                                <RunnerAnimOverlay key={runnerAnimKey(anim)} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
                             ))}
                         </svg>
                     </div>
@@ -1389,7 +1396,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
 
                 {/* Animated runner overlay — CSS transition via foreignObject */}
                 {runnerAnims.map(anim => (
-                    <RunnerAnimOverlay key={`ra-${anim.cardId}`} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
+                    <RunnerAnimOverlay key={runnerAnimKey(anim)} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
                 ))}
 
                 {/* ====== BOTTOM BAR (y=750..948) ====== */}
