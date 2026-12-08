@@ -556,3 +556,39 @@ describe('picking', () => {
         expect(poolCard('Free Center')).toBeEnabled();
     });
 });
+
+// ---------------------------------------------------------------------------
+// Connection
+// ---------------------------------------------------------------------------
+
+describe('connection', () => {
+    test('joins the game as soon as the socket opens', async () => {
+        const { socket } = await mountDraft();
+        expect(socket.sent[0]).toEqual({ type: 'join_game', gameId: 'game-1', userId: 'user-home', role: 'home' });
+    });
+
+    test('a parent re-render with new callbacks keeps the same socket', async () => {
+        const { socket, rerender } = await mountPicking();
+        const laterOnPlayStart = vi.fn();
+        // App passes inline arrow functions, so every render of the shell
+        // hands the page new callback identities.
+        rerender(<DraftPage gameId="game-1" onBack={() => {}} onPlayStart={laterOnPlayStart} />);
+        await act(async () => { await Promise.resolve(); });
+
+        expect(FakeSocket.instances).toHaveLength(1);
+        expect(socket.readyState).toBe(FakeSocket.OPEN);
+
+        socket.receive({ type: 'game_state', state: {}, turn: 'home' });
+        expect(laterOnPlayStart).toHaveBeenCalledWith('game-1');
+        expect(onPlayStart).not.toHaveBeenCalled();
+    });
+
+    test('leaving the page closes the socket without scheduling a reconnect', async () => {
+        const { socket, unmount } = await mountPicking();
+        vi.useFakeTimers();
+        unmount();
+        expect(socket.readyState).toBe(FakeSocket.CLOSED);
+        act(() => { vi.advanceTimersByTime(60_000); });
+        expect(FakeSocket.instances).toHaveLength(1);
+    });
+});

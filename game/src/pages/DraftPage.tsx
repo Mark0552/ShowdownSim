@@ -53,6 +53,13 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connDataRef = useRef<{ userId: string; role: PlayerRole } | null>(null);
 
+    // The parent passes a new onPlayStart function on every render. Reading it
+    // through a ref keeps connectWs, and so the socket effect below, from
+    // depending on it: otherwise any re-render of the app shell would close
+    // the socket and rejoin, which the opponent sees as a disconnect.
+    const onPlayStartRef = useRef(onPlayStart);
+    useEffect(() => { onPlayStartRef.current = onPlayStart; });
+
     useEffect(() => {
         loadCards().then(({ all }) => {
             setAllCards(all);
@@ -122,7 +129,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     });
                     break;
                 case 'game_state':
-                    onPlayStart(gameId);
+                    onPlayStartRef.current(gameId);
                     break;
                 case 'player_left':
                     setOpponentDisconnected(true);
@@ -154,7 +161,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         };
 
         ws.onerror = () => { /* onclose handles */ };
-    }, [gameId, onPlayStart]);
+    }, [gameId]);
 
     useEffect(() => {
         mountedRef.current = true;
