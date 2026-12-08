@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import BoxScore from './BoxScore';
 import type { PitcherStats, TeamState } from '../../engine/gameEngine';
 import { makePitcher, makeTeam } from './panelTestFixtures';
@@ -61,5 +61,18 @@ describe('BoxScore pitching line', () => {
             pitcherStats: { sp: line({ h: 1, bf: 1 }) },
         }));
         expect(pitchingLine('Just In')).toEqual({ ip: '0.0', era: '-', whip: '-' });
+    });
+});
+
+describe('BoxScore name cells', () => {
+    it('open the card preview on a tap, as well as on hover', () => {
+        const onCardHover = vi.fn();
+        render(<BoxScore awayTeam={makeTeam('a')} onCardHover={onCardHover} onCardLeave={() => {}}
+            homeTeam={serverTeam({ pitcher: makePitcher('sp', { name: 'Tapped Arm' }), pitcherStats: { sp: line({ bf: 3, ip: 3 }) } })}
+            awayName="Away" homeName="Home" />);
+
+        fireEvent.click(screen.getByText('Tapped Arm'));
+
+        expect(onCardHover).toHaveBeenCalledWith('sp');
     });
 });

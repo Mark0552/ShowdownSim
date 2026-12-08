@@ -6,7 +6,8 @@ interface BoxScoreProps {
     homeTeam: TeamState;
     awayName: string;
     homeName: string;
-    /** Optional: when provided, player-name cells become hoverable and emit cardId */
+    /** Optional: when provided, player-name cells emit their cardId on hover,
+     *  and on a tap or click (a phone has no hover). */
     onCardHover?: (cardId: string) => void;
     onCardLeave?: () => void;
 }
@@ -42,6 +43,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         className: 'box-card-hover',
         onMouseEnter: () => onCardHover?.(cardId),
         onMouseLeave: () => onCardLeave?.(),
+        onClick: () => onCardHover?.(cardId),
     } : {};
 
     const renderBattingTable = (team: TeamState, label: string) => {
