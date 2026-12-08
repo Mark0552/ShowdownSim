@@ -51,6 +51,13 @@ function slotKeyFor(slot: SlotSelection, card: Card): string {
     }
 }
 
+/** Everything Save would store, as a string that is equal for the same
+ *  roster however it was reached (edits reorder the slots array). */
+function rosterSignature(team: Team, name: string): string {
+    const slots = team.slots.map(s => `${s.assignedPosition}:${s.card.id}`).sort();
+    return JSON.stringify([name.trim(), team.lineupOrder, slots]);
+}
+
 /** The panels that hold roster cards. */
 const ROSTER_REGIONS = '.lineup-bar, .roster-panel, .bench-panel';
 
@@ -201,6 +208,15 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     const { validation } = teamStore;
     const [issuesOpen, setIssuesOpen] = useState(false);
 
+    // The roster lives only in memory, so leaving the builder drops whatever
+    // has not been saved. Remember what it opened with and ask first.
+    const [openedWith] = useState(() => rosterSignature(teamStore.team, lineupName));
+    const handleBack = () => {
+        const unsaved = rosterSignature(teamStore.team, lineupName) !== openedWith;
+        if (unsaved && !confirm('Leave without saving? Your changes to this lineup will be lost.')) return;
+        onBack?.();
+    };
+
     const handleSave = async () => {
         const name = lineupName.trim() || prompt('Lineup name:');
         if (!name) return;
@@ -245,7 +261,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         <div className="team-builder" onDragOver={handleRemoveDragOver} onDrop={handleRemoveDrop}>
             <header className="tb-header">
                 <div className="tb-header-left">
-                    {onBack && <button className="header-btn back-btn" onClick={onBack}>&larr;</button>}
+                    {onBack && <button className="header-btn back-btn" onClick={handleBack}>&larr;</button>}
                     <input
                         className="lineup-name-input"
                         value={lineupName}

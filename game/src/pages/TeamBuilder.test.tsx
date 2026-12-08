@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { describe, test, expect, vi, beforeAll } from 'vitest';
+import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from '../types/cards';
 import { useTeamStore, type TeamAction } from '../store/teamStore';
@@ -48,18 +48,18 @@ const POOL: Card[] = [SS_A, BENCH_BAT, ACE, SETUP_MAN];
 const add = (card: Card, slotKey: string): TeamAction => ({ type: 'ADD_TO_SLOT', card, slotKey });
 
 /** Mirrors App: the team is loaded first, then the builder mounts. */
-function Harness({ cards, setup }: { cards: Card[]; setup: TeamAction[] }) {
+function Harness({ cards, setup, onBack }: { cards: Card[]; setup: TeamAction[]; onBack: () => void }) {
     const teamStore = useTeamStore();
     const dragStore = useDragStore();
     const { dispatch } = teamStore;
     const [ready, setReady] = useState(false);
     useEffect(() => { setup.forEach(dispatch); setReady(true); }, [setup, dispatch]);
     if (!ready) return null;
-    return <TeamBuilder cards={cards} teamStore={teamStore} dragStore={dragStore} onBack={() => {}} />;
+    return <TeamBuilder cards={cards} teamStore={teamStore} dragStore={dragStore} onBack={onBack} />;
 }
 
-function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL) {
-    const { container } = render(<Harness cards={cards} setup={setup} />);
+function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL, onBack: () => void = () => {}) {
+    const { container } = render(<Harness cards={cards} setup={setup} onBack={onBack} />);
     const all = (selector: string) => Array.from(container.querySelectorAll<HTMLElement>(selector));
     const one = (selector: string) => {
         const el = container.querySelector<HTMLElement>(selector);
@@ -162,6 +162,59 @@ describe('lineup status', () => {
         const { one, rosterCell } = renderBuilder(legalRoster());
         fireEvent.click(rosterCell('Backup 1').querySelector('.mobile-ctl-x')!);
         expect(one('.tb-issues-btn').textContent).toBe('1 issue');
+    });
+});
+
+describe('leaving the builder', () => {
+    const setup = [add(SS_A, 'SS')];
+
+    function open(confirmAnswer: boolean) {
+        const onBack = vi.fn();
+        const confirm = vi.fn(() => confirmAnswer);
+        vi.stubGlobal('confirm', confirm);
+        const builder = renderBuilder(setup, POOL, onBack);
+        return { ...builder, onBack, confirm, back: () => fireEvent.click(builder.one('.back-btn')) };
+    }
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    test('with nothing changed, back leaves without asking', () => {
+        const { back, onBack, confirm } = open(false);
+        back();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    test('with an unsaved roster change, back asks first and stays when declined', () => {
+        const { back, onBack, confirm, one, catalogTile } = open(false);
+        fireEvent.click(one('.bench-card.empty'));
+        fireEvent.click(catalogTile('Bench Bat'));
+        back();
+        expect(confirm).toHaveBeenCalledTimes(1);
+        expect(onBack).not.toHaveBeenCalled();
+    });
+
+    test('accepting the prompt leaves', () => {
+        const { back, onBack, rosterCell } = open(true);
+        fireEvent.click(rosterCell('Shortstop A').querySelector('.mobile-ctl-x')!);
+        back();
+        expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    test('renaming the lineup counts as a change', () => {
+        const { back, confirm, one } = open(false);
+        fireEvent.change(one('.lineup-name-input'), { target: { value: 'Opening Day' } });
+        back();
+        expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    test('a change that was undone is not an unsaved change', () => {
+        const { back, onBack, confirm, one, catalogTile } = open(false);
+        fireEvent.click(one('.bench-card.empty'));
+        fireEvent.click(catalogTile('Bench Bat'));
+        fireEvent.click(one('.tb-toast-undo'));
+        back();
+        expect(confirm).not.toHaveBeenCalled();
+        expect(onBack).toHaveBeenCalledTimes(1);
     });
 });
 
