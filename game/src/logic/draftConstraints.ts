@@ -85,13 +85,20 @@ export function hitterFitsSlot(card: HitterCard, slot: string): boolean {
  */
 class SlotMatcher {
     readonly slotOrder: readonly string[];
-    readonly hitters: HitterCard[] = [];
+    hitters: HitterCard[] = [];
     /** slot index -> index into hitters (-1 = free) */
-    readonly owner: number[];
+    owner: number[];
 
     constructor(slotOrder: readonly string[] = HITTER_SLOTS) {
         this.slotOrder = slotOrder;
         this.owner = slotOrder.map(() => -1);
+    }
+
+    clone(): SlotMatcher {
+        const copy = new SlotMatcher(this.slotOrder);
+        copy.hitters = [...this.hitters];
+        copy.owner = [...this.owner];
+        return copy;
     }
 
     /**
@@ -187,8 +194,8 @@ interface StarterCandidate {
 
 /**
  * The pool hitters a cheapest completion of the starting nine could use,
- * cheapest first: no more than STARTER_HITTER_CAP of any one seat mask are
- * ever needed, so the rest of the pool is dropped.
+ * cheapest first. At most STARTER_HITTER_CAP of any one seat mask are ever
+ * needed; one more is kept so the list still suffices with one card excluded.
  */
 function starterCandidates(poolHitters: HitterCard[]): StarterCandidate[] {
     const kept = new Map<number, number>(); // mask -> how many kept so far
@@ -196,42 +203,108 @@ function starterCandidates(poolHitters: HitterCard[]): StarterCandidate[] {
     for (const card of [...poolHitters].sort(byPoints)) {
         const mask = seatMask(card);
         const count = kept.get(mask) || 0;
-        if (count >= STARTER_HITTER_CAP) continue;
+        if (count > STARTER_HITTER_CAP) continue;
         kept.set(mask, count + 1);
         out.push({ card, mask });
     }
     return out;
 }
 
+interface LineupCompletion {
+    cost: number;
+    /** ids of the pool hitters the completion spends */
+    used: Set<string>;
+}
+
 /**
- * Cheapest total cost of `need` more starters that can all be seated
- * alongside the hitters `seated` already holds (which it mutates).
+ * Cheapest `need` more starters that can all be seated alongside the hitters
+ * `seated` already holds (which it mutates), never using the card
+ * `excludeId`. Returns { cost, used } where `used` holds the chosen ids.
  *
  * Sets of hitters that can be seated together form a matroid, so taking the
  * cheapest hitter that still seats, over and over, is optimal - and once a
  * hitter fails to seat, no hitter with the same mask can seat later. If the
  * pool cannot supply `need` starters, what it can supply is priced.
  */
-function cheapestSeating(seated: SlotMatcher, candidates: StarterCandidate[], need: number): number {
-    let cost = 0;
-    let taken = 0;
+function cheapestSeating(
+    seated: SlotMatcher,
+    candidates: StarterCandidate[],
+    need: number,
+    excludeId: string | null,
+): LineupCompletion {
+    const used = new Set<string>();
     const exhausted = new Set<number>(); // masks that no longer seat
+    let cost = 0;
     for (const { card, mask } of candidates) {
-        if (taken >= need) break;
-        if (exhausted.has(mask)) continue;
+        if (used.size >= need) break;
+        if (card.id === excludeId || exhausted.has(mask)) continue;
         if (!seated.add(card)) { exhausted.add(mask); continue; }
         cost += card.points;
-        taken++;
+        used.add(card.id);
     }
-    return cost;
+    return { cost, used };
 }
 
-function sumCheapest(costs: number[], n: number): number {
-    if (n <= 0) return 0;
-    const sorted = [...costs].sort((a, b) => a - b);
+/**
+ * Sum of the `n` smallest entries of an ascending list, after taking out one
+ * entry equal to `gone` (null: take nothing out).
+ */
+function sumCheapestWithout(sortedCosts: number[], n: number, gone: number | null): number {
     let sum = 0;
-    for (let i = 0; i < Math.min(n, sorted.length); i++) sum += sorted[i];
+    let taken = 0;
+    let removed = gone === null;
+    for (const cost of sortedCosts) {
+        if (taken >= n) break;
+        if (!removed && cost === gone) { removed = true; continue; }
+        sum += cost;
+        taken++;
+    }
     return sum;
+}
+
+function benchCost(card: Card): number {
+    return Math.ceil(card.points / BACKUP_COST_DIVISOR);
+}
+
+/** What each kind of open slot can draw on, costs ascending. */
+function partitionPool(availablePool: Card[]): {
+    poolHitters: HitterCard[];
+    spCosts: number[];
+    flexCosts: number[];
+} {
+    const poolHitters: HitterCard[] = [];
+    const spCosts: number[] = [];
+    const flexCosts: number[] = [];
+    for (const c of availablePool) {
+        if (c.type === 'hitter') {
+            poolHitters.push(c);
+            flexCosts.push(benchCost(c));
+        } else if (c.role === 'Starter') {
+            spCosts.push(c.points);
+        } else {
+            flexCosts.push(c.points);
+        }
+    }
+    spCosts.sort((a, b) => a - b);
+    flexCosts.sort((a, b) => a - b);
+    return { poolHitters, spCosts, flexCosts };
+}
+
+/** All currently-drafted starting hitters as concrete card objects. */
+function getStartingHitterCards(team: DraftTeamState, allCards: Card[]): HitterCard[] {
+    const byId = new Map(allCards.map(c => [c.id, c]));
+    const out: HitterCard[] = [];
+    for (const id of team.starterHitters) {
+        const c = byId.get(id);
+        if (c && c.type === 'hitter') out.push(c);
+    }
+    return out;
+}
+
+function seatStarters(team: DraftTeamState, allCards: Card[]): SlotMatcher {
+    const seated = new SlotMatcher();
+    for (const starter of getStartingHitterCards(team, allCards)) seated.add(starter);
+    return seated;
 }
 
 /**
@@ -254,114 +327,19 @@ export function budgetLowerBound(
     const hittersNeeded = STARTER_HITTER_CAP - team.starterHitters.length;
     const spsNeeded = STARTER_PITCHER_CAP - team.starterPitchers.length;
     const flexNeeded = FLEX_CAP - flexUsed(team);
+    const { poolHitters, spCosts, flexCosts } = partitionPool(availablePool);
 
-    const poolHitters: HitterCard[] = [];
-    const spCosts: number[] = [];
-    const flexCosts: number[] = [];
-    for (const c of availablePool) {
-        if (c.type === 'hitter') {
-            poolHitters.push(c);
-            flexCosts.push(Math.ceil(c.points / BACKUP_COST_DIVISOR));
-        } else if (c.role === 'Starter') {
-            spCosts.push(c.points);
-        } else {
-            flexCosts.push(c.points);
-        }
-    }
-
-    let lineupCost = 0;
-    if (hittersNeeded > 0) {
-        const seated = new SlotMatcher();
-        for (const starter of getStartingHitterCards(team, allCards)) seated.add(starter);
-        lineupCost = cheapestSeating(seated, starterCandidates(poolHitters), hittersNeeded);
-    }
-
-    return lineupCost + sumCheapest(spCosts, spsNeeded) + sumCheapest(flexCosts, flexNeeded);
+    const lineupCost = hittersNeeded > 0
+        ? cheapestSeating(seatStarters(team, allCards), starterCandidates(poolHitters), hittersNeeded, null).cost
+        : 0;
+    return lineupCost
+        + sumCheapestWithout(spCosts, spsNeeded, null)
+        + sumCheapestWithout(flexCosts, flexNeeded, null);
 }
 
 // ============================================================================
 // Top-level eligibility
 // ============================================================================
-
-/** All currently-drafted starting hitters as concrete card objects. */
-function getStartingHitterCards(team: DraftTeamState, allCards: Card[]): HitterCard[] {
-    const byId = new Map(allCards.map(c => [c.id, c]));
-    const out: HitterCard[] = [];
-    for (const id of team.starterHitters) {
-        const c = byId.get(id);
-        if (c && c.type === 'hitter') out.push(c);
-    }
-    return out;
-}
-
-/**
- * Decide whether `card` is a legal next pick for `team`, and if so which
- * buckets it could fill. The caller will narrow the choice via UI prompt
- * (e.g. "starter or bench?") when more than one bucket is returned.
- *
- * @param drafted set of card ids already drafted by *either* team
- * @param availablePool full card pool minus the ids in `drafted`
- *                      (caller computes once per pick to avoid re-filtering)
- */
-export function checkEligibility(
-    card: Card,
-    team: DraftTeamState,
-    allCards: Card[],
-    drafted: Set<string>,
-    availablePool: Card[],
-): EligibilityResult {
-    if (drafted.has(card.id)) {
-        return { eligible: false, buckets: [], reason: 'drafted' };
-    }
-
-    const candidateBuckets = openBuckets(card, team);
-    if (candidateBuckets.length === 0) {
-        return { eligible: false, buckets: [], reason: 'no-bucket' };
-    }
-
-    // Bipartite matching check: only relevant if the card might go to
-    // starterHitter. Adding a hitter that breaks the existing assignment
-    // (e.g. 4th catcher when 1B and DH are already filled by 3 catchers)
-    // is illegal even if there's a starter-hitter slot left.
-    const finalBuckets: DraftBucket[] = [];
-    for (const bucket of candidateBuckets) {
-        if (bucket === 'starterHitter') {
-            const current = getStartingHitterCards(team, allCards);
-            const proposed = [...current, card as HitterCard];
-            if (!hittersAreAssignable(proposed)) continue;
-        }
-        // Budget feasibility: post-pick remaining must be >= lower bound on
-        // completing the rest. The pool used for the lower bound excludes
-        // the pick itself, since after drafting it can't be redrafted.
-        const cost = effectiveCost(card, bucket);
-        if (cost > team.pointsRemaining) continue;
-
-        const postBudget = team.pointsRemaining - cost;
-        const postPool = availablePool.filter(c => c.id !== card.id);
-        const postTeam = simulatePick(team, card, bucket);
-        const lb = budgetLowerBound(postTeam, postPool, allCards);
-        if (lb > postBudget) continue;
-
-        finalBuckets.push(bucket);
-    }
-
-    if (finalBuckets.length === 0) {
-        // Distinguish matching vs budget for nicer UI messages. Re-derive
-        // the dominant reason from the candidate buckets we rejected.
-        const hadStarterReject = candidateBuckets.includes('starterHitter');
-        // If only the starter-hitter bucket existed and it failed matching, say so.
-        if (candidateBuckets.length === 1 && hadStarterReject) {
-            const current = getStartingHitterCards(team, allCards);
-            const proposed = [...current, card as HitterCard];
-            if (!hittersAreAssignable(proposed)) {
-                return { eligible: false, buckets: [], reason: 'matching' };
-            }
-        }
-        return { eligible: false, buckets: [], reason: 'budget' };
-    }
-
-    return { eligible: true, buckets: finalBuckets };
-}
 
 /**
  * Return a hypothetical team state after picking `card` into `bucket`.
@@ -392,4 +370,163 @@ export function simulatePick(
 /** Convenience: build the available pool from full card list + drafted set. */
 export function buildAvailablePool(allCards: Card[], drafted: Set<string>): Card[] {
     return allCards.filter(c => !drafted.has(c.id));
+}
+
+interface StarterOutlook {
+    fits: boolean;
+    seated: SlotMatcher;
+    /** null when the hitter cannot be seated */
+    lineup: LineupCompletion | null;
+}
+
+interface EligibilityContext {
+    team: DraftTeamState;
+    drafted: Set<string>;
+    seated: SlotMatcher;
+    candidates: StarterCandidate[];
+    spCosts: number[];
+    flexCosts: number[];
+    hittersNeeded: number;
+    spsNeeded: number;
+    flexNeeded: number;
+    lineup: LineupCompletion;
+    asStarter: Map<number, StarterOutlook>;
+}
+
+/**
+ * Everything an eligibility check needs that depends only on the team and the
+ * pool, worked out once so that checking the whole pool costs little more
+ * than checking one card. Per card, the budget bound after the pick is the
+ * bound of the current state with that one card taken out, which the cached
+ * pieces answer without re-sorting or re-seating anything:
+ *   - `lineup`: cheapest completion of the lineup as it stands; it is still
+ *     the answer for any pick that neither adds a starter nor is one of the
+ *     cards it uses;
+ *   - `asStarter`: the same for "one more starter with this seat mask",
+ *     filled in on demand (hitters with equal masks seat identically).
+ */
+function createEligibilityContext(
+    team: DraftTeamState,
+    allCards: Card[],
+    drafted: Set<string>,
+): EligibilityContext {
+    const { poolHitters, spCosts, flexCosts } = partitionPool(buildAvailablePool(allCards, drafted));
+    const seated = seatStarters(team, allCards);
+    const candidates = starterCandidates(poolHitters);
+    const hittersNeeded = STARTER_HITTER_CAP - team.starterHitters.length;
+    return {
+        team, drafted, seated, candidates, spCosts, flexCosts,
+        hittersNeeded,
+        spsNeeded: STARTER_PITCHER_CAP - team.starterPitchers.length,
+        flexNeeded: FLEX_CAP - flexUsed(team),
+        lineup: cheapestSeating(seated.clone(), candidates, hittersNeeded, null),
+        asStarter: new Map(),
+    };
+}
+
+/**
+ * What drafting a hitter with `card`'s seat mask as a starter does: whether
+ * it can be seated, and the cheapest completion of the rest of the lineup.
+ */
+function starterOutlook(ctx: EligibilityContext, card: HitterCard): StarterOutlook {
+    const mask = seatMask(card);
+    let outlook = ctx.asStarter.get(mask);
+    if (!outlook) {
+        const seated = ctx.seated.clone();
+        const fits = seated.add(card);
+        outlook = {
+            fits,
+            seated,
+            lineup: fits ? cheapestSeating(seated.clone(), ctx.candidates, ctx.hittersNeeded - 1, null) : null,
+        };
+        ctx.asStarter.set(mask, outlook);
+    }
+    return outlook;
+}
+
+/** budgetLowerBound for the state after `card` is drafted into `bucket`. */
+function lowerBoundAfter(ctx: EligibilityContext, card: Card, bucket: DraftBucket): number {
+    let lineup: LineupCompletion;
+    if (bucket === 'starterHitter') {
+        const outlook = starterOutlook(ctx, card as HitterCard);
+        // The cached completion stands unless it spends this very card.
+        lineup = outlook.lineup!.used.has(card.id)
+            ? cheapestSeating(outlook.seated.clone(), ctx.candidates, ctx.hittersNeeded - 1, card.id)
+            : outlook.lineup!;
+    } else if (ctx.lineup.used.has(card.id)) {
+        lineup = cheapestSeating(ctx.seated.clone(), ctx.candidates, ctx.hittersNeeded, card.id);
+    } else {
+        lineup = ctx.lineup;
+    }
+
+    // The card leaves whichever cost list it was priced in.
+    let spGone: number | null = null;
+    let flexGone: number | null = null;
+    if (card.type === 'hitter') flexGone = benchCost(card);
+    else if (card.role === 'Starter') spGone = card.points;
+    else flexGone = card.points;
+
+    const fillsFlex = bucket === 'benchHitter' || bucket === 'reliefPitcher';
+    return lineup.cost
+        + sumCheapestWithout(ctx.spCosts, ctx.spsNeeded - (bucket === 'starterPitcher' ? 1 : 0), spGone)
+        + sumCheapestWithout(ctx.flexCosts, ctx.flexNeeded - (fillsFlex ? 1 : 0), flexGone);
+}
+
+function eligibilityIn(ctx: EligibilityContext, card: Card): EligibilityResult {
+    const { team } = ctx;
+    if (ctx.drafted.has(card.id)) {
+        return { eligible: false, buckets: [], reason: 'drafted' };
+    }
+    const candidateBuckets = openBuckets(card, team);
+    if (candidateBuckets.length === 0) {
+        return { eligible: false, buckets: [], reason: 'no-bucket' };
+    }
+    // Adding a hitter that cannot be seated with the starters already drafted
+    // (e.g. a 4th catcher when C, 1B and DH are taken by three catchers) is
+    // illegal even if there's a lineup slot left.
+    const finalBuckets: DraftBucket[] = [];
+    let unseatable = false;
+    for (const bucket of candidateBuckets) {
+        if (bucket === 'starterHitter' && !starterOutlook(ctx, card as HitterCard).fits) {
+            unseatable = true;
+            continue;
+        }
+        const cost = effectiveCost(card, bucket);
+        if (cost > team.pointsRemaining) continue;
+        if (lowerBoundAfter(ctx, card, bucket) > team.pointsRemaining - cost) continue;
+        finalBuckets.push(bucket);
+    }
+    if (finalBuckets.length === 0) {
+        // 'matching' only when the lineup was the card's one option and it cannot be seated.
+        const reason = candidateBuckets.length === 1 && unseatable ? 'matching' : 'budget';
+        return { eligible: false, buckets: [], reason };
+    }
+    return { eligible: true, buckets: finalBuckets };
+}
+
+/**
+ * Whether `card` is a legal next pick for `team`, and which buckets it may
+ * fill. The caller narrows the choice via a UI prompt ("starter or bench?")
+ * when more than one bucket is returned. `drafted` holds the ids taken by
+ * either team.
+ */
+export function checkEligibility(
+    card: Card,
+    team: DraftTeamState,
+    allCards: Card[],
+    drafted: Set<string>,
+): EligibilityResult {
+    return eligibilityIn(createEligibilityContext(team, allCards, drafted), card);
+}
+
+/** checkEligibility for every card in `allCards`, keyed by card id. */
+export function teamEligibility(
+    team: DraftTeamState,
+    allCards: Card[],
+    drafted: Set<string>,
+): Map<string, EligibilityResult> {
+    const ctx = createEligibilityContext(team, allCards, drafted);
+    const results = new Map<string, EligibilityResult>();
+    for (const card of allCards) results.set(card.id, eligibilityIn(ctx, card));
+    return results;
 }

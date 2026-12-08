@@ -13,6 +13,7 @@ import assert from 'node:assert/strict';
 import type { HitterCard, PitcherCard, Card, ParsedPosition } from '../types/cards';
 import {
     checkEligibility,
+    teamEligibility,
     hitterMatchingSize,
     hittersAreAssignable,
     hitterFitsSlot,
@@ -199,8 +200,7 @@ test('empty team picking a hitter: starter and bench both eligible', () => {
     const candidate = pool[0]; // a catcher
     const team = emptyDraftTeam(5000);
     const drafted = new Set<string>();
-    const avail = buildAvailablePool(pool, drafted);
-    const r = checkEligibility(candidate, team, pool, drafted, avail);
+    const r = checkEligibility(candidate, team, pool, drafted);
     assert.equal(r.eligible, true);
     assert.deepEqual(r.buckets.sort(), ['benchHitter', 'starterHitter'].sort());
 });
@@ -210,8 +210,7 @@ test('drafted card cannot be re-picked', () => {
     const c = pool[0];
     const team = emptyDraftTeam(5000);
     const drafted = new Set([c.id]);
-    const avail = buildAvailablePool(pool, drafted);
-    const r = checkEligibility(c, team, pool, drafted, avail);
+    const r = checkEligibility(c, team, pool, drafted);
     assert.equal(r.eligible, false);
     assert.equal(r.reason, 'drafted');
 });
@@ -226,8 +225,7 @@ test('cannot draft 4th catcher as starter (matching breaks)', () => {
         team = simulatePick(team, cs[i], 'starterHitter');
         drafted.add(cs[i].id);
     }
-    const avail = buildAvailablePool(pool, drafted);
-    const r = checkEligibility(cs[3], team, pool, drafted, avail);
+    const r = checkEligibility(cs[3], team, pool, drafted);
     // 4th catcher should still be eligible as bench, but NOT as starter:
     assert.equal(r.eligible, true);
     assert.deepEqual(r.buckets, ['benchHitter']);
@@ -242,8 +240,7 @@ test('cannot draft 5th SP', () => {
         team = simulatePick(team, sps[i], 'starterPitcher');
         drafted.add(sps[i].id);
     }
-    const avail = buildAvailablePool(pool, drafted);
-    const r = checkEligibility(sps[4], team, pool, drafted, avail);
+    const r = checkEligibility(sps[4], team, pool, drafted);
     assert.equal(r.eligible, false);
     assert.equal(r.reason, 'no-bucket');
 });
@@ -256,8 +253,7 @@ test('budget too tight: expensive card rejected near the cap', () => {
     const team: typeof emptyDraftTeam extends (...a: any) => infer R ? R : never =
         emptyDraftTeam(100); // only 100 points to spend
     const drafted = new Set<string>();
-    const avail = buildAvailablePool(pool, drafted);
-    const r = checkEligibility(expensive, team, pool, drafted, avail);
+    const r = checkEligibility(expensive, team, pool, drafted);
     assert.equal(r.eligible, false);
 });
 
@@ -272,8 +268,7 @@ test('reason is "matching" when the lineup is the only open bucket and the hitte
     };
     for (let i = 0; i < 3; i++) take(catchers[i], 'starterHitter');   // C, 1B and DH are spoken for
     for (let i = 3; i < 10; i++) take(catchers[i], 'benchHitter');    // flex is full
-    const avail = buildAvailablePool(pool, drafted);
-    const r = checkEligibility(catchers[10], team, pool, drafted, avail);
+    const r = checkEligibility(catchers[10], team, pool, drafted);
     assert.equal(r.eligible, false);
     assert.equal(r.reason, 'matching');
 });
@@ -301,7 +296,7 @@ test('forward-looking budget: an affordable card is rejected when it leaves too 
     pool.push(priceySp);
     const { team, drafted } = nearlyDone(pool, 100);
     const avail = buildAvailablePool(pool, drafted);
-    const check = (c: Card) => checkEligibility(c, team, pool, drafted, avail);
+    const check = (c: Card) => checkEligibility(c, team, pool, drafted);
     const free = (pred: (c: Card) => boolean) => avail.find(pred)!;
 
     // 90 fits in 100, but the 10 left cannot buy the last flex slot (16).
@@ -326,8 +321,23 @@ test('the last pick only has to fit the remaining points', () => {
     drafted.add(lastSp.id);
     const avail = buildAvailablePool(pool, drafted);
     assert.equal(team.pointsRemaining, 16);
-    assert.deepEqual(checkEligibility(avail.find(c => c.type === 'hitter')!, team, pool, drafted, avail).buckets, ['benchHitter']);
-    assert.equal(checkEligibility(avail.find(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Closer')!, team, pool, drafted, avail).reason, 'budget');
+    assert.deepEqual(checkEligibility(avail.find(c => c.type === 'hitter')!, team, pool, drafted).buckets, ['benchHitter']);
+    assert.equal(checkEligibility(avail.find(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Closer')!, team, pool, drafted).reason, 'budget');
+});
+
+test('teamEligibility answers for every card exactly as checkEligibility does', () => {
+    const pool = makePool();
+    pool.push(pitcher('Starter', 90));
+    const { team, drafted } = nearlyDone(pool, 100);
+    const all = teamEligibility(team, pool, drafted);
+    assert.equal(all.size, pool.length);
+    const seen = new Set<string>();
+    for (const c of pool) {
+        const r = all.get(c.id)!;
+        assert.deepEqual(r, checkEligibility(c, team, pool, drafted));
+        seen.add(r.eligible ? 'eligible' : r.reason!);
+    }
+    assert.deepEqual([...seen].sort(), ['budget', 'drafted', 'eligible']);
 });
 
 test('valid pick reduces remaining budget (simulatePick)', () => {
@@ -420,13 +430,13 @@ test('a pick that leaves too little for the position still open is rejected', ()
     const all = [...starters, ...pool];
     const drafted = new Set(starters.map(h => h.id));
 
-    const short = checkEligibility(benchBat, team(41), all, drafted, pool);
+    const short = checkEligibility(benchBat, team(41), all, drafted);
     assert.equal(short.eligible, false);
     assert.equal(short.reason, 'budget');
-    assert.equal(checkEligibility(centreFielder, team(41), all, drafted, pool).eligible, false);
+    assert.equal(checkEligibility(centreFielder, team(41), all, drafted).eligible, false);
 
-    assert.deepEqual(checkEligibility(benchBat, team(42), all, drafted, pool).buckets, ['benchHitter']);
-    assert.deepEqual(checkEligibility(centreFielder, team(42), all, drafted, pool).buckets, ['starterHitter']);
+    assert.deepEqual(checkEligibility(benchBat, team(42), all, drafted).buckets, ['benchHitter']);
+    assert.deepEqual(checkEligibility(centreFielder, team(42), all, drafted).buckets, ['starterHitter']);
 });
 
 test('full team has zero lower bound', () => {

@@ -109,12 +109,6 @@ function checkpoints(seed: number, pickCounts: number[]): DraftState[] {
     return out;
 }
 
-function eligibilityOf(engine: typeof client, card: Card, state: DraftState, actor: 'home' | 'away') {
-    const drafted = draftedSet(state);
-    const pool = engine.buildAvailablePool(cards, drafted);
-    return engine.checkEligibility(card, state[actor], cards, drafted, pool);
-}
-
 test('hitterFitsSlot agrees for every hitter and slot', () => {
     assert.deepEqual([...server.HITTER_SLOTS], [...client.HITTER_SLOTS]);
     for (const h of hitters) {
@@ -141,9 +135,9 @@ test('effectiveCost agrees for every card and bucket', () => {
     }
 });
 
-for (const seed of [11, 23]) {
+for (const seed of [11, 23, 42, 77]) {
     test(`eligibility and budget bound agree along random draft #${seed}`, () => {
-        for (const state of checkpoints(seed, [0, 17, 30, 37, 39])) {
+        for (const state of checkpoints(seed, [0, 9, 17, 24, 30, 34, 37, 38, 39])) {
             const drafted = draftedSet(state);
             const pool = client.buildAvailablePool(cards, drafted);
             assert.deepEqual(server.buildAvailablePool(cards, drafted), pool);
@@ -154,13 +148,17 @@ for (const seed of [11, 23]) {
                     server.budgetLowerBound(state[actor], pool, cards),
                     `budget bound for ${actor} after ${state.pickIndex} picks`,
                 );
-                // A spread of cards rather than the whole pool keeps this quick.
-                for (let i = seed % 9; i < cards.length; i += 9) {
-                    assert.deepEqual(
-                        eligibilityOf(client, cards[i], state, actor),
-                        eligibilityOf(server, cards[i], state, actor),
-                        `${cards[i].id} for ${actor} after ${state.pickIndex} picks`,
-                    );
+                const mine = client.teamEligibility(state[actor], cards, drafted);
+                const theirs = server.teamEligibility(state[actor], cards, drafted);
+                assert.equal(mine.size, cards.length);
+                for (const card of cards) {
+                    const where = `${card.id} for ${actor} after ${state.pickIndex} picks`;
+                    assert.deepEqual(mine.get(card.id), theirs.get(card.id), where);
+                }
+                // The single-card entry point must agree with the pool pass.
+                for (let i = seed % 97; i < cards.length; i += 97) {
+                    assert.deepEqual(client.checkEligibility(cards[i], state[actor], cards, drafted), mine.get(cards[i].id));
+                    assert.deepEqual(server.checkEligibility(cards[i], state[actor], cards, drafted), mine.get(cards[i].id));
                 }
             }
         }

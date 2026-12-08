@@ -11,7 +11,8 @@ import {
 } from './draft-helpers.js';
 import { initializeDraft, whoseDraftTurn, isDraftComplete } from '../engine/draft.js';
 import {
-    budgetLowerBound, checkEligibility, buildAvailablePool, hitterFitsSlot,
+    budgetLowerBound, checkEligibility, teamEligibility, buildAvailablePool, hitterFitsSlot,
+    hittersAreAssignable, effectiveCost, simulatePick, flexUsed,
 } from '../engine/draftConstraints.js';
 
 const cards = allCards();
@@ -96,14 +97,14 @@ test('a pick that leaves too little for the position still to be filled is rejec
     const centreFielder = pool.find(c => plays('CF')(c) && c.points === 40);
 
     // 41 points: the two-point bench bat would leave 39, one short of any CF.
-    const short = checkEligibility(tenPointBat, team(41), cards, drafted, pool);
+    const short = checkEligibility(tenPointBat, team(41), cards, drafted);
     assert.equal(short.eligible, false);
     assert.equal(short.reason, 'budget');
-    assert.equal(checkEligibility(centreFielder, team(41), cards, drafted, pool).eligible, false);
+    assert.equal(checkEligibility(centreFielder, team(41), cards, drafted).eligible, false);
 
     // 42 points covers both, in either order.
-    assert.deepEqual(checkEligibility(tenPointBat, team(42), cards, drafted, pool).buckets, ['benchHitter']);
-    assert.deepEqual(checkEligibility(centreFielder, team(42), cards, drafted, pool).buckets, ['starterHitter']);
+    assert.deepEqual(checkEligibility(tenPointBat, team(42), cards, drafted).buckets, ['benchHitter']);
+    assert.deepEqual(checkEligibility(centreFielder, team(42), cards, drafted).buckets, ['starterHitter']);
 });
 
 test('a team that leaves centre field for last can still afford a centre fielder', () => {
@@ -151,6 +152,89 @@ test('seating restrictions among the cards already drafted are honoured', () => 
     const cheapestSs = Math.min(...pool.filter(plays('SS')).map(c => c.points));
     assert.ok(cheapestSs > 10);
     assert.equal(budgetLowerBound(team, pool, cards), 5 * 10 + cheapestSs);
+});
+
+/**
+ * Eligibility straight from its definition, with nothing shared between
+ * cards: for each open bucket, seat the lineup with the card added, then
+ * price the roster that would remain from the pool that would remain.
+ */
+function eligibilityByDefinition(card, team, drafted) {
+    if (drafted.has(card.id)) return { eligible: false, buckets: [], reason: 'drafted' };
+    const open = [];
+    if (card.type === 'hitter') {
+        if (team.starterHitters.length < 9) open.push('starterHitter');
+        if (flexUsed(team) < 7) open.push('benchHitter');
+    } else if (card.role === 'Starter') {
+        if (team.starterPitchers.length < 4) open.push('starterPitcher');
+    } else if (flexUsed(team) < 7) {
+        open.push('reliefPitcher');
+    }
+    if (open.length === 0) return { eligible: false, buckets: [], reason: 'no-bucket' };
+
+    const byId = new Map(cards.map(c => [c.id, c]));
+    const seats = () => hittersAreAssignable([...team.starterHitters.map(id => byId.get(id)), card]);
+    const poolAfter = cards.filter(c => !drafted.has(c.id) && c.id !== card.id);
+    const buckets = open.filter(bucket => {
+        if (bucket === 'starterHitter' && !seats()) return false;
+        const left = team.pointsRemaining - effectiveCost(card, bucket);
+        return left >= 0 && budgetLowerBound(simulatePick(team, card, bucket), poolAfter, cards) <= left;
+    });
+    if (buckets.length > 0) return { eligible: true, buckets };
+    const unseatable = open.length === 1 && open[0] === 'starterHitter' && !seats();
+    return { eligible: false, buckets: [], reason: unseatable ? 'matching' : 'budget' };
+}
+
+test('the one-pass pool check gives exactly the per-card definition', () => {
+    // Most-expensive-first drafts keep the budget binding, and away fills its
+    // flex slots before its lineup so that seating alone decides some cards.
+    // That is where the cached shortcuts could go wrong.
+    const pricey = priciestFirst();
+    const lineupFirst = (state, team) =>
+        (team.starterHitters.length < 9 && tryPick(state, 'starterHitter', pricey))
+        || (team.starterPitchers.length < 4 && tryPick(state, 'starterPitcher', pricey))
+        || tryPick(state, 'reliefPitcher', pricey)
+        || tryPick(state, 'benchHitter', pricey);
+    const flexFirst = (state, team) =>
+        (flexUsed(team) < 7 && (tryPick(state, 'benchHitter', pricey) || tryPick(state, 'reliefPitcher', pricey)))
+        || (team.starterHitters.length < 9 && tryPick(state, 'starterHitter', pricey))
+        || tryPick(state, 'starterPitcher', pricey);
+
+    const counts = { eligible: 0, budget: 0, matching: 0, 'no-bucket': 0, drafted: 0 };
+    let state = initializeDraft();
+    for (const stopAt of [5, 12, 22, 26, 30, 36, 38, 39]) {
+        while (state.pickIndex < stopAt) {
+            const actor = whoseDraftTurn(state);
+            state = (actor === 'home' ? lineupFirst : flexFirst)(state, state[actor]);
+            assert.ok(state, 'fixture: the draft should not get stuck');
+        }
+        const team = state[whoseDraftTurn(state)];
+        const drafted = draftedIds(state);
+        const fast = teamEligibility(team, cards, drafted);
+        assert.equal(fast.size, cards.length);
+        // Every seventh card, offset per checkpoint, keeps the slow side quick.
+        for (let i = stopAt % 7; i < cards.length; i += 7) {
+            const want = eligibilityByDefinition(cards[i], team, drafted);
+            assert.deepEqual(fast.get(cards[i].id), want, `${cards[i].id} after ${stopAt} picks`);
+            assert.deepEqual(checkEligibility(cards[i], team, cards, drafted), want);
+            counts[want.eligible ? 'eligible' : want.reason]++;
+        }
+    }
+    // The checkpoints must actually exercise each outcome.
+    for (const [outcome, n] of Object.entries(counts)) assert.ok(n > 0, `no '${outcome}' case was checked`);
+});
+
+test('checking the whole pool does not redo the per-team work for every card', () => {
+    // Recomputing the pool split, the sorts and the seating per card made one
+    // pass take about a second; sharing them makes it a few milliseconds. The
+    // limit is loose enough for a slow machine and far below the old cost.
+    const team = emptyTeam();
+    const drafted = new Set();
+    teamEligibility(team, cards, drafted); // warm up
+    const started = performance.now();
+    for (let i = 0; i < 10; i++) teamEligibility(team, cards, drafted);
+    const perPass = (performance.now() - started) / 10;
+    assert.ok(perPass < 150, `one pass over the pool took ${perPass.toFixed(1)} ms`);
 });
 
 test('pickFirstAccepted can be narrowed to a kind of card', () => {

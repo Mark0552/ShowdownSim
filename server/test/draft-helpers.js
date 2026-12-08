@@ -7,6 +7,7 @@ import {
     initializeDraft, applyDraftPick, whoseDraftTurn, isDraftComplete,
     buildLineupFromDraftedTeam,
 } from '../engine/draft.js';
+import { teamEligibility } from '../engine/draftConstraints.js';
 
 export function byPointsThenId(a, b) {
     return a.points - b.points || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -43,12 +44,6 @@ function nextBuckets(team) {
     return team.benchHitters.length < 3 ? ['benchHitter', 'reliefPitcher'] : ['reliefPitcher', 'benchHitter'];
 }
 
-function fitsBucket(card, bucket) {
-    if (bucket === 'starterHitter' || bucket === 'benchHitter') return card.type === 'hitter';
-    if (bucket === 'starterPitcher') return card.type === 'pitcher' && card.role === 'Starter';
-    return card.type === 'pitcher' && card.role !== 'Starter';
-}
-
 /**
  * Make one pick for the team on the clock through applyDraftPick: the first
  * card in `order` (optionally narrowed by `only`) the engine accepts for
@@ -56,14 +51,11 @@ function fitsBucket(card, bucket) {
  */
 export function tryPick(state, bucket, order = cheapestFirst(), only = () => true) {
     const actor = whoseDraftTurn(state);
-    const taken = draftedIds(state);
-    for (const card of order) {
-        if (taken.has(card.id) || !fitsBucket(card, bucket) || !only(card)) continue;
-        try {
-            return applyDraftPick(state, { type: 'DRAFT_PICK', actor, cardId: card.id, bucket }, getAllCards());
-        } catch { /* rejected by the constraint engine; try the next card */ }
-    }
-    return null;
+    const cards = getAllCards();
+    // One pass over the pool finds the card; applyDraftPick still makes the pick.
+    const legal = teamEligibility(state[actor], cards, draftedIds(state));
+    const card = order.find(c => only(c) && legal.get(c.id).buckets.includes(bucket));
+    return card ? applyDraftPick(state, { type: 'DRAFT_PICK', actor, cardId: card.id, bucket }, cards) : null;
 }
 
 /** tryPick that fails loudly, for tests that expect the pick to exist. */

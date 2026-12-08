@@ -6,7 +6,7 @@ import type { Team, RosterSlot } from '../types/team';
 import { getGame, getMyRole } from '../lib/games';
 import { getUser } from '../lib/auth';
 import { loadCards } from '../data/cardData';
-import { checkEligibility, buildAvailablePool, hitterFitsSlot } from '../logic/draftConstraints';
+import { teamEligibility, hitterFitsSlot, type EligibilityResult } from '../logic/draftConstraints';
 import { STARTER_HITTER_CAP, STARTER_PITCHER_CAP, FLEX_CAP } from '../types/draft';
 import { DEFAULT_FILTERS, getFilterOptions, filterCards, type FilterState } from '../data/filters';
 import FilterBar from '../components/catalog/FilterBar';
@@ -195,28 +195,15 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         return s;
     }, [draftState]);
 
-    const availablePool = useMemo(() => {
-        if (!cardsLoaded || !draftState) return [];
-        return buildAvailablePool(allCards, draftedSet);
-    }, [cardsLoaded, allCards, draftState, draftedSet]);
-
     const myTeam = draftState && myRole ? draftState[myRole] : null;
     const oppTeam = draftState && myRole ? draftState[myRole === 'home' ? 'away' : 'home'] : null;
     const isMyTurn = turn === myRole;
 
     /** Map of cardId -> eligibility result for the picker (myTeam). */
     const eligibility = useMemo(() => {
-        const map = new Map<string, { eligible: boolean; buckets: DraftBucket[]; reason?: string }>();
-        if (!myTeam || !draftState || !cardsLoaded) return map;
-        for (const c of allCards) {
-            if (draftedSet.has(c.id)) {
-                map.set(c.id, { eligible: false, buckets: [], reason: 'drafted' });
-                continue;
-            }
-            map.set(c.id, checkEligibility(c, myTeam, allCards, draftedSet, availablePool));
-        }
-        return map;
-    }, [allCards, draftedSet, availablePool, myTeam, draftState, cardsLoaded]);
+        if (!myTeam || !cardsLoaded) return new Map<string, EligibilityResult>();
+        return teamEligibility(myTeam, allCards, draftedSet);
+    }, [allCards, draftedSet, myTeam, cardsLoaded]);
 
     /** Visible pool: filter via FilterBar, then drop ineligible cards entirely. */
     const filterOptions = useMemo(() => getFilterOptions(allCards), [allCards]);

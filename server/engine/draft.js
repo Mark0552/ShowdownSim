@@ -16,7 +16,7 @@
 
 import {
     TOTAL_PICKS_PER_TEAM, HITTER_SLOTS,
-    checkEligibility, simulatePick, buildAvailablePool,
+    checkEligibility, simulatePick,
     hitterFitsSlot, assignHittersToSlots,
 } from './draftConstraints.js';
 
@@ -92,9 +92,7 @@ export function applyDraftPick(state, action, allCards) {
     if (!card) throw new Error(`Unknown card: ${action.cardId}`);
 
     const team = state[action.actor];
-    const drafted = collectDraftedIds(state);
-    const pool = buildAvailablePool(allCards, drafted);
-    const result = checkEligibility(card, team, allCards, drafted, pool);
+    const result = checkEligibility(card, team, allCards, collectDraftedIds(state));
     if (!result.eligible) {
         throw new Error(`Pick rejected: ${result.reason || 'ineligible'}`);
     }
