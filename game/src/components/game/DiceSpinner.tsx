@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { playSound } from '../../lib/sounds';
 import type { RollType } from '../../engine/gameEngine';
+import { BOT_H } from './gameBoardLayout';
 
 /** Header above the die for each roll type. */
 const ROLL_LABELS: Record<RollType, string> = {
@@ -30,10 +31,6 @@ interface DiceSpinnerProps {
     swingRoll?: number;
     /** True if this client is the batting team */
     iAmBatting?: boolean;
-    /** "svg" (default) renders inside the parent game-board SVG using the
-     *  cx/botY props as positioning anchors. "html" renders a compact flex
-     *  row of HTML elements (cx/botY ignored). */
-    layout?: 'svg' | 'html';
 }
 
 const SPIN_DURATION = 900;
@@ -76,7 +73,6 @@ export default function DiceSpinner({
     pitchRoll, pitchControl = 0, fatiguePenalty = 0, controlModifier = 0,
     pitchTotal, batterOnBase, usedPitcherChart, swingRoll,
     iAmBatting = false,
-    layout = 'svg',
 }: DiceSpinnerProps) {
     const [displayValue, setDisplayValue] = useState<number>(roll || 1);
     const [spinning, setSpinning] = useState(false);
@@ -157,51 +153,7 @@ export default function DiceSpinner({
 
     // Advantage bar: full width of dice section at bottom, solid color, white text
     const advH = 32;
-    const advY = botY + 178 - advH - 4; // 4px from bottom edge
-
-    // ============ HTML mobile mode ============
-    if (layout === 'html') {
-        const dieClass = (c: string) => c === '#e94560' ? 'red' : c === '#4ade80' ? 'green' : c === '#60a5fa' ? 'blue' : 'gold';
-        return (
-            <div className="gb-m-dice-inner">
-                <div className="gb-m-dice-row">
-                    {showDual ? (
-                        <>
-                            <div className="gb-m-die-cell">
-                                <div className="gb-m-die-label" style={{ color: pitchColor }}>PITCH</div>
-                                <div className={`gb-m-die ${dieClass(pitchColor)}`}>{pitchRoll}</div>
-                            </div>
-                            <div className="gb-m-die-eq">
-                                <div>{buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, pitchTotal!)}</div>
-                                <div>vs OB {batterOnBase}</div>
-                            </div>
-                            <div className="gb-m-die-cell">
-                                <div className="gb-m-die-label" style={{ color: swingColor }}>SWING</div>
-                                <div className={`gb-m-die ${dieClass(swingColor)}`}>{swingRoll}</div>
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div className="gb-m-die-cell">
-                                <div className="gb-m-die-label" style={{ color }}>{label}</div>
-                                <div className={`gb-m-die ${dieClass(color)}${spinning && !settled ? ' spinning' : ''}`}>{displayValue}</div>
-                            </div>
-                            {isPitch && settled && !spinning && hasPitchData && (
-                                <div className="gb-m-die-eq">
-                                    <div>{buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, pitchTotal!)}</div>
-                                    <div>vs OB {batterOnBase}</div>
-                                </div>
-                            )}
-                        </>
-                    )}
-                </div>
-                {((isPitch && settled && !spinning && hasPitchData) || (isSwing && settled && !spinning)) && (
-                    <div className={`gb-m-die-adv ${advantageGreen ? 'green' : 'red'}`}>{advantageText}</div>
-                )}
-            </div>
-        );
-    }
-    // ============ END HTML mode ============
+    const advY = botY + BOT_H - advH - 4; // 4px from bottom edge
 
     // ======== DUAL PITCH + SWING LAYOUT (side by side) ========
     if (showDual) {

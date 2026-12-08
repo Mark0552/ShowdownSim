@@ -11,3 +11,4 @@ export const TOP = 80;            // top bar height
 export const MAIN_TOP = 82;
 export const MAIN_BOT = 768;
 export const BOT_Y = 770;         // bottom bar starts
+export const BOT_H = 178;         // bottom bar height (ends at y=948)

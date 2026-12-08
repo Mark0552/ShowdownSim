@@ -8,7 +8,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { GameState, GameAction, PlayerSlot, RollType, TeamState } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
-import { playSound, playSoundDelayed, queueSound, preloadSounds } from '../../lib/sounds';
+import { playSound, queueSound, preloadSounds } from '../../lib/sounds';
 import GameToast from './GameToast';
 import GameLogOverlay from './GameLogOverlay';
 import DiceRollsOverlay from './DiceRollsOverlay';
@@ -23,7 +23,7 @@ import LineupPanel, { buildIconItems } from './LineupPanel';
 import TopBarControls from './TopBarControls';
 import GameLogFooter from './GameLogFooter';
 import Diamond, { BASE_COORDS } from './Diamond';
-import { PW, DX, DW, HX, TOP, MAIN_TOP, MAIN_BOT, BOT_Y } from './gameBoardLayout';
+import { DX, HX, TOP, MAIN_TOP, MAIN_BOT, BOT_Y } from './gameBoardLayout';
 import CardTooltip from '../cards/CardTooltip';
 import { playerSlotToCard } from '../cards/cardAdapters';
 import './GameBoard.css';
@@ -852,7 +852,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const prevEbKeyRef = useRef(ebKey(state.pendingExtraBaseResult));
     const prevStealKeyRef = useRef(stKey(state.pendingStealResult));
     const prevTotalRunsRef = useRef(state.score.home + state.score.away);
-    const prevGameLogLenRef = useRef(state.gameLog?.length || 0);
     const prevRunIpLossRef = useRef<{ pitcherId: string; loss: number }>({
         pitcherId: pitcher.cardId,
         loss: Math.floor((fieldingTeam.pitcherStats?.[pitcher.cardId]?.r || 0) / 3),
@@ -910,8 +909,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             playSound(state.pendingStealResult.safe ? 'safe' : 'out');
         }
         prevStealKeyRef.current = curStKey;
-
-        prevGameLogLenRef.current = state.gameLog?.length || 0;
 
         // Rack-discipline sound — every 3 runs allowed by current pitcher (-1 effective IP)
         const curRuns = fieldingTeam.pitcherStats?.[pitcher.cardId]?.r || 0;
@@ -1233,7 +1230,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             state={state}
                             myRole={myRole}
                             isMyTurn={isMyTurn && !diceAnimating}
-                            iAmBatting={iAmBatting}
                             onAction={onAction}
                             battingTeam={battingTeam}
                             fieldingTeam={fieldingTeam}
@@ -1412,7 +1408,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     state={state}
                     myRole={myRole}
                     isMyTurn={isMyTurn && !diceAnimating}
-                    iAmBatting={iAmBatting}
                     onAction={onAction}
                     battingTeam={battingTeam}
                     fieldingTeam={fieldingTeam}

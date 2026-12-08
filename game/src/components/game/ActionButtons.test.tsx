@@ -76,7 +76,6 @@ function renderActions(state: GameState, layout: Layout, myRole: 'home' | 'away'
     const buttons = (
         <ActionButtons
             layout={layout} state={state} myRole={myRole} isMyTurn
-            iAmBatting={(state.halfInning === 'top') === (myRole === 'away')}
             onAction={onAction} battingTeam={battingTeam} fieldingTeam={fieldingTeam}
             hasRunners={!!(state.bases.first || state.bases.second || state.bases.third)}
             outcomeNames={{}} onShowSubPanel={vi.fn()}

@@ -5,13 +5,13 @@ import type {
 } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import { normalizePosition, penaltyForAssignment } from '../../lib/fielding';
+import { BOT_Y, BOT_H } from './gameBoardLayout';
 import type { SubTab } from './SubstitutionModal';
 
 interface ActionButtonsProps {
     state: GameState;
     myRole: 'home' | 'away';
     isMyTurn: boolean;
-    iAmBatting: boolean;
     onAction: (action: GameAction) => void;
     battingTeam: TeamState;
     fieldingTeam: TeamState;
@@ -40,7 +40,7 @@ interface ActionButtonsProps {
     oppReadyForNext?: boolean;
     onToggleReadyForNext?: () => void;
     /** "svg" (default) renders SVG groups inside the parent game-board SVG
-     *  using the fixed BOT_TOP/CX coordinates. "html" renders a flex-wrap
+     *  using the fixed BOT_Y/CX coordinates. "html" renders a flex-wrap
      *  list of native HTML buttons sized for mobile portrait. */
     layout?: 'svg' | 'html';
 }
@@ -131,13 +131,12 @@ function outfieldGPlayers(team: TeamState): GPlayerOption[] {
         .map(p => ({ cardId: p.cardId, name: p.name, position: normalizePosition(p.assignedPosition || '') }));
 }
 
-// Layout constants for the bottom-left actions section (x=2..820, y=750..948)
+// Layout constants for the bottom-left actions section (x=2..820) of the
+// bottom bar, which spans BOT_Y..BOT_Y+BOT_H (y=770..948).
 const CX = 410;       // center of actions section (59% of 1400)
 const MAX_ACTION_W = 790; // usable width for button rows
-const BOT_TOP = 770;  // bottom bar top
-const BOT_H = 178;    // bottom bar height
 const ROW1_H = 78;    // button height — taller for big readable labels + math
-const ROW1 = BOT_TOP + (BOT_H - ROW1_H) / 2; // vertically centered = 820
+const ROW1 = BOT_Y + (BOT_H - ROW1_H) / 2; // vertically centered = 820
 const ROW2 = ROW1 + ROW1_H + 4; // secondary row (G sub-buttons) below buttons
 const LABEL_Y = ROW1 - 6;  // context label above buttons
 const G_ROW_H = 28;        // compact "USE G" sub-button under a main button
@@ -150,9 +149,9 @@ const G_ROW_PITCH = G_ROW_H + 4;
  *  until the last one ends inside the board. */
 function stackedRows(gRows: number) {
     if (gRows <= 1) return { labelY: LABEL_Y, mainY: ROW1, gY: ROW2, gPitch: G_ROW_PITCH, gH: G_ROW_H };
-    const mainY = BOT_TOP + 22; // leaves room for the context label above
+    const mainY = BOT_Y + 22; // leaves room for the context label above
     const gY = mainY + ROW1_H + 4;
-    const gPitch = Math.min(G_ROW_PITCH, Math.floor((BOT_TOP + BOT_H - 4 - gY) / gRows));
+    const gPitch = Math.min(G_ROW_PITCH, Math.floor((BOT_Y + BOT_H - 4 - gY) / gRows));
     return { labelY: mainY - 6, mainY, gY, gPitch, gH: gPitch - 4 };
 }
 
@@ -173,7 +172,7 @@ function GSubButton({ x, y, w, h, title, math, onClick }: {
 }
 
 /** All phase-specific action button groups rendered as an SVG <g> element */
-export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, onNextSeriesGame, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, layout = 'svg' }: ActionButtonsProps) {
+export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, onNextSeriesGame, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, layout = 'svg' }: ActionButtonsProps) {
     const curBatter = getCurrentBatter(state);
     const curPitcher = getCurrentPitcher(state);
     const ctrl = curPitcher.control || 0;
@@ -244,7 +243,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 steal_trailing_decision: 'Trailing runner deciding steal...',
                 steal_resolve: 'Defense deciding throw...',
                 result_icons: 'Deciding on icon use...',
-                offense_re: 'Batter choosing action...',
             };
             return <div className="gb-m-actions-wait">{waitMsg[state.phase] || 'Waiting for opponent...'}</div>;
         }
@@ -766,7 +764,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const renderRow = (items: typeof row1Items, y: number) => {
                     const totalW = items.reduce((s, it) => s + it.width, 0) + (items.length - 1) * gap;
                     let bx = CX - totalW / 2;
-                    return items.map((item, idx) => {
+                    return items.map((item) => {
                         const x = bx;
                         bx += item.width + gap;
                         switch (item.type) {
@@ -827,7 +825,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const totalRows = row1Items.length > 0 ? 2 : 1;
                 const rowGap = 6;
                 const totalH = totalRows * ROW1_H + (totalRows - 1) * rowGap;
-                const startY = BOT_TOP + (BOT_H - totalH) / 2;
+                const startY = BOT_Y + (BOT_H - totalH) / 2;
                 return (
                     <g>
                         {row1Items.length > 0 && renderRow(row1Items, startY)}
@@ -1022,7 +1020,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         const wrap = singleRowW > MAX_W;
                         const rowGap = 6;
                         const totalH = wrap ? 2 * ROW1_H + rowGap : ROW1_H;
-                        const startY = BOT_TOP + (BOT_H - totalH) / 2;
+                        const startY = BOT_Y + (BOT_H - totalH) / 2;
                         const row1Y = startY;
                         const row2Y = wrap ? startY + ROW1_H + rowGap : startY;
                         // Row 1: runner buttons
@@ -1306,7 +1304,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                     steal_trailing_decision: 'Trailing runner deciding steal...',
                     steal_resolve: 'Defense deciding throw...',
                     result_icons: 'Deciding on icon use...',
-                    offense_re: 'Batter choosing action...',
                 };
                 const msg = waitMsg[state.phase] || 'Waiting for opponent...';
                 return (

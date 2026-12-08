@@ -355,7 +355,6 @@ export type GameAction =
     | { type: 'STEAL_TRAILING_DECISION'; attempt: boolean }
     | { type: 'SKIP_SUB' }
     | { type: 'SKIP_ICONS' }
-    | { type: 'SKIP_EXTRA_BASE' }
     | { type: 'ROLL_STARTERS' }
     | { type: 'INTENTIONAL_WALK' }
     | { type: 'SKIP_IBB' }

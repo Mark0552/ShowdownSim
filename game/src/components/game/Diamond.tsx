@@ -27,7 +27,6 @@ export const BASE_COORDS: Record<string, { x: number; y: number }> = {
     second: { x: B2.x - 38, y: B2.y - 53 },
     third: { x: B3.x - 38, y: B3.y - 53 },
     scored: { x: HP.x - 38, y: HP.y - 53 },
-    out: { x: 0, y: 0 },
 };
 
 interface Props {
