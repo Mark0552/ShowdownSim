@@ -33,12 +33,18 @@ export function validateTeam(team: Team): TeamValidation {
         errors.push(`Over point cap: ${totalPoints} / ${MAX_POINTS}`);
     }
 
-    // All required slots filled
+    // All required slots filled. The two corner-outfield slots share a
+    // label, so empty slots are reported per label with a count, not as
+    // the same line twice.
     const filledSlots = new Set(slots.map(s => s.assignedPosition));
+    const emptyByLabel = new Map<string, number>();
     for (const key of REQUIRED_SLOT_KEYS) {
-        if (!filledSlots.has(key)) {
-            errors.push(`Empty slot: ${SLOT_LABELS.get(key) ?? key}`);
-        }
+        if (filledSlots.has(key)) continue;
+        const label = SLOT_LABELS.get(key) ?? key;
+        emptyByLabel.set(label, (emptyByLabel.get(label) ?? 0) + 1);
+    }
+    for (const [label, count] of emptyByLabel) {
+        errors.push(count > 1 ? `Empty slot: ${label} (${count})` : `Empty slot: ${label}`);
     }
 
     // No duplicate cards
