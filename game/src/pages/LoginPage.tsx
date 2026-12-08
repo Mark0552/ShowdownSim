@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
     signIn, signUp, verifyOtp, resendSignupOtp,
     resetPasswordForEmail, verifyRecoveryOtp, updatePassword,
@@ -36,10 +36,13 @@ export default function LoginPage({ onLogin }: Props) {
     const [info, setInfo] = useState('');
     const [loading, setLoading] = useState(false);
 
-    // Clear transient feedback whenever the user moves between views.
-    useEffect(() => { setError(''); setInfo(''); }, [view]);
-
     const switchView = (next: View) => {
+        // Feedback belongs to the view being left. It is cleared here, on
+        // navigation the user asked for, and not in an effect on `view`:
+        // the submit handlers move the user forward together with a message
+        // explaining why, and an effect would wipe that message as it lands.
+        setError('');
+        setInfo('');
         // Don't blow away `email` when transitioning into verify-otp from
         // signup or forgot — those flows depend on it. Same for username
         // when going from signup → verify-otp (we don't reset username
