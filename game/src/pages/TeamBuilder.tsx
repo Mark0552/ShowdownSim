@@ -409,7 +409,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         if (teamStore.team.slots.length === 0 || confirm('Clear entire roster?')) {
                             teamStore.clearTeam();
                         }
-                    }}>Clear</button>
+                    }}>Clear<span className="tb-clear-word"> roster</span></button>
                 </div>
             </header>
 

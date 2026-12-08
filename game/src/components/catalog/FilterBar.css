@@ -53,16 +53,20 @@
 
 .sort-dir-btn:hover { background: var(--bg-hover); }
 
-.clear-btn {
+/* Its own class: it shared the global .clear-btn with the builder's
+   "clear the whole roster" button, whose red destructive hover then
+   landed on this harmless reset too. */
+.filter-reset-btn {
     padding: 6px 12px;
     background: var(--bg-card);
     color: var(--text-dim);
     border: 1px solid var(--border);
     border-radius: 4px;
     font-size: 12px;
+    white-space: nowrap;
 }
 
-.clear-btn:hover { background: var(--accent-dim); color: var(--text); }
+.filter-reset-btn:hover { border-color: var(--accent); color: var(--text); }
 
 .result-count {
     color: var(--text-dim);
@@ -240,7 +244,7 @@
         min-height: 36px;
     }
     .sort-dir-btn,
-    .clear-btn {
+    .filter-reset-btn {
         padding: 8px 10px;
         font-size: 13px;
         min-height: 36px;

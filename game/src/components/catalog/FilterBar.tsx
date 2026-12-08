@@ -165,7 +165,7 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                 >
                     {filters.sortDir === 'asc' ? '↑' : '↓'}
                 </button>
-                <button className="clear-btn" onClick={onClear}>Clear</button>
+                <button type="button" className="filter-reset-btn" onClick={onClear}>Reset filters</button>
                 <span className={`result-count filter-row-result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
             {/* Rule builder — stat-range + icon filters, ANDed. Shared by the
