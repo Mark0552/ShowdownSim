@@ -207,7 +207,6 @@ function deriveStarterOffsetFromGame1(state) {
 
 const app = express();
 app.use(cors());
-app.use(express.json());
 
 app.get('/', (req, res) => {
     res.json({ status: 'MLB Showdown Game Server', rooms: rooms.size });
@@ -233,6 +232,10 @@ class Room {
         this.state = null;       // play state OR draft state (state.type==='draft')
         this.homeUserId = null;
         this.awayUserId = null;
+        // Raw lineup data from each player's join; only used to initialise
+        // a game that has no saved state.
+        this.homeLineup = null;
+        this.awayLineup = null;
         this.mode = 'lineup';    // 'lineup' | 'draft' — set from games.mode on first join
         // { home, away } user ids from the games row; null when running
         // without Supabase, where there is no row to check a join against.
@@ -317,13 +320,6 @@ class Room {
             if (player.role === role) return true;
         }
         return false;
-    }
-
-    sendTo(userId, message) {
-        const player = this.players.get(userId);
-        if (player && player.ws.readyState === WebSocket.OPEN) {
-            player.ws.send(JSON.stringify(message));
-        }
     }
 
     getRole(userId) {
@@ -441,6 +437,10 @@ wss.on('connection', (ws) => {
                     handleAction(conn, msg);
                     break;
 
+                // Application-level echo. Liveness is the heartbeat's job
+                // (protocol pings); this stays for clients that want to
+                // measure a round trip or know their earlier messages were
+                // handled, since messages on one socket are processed in order.
                 case 'ping':
                     send(ws, { type: 'pong' });
                     break;
@@ -1002,23 +1002,16 @@ function handleDraftAction(ws, action, userId, room) {
 }
 
 /**
- * Called when the 40th pick completes. Builds default Team-shaped lineup
- * objects from the drafted rosters and transitions the game to
- * status='setting_lineup'. The post-draft set-lineup screen (task #103)
- * will let each player edit their lineup before submitting.
- *
- * Until that screen ships, the room broadcasts the drafted teams so clients
- * can render the result; the SUBMIT_LINEUP action will land alongside the UI.
+ * Called when the 40th pick completes. Builds a default Team-shaped lineup
+ * for each drafted roster and moves the game to the set-lineup step
+ * (status='setting_lineup'), where each player arranges positions, batting
+ * order and rotation and sends SUBMIT_LINEUP. The lineups live in the
+ * setting_lineup state itself, so they survive a restart with it.
  */
 function completeDraft(room) {
     const cards = getAllCards();
     const homeLineup = buildLineupFromDraftedTeam(room.state.home, cards, 'Home');
     const awayLineup = buildLineupFromDraftedTeam(room.state.away, cards, 'Away');
-
-    // Stash the default lineups on the room. They become the seed for the
-    // post-draft set-lineup screen and the eventual initializeGame call.
-    room.draftedHomeLineup = homeLineup;
-    room.draftedAwayLineup = awayLineup;
 
     room.state = {
         type: 'setting_lineup',
