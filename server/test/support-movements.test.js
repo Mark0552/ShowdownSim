@@ -157,6 +157,25 @@ test('an inning-ending double play shows the two outs and leaves the stranded ru
     ]);
 });
 
+test('a game-ending double play shows the two outs and not the runner left on 3rd', () => {
+    // Bottom of the 9th, home a run behind: the third out ends the game, so
+    // the half-inning never flips and the bases are not cleared.
+    let scene = { ...plainGame(), inning: 9, halfInning: 'bottom', outs: 1, score: { home: 0, away: 1 } };
+    scene = withRunners(scene, { first: 4, third: 2 });
+    scene = patchBatter(scene, { speed: 1 });
+    const batter = currentBatter(scene);
+    const forced = scene.bases.first;
+    const gb = playOutcome(scene, 'GB');
+    assert.equal(gb.phase, 'gb_decision');
+    const { next, moved } = play(gb, { type: 'GB_DECISION', choice: 'dp' }, [20]);
+    assert.equal(next.isOver, true);
+    assert.equal(next.score.home, 0, 'no run on a game-ending double play');
+    assert.deepEqual(moved, [
+        { cardId: forced, from: 'first', to: 'out', at: 'second' },
+        { cardId: batter.cardId, from: 'home', to: 'out', at: 'first' },
+    ]);
+});
+
 test('an inning-ending throw-out on the bases leaves the batter on 1st alone', () => {
     let scene = { ...withRunners(plainGame(), { second: 5 }), outs: 2 };
     const runner = scene.bases.second;
