@@ -69,6 +69,15 @@ function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL) {
     const names = (selector: string) => all(selector).map(el => el.textContent ?? '');
     return {
         container, all, one,
+        /** Names listed in the catalog, in display order. */
+        catalog: () => names('.catalog-card .catalog-card-name'),
+        catalogTile: (name: string) => {
+            const tile = all('.catalog-card').find(el => el.querySelector('.catalog-card-name')?.textContent === name);
+            if (!tile) throw new Error(`${name} is not in the catalog`);
+            return tile;
+        },
+        /** Pick an option in the catalog's position/type dropdown. */
+        filterPosition: (value: string) => fireEvent.change(one('.filter-bar select'), { target: { value } }),
         /** Names on the roster, by panel. */
         roster: () => ({
             lineup: names('.lineup-card .lineup-name'),
@@ -96,6 +105,40 @@ function fakeDataTransfer() {
         dropEffect: 'none',
     };
 }
+
+describe('filling the bench', () => {
+    test('tapping the bench slot lists hitters only', () => {
+        const { one, catalog } = renderBuilder();
+        expect(catalog()).toEqual(expect.arrayContaining(['Ace', 'Setup Man']));
+        fireEvent.click(one('.bench-card.empty'));
+        expect(catalog().sort()).toEqual(['Bench Bat', 'Shortstop A']);
+    });
+
+    test('a pitcher-only catalog filter does not leave the bench with nothing to pick', () => {
+        const { one, catalog, filterPosition } = renderBuilder();
+        filterPosition('Starter');
+        expect(catalog()).toEqual(['Ace']);
+        fireEvent.click(one('.bench-card.empty'));
+        expect(catalog().sort()).toEqual(['Bench Bat', 'Shortstop A']);
+    });
+
+    test('a hitter tapped for the bench is added at 1/5 cost', () => {
+        const { one, roster } = renderBuilder([], [hitter('Pricey Bat', 'DH', 101)]);
+        fireEvent.click(one('.bench-card.empty'));
+        fireEvent.click(one('.catalog-card'));
+        expect(roster().bench).toEqual(['Pricey Bat']);
+        expect(one('.bench-pts').textContent).toContain('21pt');
+    });
+
+    test.each(['Ace', 'Setup Man'])('the bench does not accept %s dragged from the catalog', (name) => {
+        const { one, roster, catalogTile } = renderBuilder();
+        const dataTransfer = fakeDataTransfer();
+        fireEvent.dragStart(catalogTile(name), { dataTransfer });
+        expect(fireEvent.dragOver(one('.bench-card.empty'), { dataTransfer })).toBe(true);
+        fireEvent.drop(one('.bench-card.empty'), { dataTransfer });
+        expect(roster().bench).toEqual([]);
+    });
+});
 
 describe('dragging a card off the roster', () => {
     const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];

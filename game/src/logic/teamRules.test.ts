@@ -73,3 +73,21 @@ describe('batting order', () => {
         expect(result.errors).toEqual(['bench-1 has a batting order but is not in the lineup']);
     });
 });
+
+describe('pitchers', () => {
+    test('a pitcher on the bench makes the team invalid, with one error saying why', () => {
+        const result = validateTeam(withSlot(validTeam(), 'rp-1', { assignedPosition: 'bench', isBackup: true }));
+        expect(result.valid).toBe(false);
+        expect(result.errors).toEqual(['Pitcher rp-1 cannot be on the bench']);
+    });
+
+    test('the bench rule follows the slot, as pricing does, not the isBackup flag', () => {
+        const result = validateTeam(withSlot(validTeam(), 'rp-1', { assignedPosition: 'bench', isBackup: false }));
+        expect(result.errors).toEqual(['Pitcher rp-1 cannot be on the bench']);
+    });
+
+    test('a pitcher in a field slot is rejected', () => {
+        const result = validateTeam(withSlot(validTeam(), 'rp-1', { assignedPosition: 'DH' }));
+        expect(result.errors).toContain('Pitcher rp-1 in invalid slot');
+    });
+});

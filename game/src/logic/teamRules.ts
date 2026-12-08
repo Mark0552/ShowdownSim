@@ -83,21 +83,16 @@ export function validateTeam(team: Team): TeamValidation {
         }
     }
 
-    // Validate pitchers are in pitcher slots
+    // Validate pitchers are in pitcher slots. The bench is keyed on the slot
+    // (as pricing is), not on isBackup: backups are hitters only, and a
+    // benched pitcher would be charged 1/5 of his cost.
     for (const slot of slots) {
         if (slot.card.type !== 'pitcher') continue;
-        if (!slot.assignedPosition.startsWith('Starter') &&
-            slot.assignedPosition !== 'Reliever' &&
-            slot.assignedPosition !== 'Closer' &&
-            slot.assignedPosition !== 'bench') {
+        const pos = slot.assignedPosition;
+        if (pos === 'bench') {
+            errors.push(`Pitcher ${slot.card.name} cannot be on the bench`);
+        } else if (!pos.startsWith('Starter') && pos !== 'Reliever' && pos !== 'Closer') {
             errors.push(`Pitcher ${slot.card.name} in invalid slot`);
-        }
-    }
-
-    // Backup players can't be pitchers
-    for (const slot of slots) {
-        if (slot.isBackup && slot.card.type === 'pitcher') {
-            errors.push(`Pitcher ${slot.card.name} cannot be a backup`);
         }
     }
 

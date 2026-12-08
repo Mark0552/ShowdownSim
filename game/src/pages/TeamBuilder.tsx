@@ -1,8 +1,9 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import type { Card, PitcherCard } from '../types/cards';
+import type { Card } from '../types/cards';
 import type { Team } from '../types/team';
 import type { TeamStore } from '../store/teamStore';
 import type { DragStore } from '../store/dragStore';
+import { getEligibleSlots } from '../store/dragStore';
 import type { SlotSelection } from '../components/roster/RosterPanel';
 import type { SavedLineup } from '../lib/lineups';
 import { createLineup, updateLineup } from '../lib/lineups';
@@ -35,6 +36,20 @@ interface Props {
     onBack?: () => void;
 }
 
+/** The slot key a card tapped for the active slot would be stored under. */
+function slotKeyFor(slot: SlotSelection, card: Card): string {
+    switch (slot.type) {
+        case 'field':
+        case 'starter':
+            return slot.slotKey;
+        case 'bullpen':
+            // The bullpen has no numbered slots: a pitcher sits under his role.
+            return card.type === 'pitcher' ? card.role : 'Reliever';
+        case 'bench':
+            return 'bench';
+    }
+}
+
 /** The panels that hold roster cards. */
 const ROSTER_REGIONS = '.lineup-bar, .roster-panel, .bench-panel';
 
@@ -64,7 +79,10 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             f.type = 'pitcher';
             f.position = 'Bullpen';
         } else if (activeSlot.type === 'bench') {
-            f.type = 'all';
+            // Backups are hitters only. Drop a pitcher-only position filter
+            // too, or the forced type would leave the catalog empty.
+            f.type = 'hitter';
+            if (f.position === 'Starter' || f.position === 'Bullpen') f.position = '';
         }
         return f;
     }, [filters, activeSlot]);
@@ -127,18 +145,14 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             : activeSlot.type === 'bullpen' ? 'Bullpen'
             : 'Bench';
 
-        if (activeSlot.type === 'field') {
-            teamStore.addToSlot(card, activeSlot.slotKey);
-        } else if (activeSlot.type === 'starter') {
-            teamStore.addToSlot(card, activeSlot.slotKey);
-        } else if (activeSlot.type === 'bullpen') {
-            if (card.type === 'pitcher') {
-                const role = (card as PitcherCard).role;
-                teamStore.addToSlot(card, role === 'Starter' ? 'Reliever' : role);
-            }
-        } else if (activeSlot.type === 'bench') {
-            teamStore.addToSlot(card, 'bench');
+        // The catalog is filtered to the active slot, but check the placement
+        // itself rather than trust whatever was on screen when the tap landed.
+        const slotKey = slotKeyFor(activeSlot, card);
+        if (!getEligibleSlots(card).has(slotKey)) {
+            showToast(`${card.name} isn't eligible for ${slotName}.`, null);
+            return;
         }
+        teamStore.addToSlot(card, slotKey);
         setActiveSlot(null);
         showToast(`Added ${card.name} to ${slotName}`, snapshot);
     }, [activeSlot, teamStore, showToast]);
