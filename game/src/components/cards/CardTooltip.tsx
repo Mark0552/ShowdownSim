@@ -52,27 +52,29 @@ export default function CardTooltip({ card, onClose }: Props) {
                         <div className="ct-stat"><span>Hand</span><span>{card.hand}</span></div>
                         <div className="ct-stat"><span>Icons</span><span>{card.icons.length > 0 ? card.icons.join(' ') : 'None'}</span></div>
                     </div>
+                </div>
 
-                    <div className="ct-chart">
-                        <table>
-                            <thead>
-                                <tr>
-                                    {isHitter
-                                        ? ['SO','GB','FB','W','S','S+','DB','TR','HR'].map(f => <th key={f}>{f}</th>)
-                                        : ['PU','SO','GB','FB','W','S','DB','HR'].map(f => <th key={f}>{f}</th>)
-                                    }
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    {isHitter
-                                        ? [h.chart.SO, h.chart.GB, h.chart.FB, h.chart.W, h.chart.S, h.chart.SPlus, h.chart.DB, h.chart.TR, h.chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)
-                                        : [p.chart.PU, p.chart.SO, p.chart.GB, p.chart.FB, p.chart.W, p.chart.S, p.chart.DB, p.chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)
-                                    }
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                {/* A sibling of the image and info: on the phone it spans the full
+                    width under both instead of squeezing beside the image. */}
+                <div className="ct-chart">
+                    <table>
+                        <thead>
+                            <tr>
+                                {isHitter
+                                    ? ['SO','GB','FB','W','S','S+','DB','TR','HR'].map(f => <th key={f}>{f}</th>)
+                                    : ['PU','SO','GB','FB','W','S','DB','HR'].map(f => <th key={f}>{f}</th>)
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                {isHitter
+                                    ? [h.chart.SO, h.chart.GB, h.chart.FB, h.chart.W, h.chart.S, h.chart.SPlus, h.chart.DB, h.chart.TR, h.chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)
+                                    : [p.chart.PU, p.chart.SO, p.chart.GB, p.chart.FB, p.chart.W, p.chart.S, p.chart.DB, p.chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)
+                                }
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
             </div>
