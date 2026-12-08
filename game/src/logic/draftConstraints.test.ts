@@ -261,6 +261,75 @@ test('budget too tight: expensive card rejected near the cap', () => {
     assert.equal(r.eligible, false);
 });
 
+test('reason is "matching" when the lineup is the only open bucket and the hitter cannot be seated', () => {
+    const pool = makePool();
+    const catchers = pool.filter(c => c.type === 'hitter' && (c as HitterCard).positions.some(p => p.position === 'C'));
+    let team = emptyDraftTeam(5000);
+    const drafted = new Set<string>();
+    const take = (c: Card, bucket: 'starterHitter' | 'benchHitter') => {
+        team = simulatePick(team, c, bucket);
+        drafted.add(c.id);
+    };
+    for (let i = 0; i < 3; i++) take(catchers[i], 'starterHitter');   // C, 1B and DH are spoken for
+    for (let i = 3; i < 10; i++) take(catchers[i], 'benchHitter');    // flex is full
+    const avail = buildAvailablePool(pool, drafted);
+    const r = checkEligibility(catchers[10], team, pool, drafted, avail);
+    assert.equal(r.eligible, false);
+    assert.equal(r.reason, 'matching');
+});
+
+/** A team one SP and one flex pick short of complete, with `points` left. */
+function nearlyDone(pool: Card[], points: number) {
+    const drafted = new Set<string>();
+    let team = emptyDraftTeam(5000);
+    const take = (c: Card, bucket: Parameters<typeof simulatePick>[2]) => {
+        team = simulatePick(team, c, bucket);
+        drafted.add(c.id);
+    };
+    const hittersWith = (pos: string) =>
+        pool.filter(c => c.type === 'hitter' && !drafted.has(c.id) && (c as HitterCard).positions.some(p => p.position === pos));
+    for (const pos of ['C', 'SS', '2B', '3B', 'CF', 'LF', 'RF', '1B', '1B']) take(hittersWith(pos)[0], 'starterHitter');
+    const sps = pool.filter(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Starter');
+    for (let i = 0; i < 3; i++) take(sps[i], 'starterPitcher');
+    for (let i = 0; i < 6; i++) take(hittersWith('C')[0], 'benchHitter');
+    return { team: { ...team, pointsRemaining: points }, drafted };
+}
+
+test('forward-looking budget: an affordable card is rejected when it leaves too little to finish', () => {
+    const pool = makePool();           // every card costs 80: an SP is 80, a bench bat 16
+    const priceySp = pitcher('Starter', 90);
+    pool.push(priceySp);
+    const { team, drafted } = nearlyDone(pool, 100);
+    const avail = buildAvailablePool(pool, drafted);
+    const check = (c: Card) => checkEligibility(c, team, pool, drafted, avail);
+    const free = (pred: (c: Card) => boolean) => avail.find(pred)!;
+
+    // 90 fits in 100, but the 10 left cannot buy the last flex slot (16).
+    const pricey = check(priceySp);
+    assert.equal(pricey.eligible, false);
+    assert.equal(pricey.reason, 'budget');
+
+    // 80 leaves 20, which covers a 16-point bench bat.
+    assert.deepEqual(check(free(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Starter' && c.points === 80)).buckets, ['starterPitcher']);
+    // A bench bat (16) leaves 84 for the last SP; a reliever (80) leaves 20, not enough.
+    assert.deepEqual(check(free(c => c.type === 'hitter')).buckets, ['benchHitter']);
+    const reliever = check(free(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Reliever'));
+    assert.equal(reliever.eligible, false);
+    assert.equal(reliever.reason, 'budget');
+});
+
+test('the last pick only has to fit the remaining points', () => {
+    const pool = makePool();
+    const { team: almost, drafted } = nearlyDone(pool, 96);
+    const lastSp = pool.find(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Starter' && !drafted.has(c.id))!;
+    const team = simulatePick(almost, lastSp, 'starterPitcher');   // 16 left, one flex slot open
+    drafted.add(lastSp.id);
+    const avail = buildAvailablePool(pool, drafted);
+    assert.equal(team.pointsRemaining, 16);
+    assert.deepEqual(checkEligibility(avail.find(c => c.type === 'hitter')!, team, pool, drafted, avail).buckets, ['benchHitter']);
+    assert.equal(checkEligibility(avail.find(c => c.type === 'pitcher' && (c as PitcherCard).role === 'Closer')!, team, pool, drafted, avail).reason, 'budget');
+});
+
 test('valid pick reduces remaining budget (simulatePick)', () => {
     const team = emptyDraftTeam(5000);
     const c = C_ONLY(400);

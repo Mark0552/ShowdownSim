@@ -28,11 +28,15 @@ export function draftedIds(state) {
     return ids;
 }
 
-/** The bucket a team fills next under the default strategy: lineup, rotation, then flex. */
-function nextBucket(team) {
-    if (team.starterHitters.length < 9) return 'starterHitter';
-    if (team.starterPitchers.length < 4) return 'starterPitcher';
-    return team.benchHitters.length < 3 ? 'benchHitter' : 'reliefPitcher';
+/**
+ * The buckets a team tries next under the default strategy, in order of
+ * preference: lineup, rotation, then flex (three bench bats, then relievers,
+ * falling back to the other flex kind when the budget rules one out).
+ */
+function nextBuckets(team) {
+    if (team.starterHitters.length < 9) return ['starterHitter'];
+    if (team.starterPitchers.length < 4) return ['starterPitcher'];
+    return team.benchHitters.length < 3 ? ['benchHitter', 'reliefPitcher'] : ['reliefPitcher', 'benchHitter'];
 }
 
 function fitsBucket(card, bucket) {
@@ -43,9 +47,10 @@ function fitsBucket(card, bucket) {
 
 /**
  * Make one pick for the team on the clock through applyDraftPick: the first
- * card in `order` the engine accepts for `bucket`. Returns the new state.
+ * card in `order` the engine accepts for `bucket`. Returns the new state, or
+ * null when the engine accepts no card for that bucket.
  */
-export function pickFirstAccepted(state, bucket, order = cheapestFirst()) {
+export function tryPick(state, bucket, order = cheapestFirst()) {
     const actor = whoseDraftTurn(state);
     const taken = draftedIds(state);
     for (const card of order) {
@@ -54,17 +59,33 @@ export function pickFirstAccepted(state, bucket, order = cheapestFirst()) {
             return applyDraftPick(state, { type: 'DRAFT_PICK', actor, cardId: card.id, bucket }, getAllCards());
         } catch { /* rejected by the constraint engine; try the next card */ }
     }
-    throw new Error(`pickFirstAccepted: no card accepted for ${actor} ${bucket}`);
+    return null;
+}
+
+/** tryPick that fails loudly, for tests that expect the pick to exist. */
+export function pickFirstAccepted(state, bucket, order = cheapestFirst()) {
+    const next = tryPick(state, bucket, order);
+    if (!next) throw new Error(`pickFirstAccepted: no card accepted for ${whoseDraftTurn(state)} ${bucket}`);
+    return next;
 }
 
 /**
- * Run a draft through applyDraftPick, each side taking the cheapest card the
- * engine accepts. Stops after `picks` picks (default: the whole draft).
+ * Run a draft through applyDraftPick, each side taking the first card in
+ * `order` (default: cheapest first) the engine accepts. Stops after `picks`
+ * picks (default: the whole draft). Throws if the team on the clock has no
+ * acceptable pick.
  */
 export function runDraft({ picks = Infinity, order = cheapestFirst() } = {}) {
     let state = initializeDraft();
     while (!isDraftComplete(state) && state.pickIndex < picks) {
-        state = pickFirstAccepted(state, nextBucket(state[whoseDraftTurn(state)]), order);
+        const actor = whoseDraftTurn(state);
+        let next = null;
+        for (const bucket of nextBuckets(state[actor])) {
+            next = tryPick(state, bucket, order);
+            if (next) break;
+        }
+        if (!next) throw new Error(`runDraft: ${actor} has no acceptable pick at pick ${state.pickIndex + 1}`);
+        state = next;
     }
     return state;
 }
