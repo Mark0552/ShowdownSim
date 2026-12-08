@@ -335,8 +335,9 @@ Otherwise (PITCH ROLL ≤ On-Base)
                     <li>
                         <strong>Baserunning.</strong> Runners advance per the outcome. If a ground ball
                         lands with runners on, the defense picks: try a double play, force at home, or
-                        hold runners. Each choice has its own roll. After hits, the offense may send
-                        runners for an extra base, and the defense rolls to throw them out.
+                        hold runners. Each choice has its own roll. After a single or double, and on a
+                        fly-ball out (tagging up), the offense may send runners for an extra base, and
+                        the defense rolls to throw one out. A fly ball never scores a runner on its own.
                     </li>
                 </ol>
 
@@ -658,8 +659,9 @@ function AdvancedRules() {
                         with runners on base. Defense picks Double Play, Force at Home, or Hold Runners.
                     </li>
                     <li>
-                        <strong>Extra Base Offer</strong> <em>(offense)</em> — entered on a single with a
-                        runner on 1st (or similar multi-base scenarios). Offense chooses whom to send.
+                        <strong>Extra Base Offer</strong> <em>(offense)</em> — entered after a single, a
+                        double or a fly-ball out that leaves a runner able to try for one more base (see
+                        Baserunning). Offense chooses whom to send.
                     </li>
                     <li>
                         <strong>Extra Base Throw</strong> <em>(defense)</em> — entered after the offense
@@ -742,7 +744,7 @@ else                              → use HITTER'S chart`}
                         <tr><td>PU</td><td>Pop Up</td><td>Automatic out. Runners hold.</td></tr>
                         <tr><td>SO</td><td>Strikeout</td><td>Out. Runners hold (unless a steal was triggered).</td></tr>
                         <tr><td>GB</td><td>Ground Ball</td><td>Out at 1st by default. Defense may choose DP / force home / hold runners depending on base state.</td></tr>
-                        <tr><td>FB</td><td>Fly Ball</td><td>Out. Sac-fly scores runner from 3rd if fewer than 2 outs.</td></tr>
+                        <tr><td>FB</td><td>Fly Ball</td><td>Out. Nobody scores automatically: unless it is the third out, runners on 3rd and 2nd may tag up, which is an extra-base attempt the defense can throw out.</td></tr>
                         <tr><td>W</td><td>Walk</td><td>Batter to 1st. Forced runners advance. No pitch count.</td></tr>
                         <tr><td>S</td><td>Single</td><td>Batter to 1st. Runners advance one base.</td></tr>
                         <tr><td>S+</td><td>Single Plus</td><td>Batter to 1st (runners advance one). Batter then auto-steals 2nd if open.</td></tr>
@@ -773,14 +775,23 @@ else                              → use HITTER'S chart`}
 
                 <h3>Extra Base Attempts</h3>
                 <p>
-                    On a Single with a runner on 1st (or a Double with a runner on 1st), the offense may attempt
-                    to take an extra base. Speed-based bonuses are added to the <em>runner's target</em>, making
-                    them harder to throw out:
+                    Once a result has moved the runners, the offense may send any eligible runner for one
+                    more base:
+                </p>
+                <ul>
+                    <li><strong>Single or Single+:</strong> the runner who went 2nd → 3rd may try for home, and the runner who went 1st → 2nd may try for 3rd. (A Single+ batter's own auto-steal of 2nd does not make him eligible.)</li>
+                    <li><strong>Double:</strong> the runner who went 1st → 3rd may try for home.</li>
+                    <li><strong>Fly ball (tag-up):</strong> unless the catch is the third out, a runner on 3rd may tag and try for home, and a runner on 2nd may tag and try for 3rd. A fly ball never scores a runner on its own.</li>
+                </ul>
+                <p>
+                    Speed-based bonuses are added to the <em>runner's target</em>, making them harder to
+                    throw out:
                 </p>
                 <pre className="rules-formula">
 {`Runner Target = Runner Speed
             +5 if the runner is going home
-            +5 if there are already 2 outs
+            +5 if there were already 2 outs before the swing
+               (so never on a tag-up)
 
 Defense Roll = d20 + Outfield Fielding Total
             +10 if the G icon is activated (on-card OF only)
@@ -789,8 +800,10 @@ if Defense Roll > Runner Target → runner OUT
 else                            → runner SAFE  (ties go to the runner)`}
                 </pre>
                 <p>
-                    The offense decides first whether to send the runner; the defense then chooses which
-                    runner to throw at when multiple are eligible.
+                    The offense decides first which eligible runners to send. The defense then throws at
+                    one of them, or lets them all advance; every other runner who was sent advances safely.
+                    If the runner going to 3rd is thrown out, a runner sent home on the same play still
+                    scores, even when that out is the third.
                 </p>
 
                 <h3>Ground Ball Decision</h3>
