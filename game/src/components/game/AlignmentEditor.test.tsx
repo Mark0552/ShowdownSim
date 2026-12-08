@@ -70,6 +70,34 @@ describe('AlignmentEditor drop targets', () => {
     });
 });
 
+describe('AlignmentEditor accept gating', () => {
+    const accept = () => screen.getByText('ACCEPT DEFENSE') as HTMLButtonElement;
+    const reason = () => document.querySelector('.ae-actions-reason')?.textContent ?? null;
+    const benchCatcher = makeHitter('b1', { name: 'Bench Catcher', positions: pos('C') });
+
+    it('names the out-of-position slot and says why Accept is greyed out', () => {
+        // The first baseman is catching, and the bench has a real catcher.
+        const t = team([benchCatcher]);
+        t.lineup = t.lineup.map(p => p.assignedPosition === 'C' ? { ...p, positions: pos('1B') } : p);
+        render(<AlignmentEditor state={makeState({ inning: 8 })} team={t} isHomeDefense isMyTurn allowCancel={false} onCommit={vi.fn()} />);
+
+        expect(screen.getByText(/^C is out of position\./)).toBeTruthy();
+        expect(accept().disabled).toBe(true);
+        expect(reason()).toBe('Fix C first');
+
+        fireEvent.click(cell('Bench Catcher'));
+        fireEvent.click(cell('Catcher'));
+        expect(accept().disabled).toBe(false);
+        expect(reason()).toBeNull();
+    });
+
+    it('says there is nothing to accept before any change', () => {
+        renderEditor([benchCatcher]);
+        expect(accept().disabled).toBe(true);
+        expect(reason()).toBe('No changes yet');
+    });
+});
+
 describe('AlignmentEditor position hints', () => {
     it('labels a bench card with the positions he can play', () => {
         renderEditor([makeHitter('b1', { name: 'Bench Outfielder', positions: pos('LF', 'RF') })]);

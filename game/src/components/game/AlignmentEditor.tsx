@@ -281,13 +281,33 @@ export default function AlignmentEditor({
 
     const fmt = (n: number) => (n >= 0 ? `+${n}` : `${n}`);
 
+    // The out-of-position slots by name ("C", "C and SS"), for the messages.
+    const oopNames = [...new Set(oopSlots.map(s => s.replace(/-\d+$/, '')))];
+    const oopList = oopNames.length > 1
+        ? `${oopNames.slice(0, -1).join(', ')} and ${oopNames[oopNames.length - 1]}`
+        : oopNames[0] ?? '';
+
     // Headline status — biggest message at the top so the user knows
-    // immediately whether they MUST fix something or have free rein.
+    // immediately whether they MUST fix something or have free rein. It
+    // names the slots, so it still says what to do once the user has
+    // scrolled away from the red cells.
     const headlineStatus = !nativePossible
         ? { kind: 'info' as const, text: 'No native arrangement possible — align however you want.' }
         : oopSlots.length > 0
-            ? { kind: 'warn' as const, text: 'You must play a fully native arrangement. Fix the highlighted positions before accepting.' }
+            ? {
+                kind: 'warn' as const,
+                text: `${oopList} ${oopNames.length > 1 ? 'are' : 'is'} out of position. A fully native defense is possible, so fix it before accepting.`,
+            }
             : null;
+
+    // Why ACCEPT is greyed out, spelled out next to it (a title tooltip
+    // never shows on a phone). Not while the opponent is away: the button
+    // itself then reads WAITING FOR OPPONENT.
+    const acceptBlockedReason = !isMyTurn ? null
+        : !canAccept ? `Fix ${oopList} first`
+            : backupIssues.length > 0 ? `${backupIssues[0].name} can't enter yet`
+                : requiresChange && !hasChanges ? 'No changes yet'
+                    : null;
 
     return (
         <div className="ae-root" onClick={handleRootClick}>
@@ -379,6 +399,7 @@ export default function AlignmentEditor({
             </div>
 
             <div className="ae-actions" onClick={(e) => e.stopPropagation()}>
+                {acceptBlockedReason && <span className="ae-actions-reason">{acceptBlockedReason}</span>}
                 {allowCancel && onCancel && (
                     <button className="ae-cancel" onClick={onCancel}>Cancel</button>
                 )}
@@ -386,7 +407,6 @@ export default function AlignmentEditor({
                     className="ae-accept"
                     onClick={commit}
                     disabled={!canAccept || backupIssues.length > 0 || !isMyTurn || (requiresChange && !hasChanges)}
-                    title={requiresChange && !hasChanges ? 'Fix the OOP slots before accepting' : undefined}
                 >
                     {isMyTurn ? 'ACCEPT DEFENSE' : 'WAITING FOR OPPONENT…'}
                 </button>

@@ -110,13 +110,32 @@
     .dsm-wait-title { font-size: 16px; letter-spacing: 2px; }
     .dsm-wait-sub { font-size: 12px; }
 
+    /* Four buttons in one row of thumb-sized (40px) targets, under the
+       title instead of wrapping into two cramped rows beside it. EXIT
+       GAME gets extra room so it is not hit by mistake. */
+    .dsm-panel-wide .mf-header {
+        flex-wrap: wrap;
+        row-gap: 8px;
+    }
+    .dsm-panel-wide .mf-header-extra {
+        flex: 1 1 100%;
+    }
     .dsm-toolbar {
         gap: 6px;
+        flex-wrap: nowrap;
         justify-content: center;
+        width: 100%;
     }
     .dsm-tool-btn {
-        font-size: 10px;
-        padding: 5px 10px;
+        flex: 1 1 0;
+        min-width: 0;
+        min-height: 40px;
+        font-size: 12px;
+        padding: 0 4px;
         letter-spacing: 0.04em;
+        white-space: nowrap;
+    }
+    .dsm-exit-btn {
+        margin-left: 8px;
     }
 }
