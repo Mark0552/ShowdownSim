@@ -132,6 +132,37 @@ describe.each(LAYOUTS)('RP icon (%s)', (layout) => {
     });
 });
 
+describe.each(LAYOUTS)('extra-base throw G buttons (%s)', (layout) => {
+    const runner = { runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 };
+    const throwState = (lineup: PlayerSlot[], iconUsage: TeamState['iconUsage'] = {}) => makeState({
+        phase: 'extra_base', lastOutcome: 'S', bases: { first: 'a2', second: null, third: 'a1' },
+        extraBaseEligible: [runner],
+        homeTeam: team('h', { lineup, iconUsage }),
+    });
+    const withG = (overrides: Record<string, Partial<PlayerSlot>>) =>
+        SLOTS.map((slot, i) => hitter(`h${i + 1}`, slot, overrides[slot] || {}));
+    const gLabels = (state: GameState) => renderActions(state, layout, 'home').texts
+        .map(t => t.split(' | ')[0]).filter(l => l.startsWith('USE G'));
+
+    it('offers an outfielder with an unused G icon who is playing a position on his card', () => {
+        const state = throwState(withG({ CF: { icons: ['G'], name: 'Glove' } }));
+        expect(gLabels(state)).toHaveLength(1);
+        expect(gLabels(state)[0]).toContain('Glove');
+    });
+
+    it('does not offer a G icon the server will not honour', () => {
+        const state = throwState(withG({
+            // A first baseman stationed in left: out of position, so no G.
+            'LF-RF-1': { icons: ['G'], name: 'Misplaced', positions: [{ position: '1B', fielding: 1 }] },
+            // An infielder's G does not apply to an outfield throw.
+            SS: { icons: ['G'], name: 'Infielder' },
+            // Already spent this game.
+            CF: { icons: ['G'], name: 'Spent' },
+        }), { h8: { G: 1 } });
+        expect(gLabels(state)).toEqual([]);
+    });
+});
+
 describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
     // Single with runners on first and second: a1 now stands on third and
     // may try for home, a2 on second may try for third, a3 (the batter) is

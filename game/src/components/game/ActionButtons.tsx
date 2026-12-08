@@ -1,6 +1,7 @@
 import { Children } from 'react';
-import type { GameState, GameAction, TeamState, BaseState, ExtraBaseCandidate } from '../../engine/gameEngine';
+import type { GameState, GameAction, TeamState, BaseState, ExtraBaseCandidate, GPlayerOption } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
+import { normalizePosition, penaltyForAssignment } from '../../lib/fielding';
 import type { SubTab } from './SubstitutionModal';
 
 interface ActionButtonsProps {
@@ -99,6 +100,21 @@ function MainGrid({ children }: { children: React.ReactNode }) {
  *  can only go together with that runner — which SEND ALL covers. */
 function soloSendable(eligible: ExtraBaseCandidate[], bases: BaseState): ExtraBaseCandidate[] {
     return eligible.filter(r => r.toBase === 'home' || !bases[r.toBase as keyof BaseState]);
+}
+
+const OUTFIELD_POSITIONS = ['LF', 'CF', 'RF', 'LF-RF'];
+
+/** Outfielders whose G icon the server will honour on an extra-base throw:
+ *  unused, and held by a player at a position on his own card. The server
+ *  drops the +10 for anyone else but still makes the throw, so offering
+ *  them would spend the click on a bonus that never arrives. */
+function outfieldGPlayers(team: TeamState): GPlayerOption[] {
+    return team.lineup
+        .filter(p => p.icons?.includes('G')
+            && !team.iconUsage?.[p.cardId]?.['G']
+            && OUTFIELD_POSITIONS.includes(normalizePosition(p.assignedPosition || ''))
+            && penaltyForAssignment(p.positions, p.assignedPosition) === 0)
+        .map(p => ({ cardId: p.cardId, name: p.name, position: normalizePosition(p.assignedPosition || '') }));
 }
 
 // Layout constants for the bottom-left actions section (x=2..820, y=750..948)
@@ -514,13 +530,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
             case 'extra_base': {
                 if (!state.extraBaseEligible) return null;
                 const ofField = fieldingTeam.totalOutfieldFielding || 0;
-                const OF_POSITIONS = ['LF', 'CF', 'RF', 'LF-RF'];
-                const gPlayers = fieldingTeam.lineup
-                    .filter((p: any) => {
-                        const pos = (p.assignedPosition || '').replace(/-\d+$/, '');
-                        return p.icons?.includes('G') && !fieldingTeam.iconUsage?.[p.cardId]?.['G'] && OF_POSITIONS.includes(pos);
-                    })
-                    .map((p: any) => ({ cardId: p.cardId, name: p.name, position: (p.assignedPosition || '').replace(/-\d+$/, '') }));
+                const gPlayers = outfieldGPlayers(fieldingTeam);
                 const runners = state.extraBaseEligible;
                 const truncate = (n: string, m: number) => n.length > m ? n.slice(0, m - 1) + '…' : n;
                 return (
@@ -1218,14 +1228,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
             {/* Extra base phase: defense chooses who to throw at (with optional G) */}
             {!state.isOver && isMyTurn && state.phase === 'extra_base' && state.extraBaseEligible && (() => {
                 const ofField = fieldingTeam.totalOutfieldFielding || 0;
-                // Only outfielders with G are relevant for extra base throws (OF fielding)
-                const OF_POSITIONS = ['LF', 'CF', 'RF', 'LF-RF'];
-                const gPlayers = fieldingTeam.lineup
-                    .filter((p: any) => {
-                        const pos = (p.assignedPosition || '').replace(/-\d+$/, '');
-                        return p.icons?.includes('G') && !fieldingTeam.iconUsage?.[p.cardId]?.['G'] && OF_POSITIONS.includes(pos);
-                    })
-                    .map((p: any) => ({ cardId: p.cardId, name: p.name, position: (p.assignedPosition || '').replace(/-\d+$/, '') }));
+                const gPlayers = outfieldGPlayers(fieldingTeam);
                 const runners = state.extraBaseEligible!;
                 const truncate = (name: string, max: number) => name.length > max ? name.slice(0, max - 1) + '\u2026' : name;
                 const btnW = 260;
