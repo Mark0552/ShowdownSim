@@ -11,6 +11,7 @@ import type { RawHitter, RawPitcher } from '../sim/simEngine';
 import {
     fitStarterPricing, fitBullpenPricing, fitPriceResiduals,
     bullpenFeatureRow, bullpenFeatureNames,
+    hitterFeatureRow, hitterFeatureNames, maxFielding,
 } from './pricingRegression';
 
 const DATA_DIR = resolve(__dirname, '../../../simulation');
@@ -44,5 +45,37 @@ describe('pitcher pricing groups', () => {
         expect(residuals.hitters.size).toBe(HITTERS.length);
         expect(residuals.pitchers.size).toBe(PITCHERS.length);
         expect(residuals.pitchers.has(cardName(suffixed))).toBe(true);
+    });
+});
+
+describe('maxFielding', () => {
+    test('reads the rating after the plus sign, not the digit in the position name', () => {
+        expect(maxFielding('2B+4')).toBe(4);
+        expect(maxFielding('3B+0')).toBe(0);
+        expect(maxFielding('1B+1')).toBe(1);
+        expect(maxFielding('SS+5')).toBe(5);
+        expect(maxFielding('LF-RF+2')).toBe(2);
+    });
+
+    test('takes the best rating of a multi-position card', () => {
+        expect(maxFielding('C+9, 1B+0')).toBe(9);
+        expect(maxFielding('3B+3, IF+1')).toBe(3);
+        expect(maxFielding('LF-RF+1, 1B+0')).toBe(1);
+    });
+
+    test('is zero for a DH or a missing position', () => {
+        expect(maxFielding('DH')).toBe(0);
+        expect(maxFielding('')).toBe(0);
+        expect(maxFielding(null)).toBe(0);
+    });
+
+    test('gives real second basemen their own ratings in the feature row', () => {
+        const column = hitterFeatureNames().indexOf('Fielding (max)');
+        const secondBasemen = HITTERS.filter(h => /^2B\+\d+$/.test(h.Position));
+        expect(secondBasemen.length).toBeGreaterThan(50);
+        for (const h of secondBasemen) {
+            expect(hitterFeatureRow(h)[column]).toBe(Number(h.Position.slice(3)));
+        }
+        expect(new Set(secondBasemen.map(h => hitterFeatureRow(h)[column])).size).toBeGreaterThan(3);
     });
 });

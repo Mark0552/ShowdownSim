@@ -104,11 +104,13 @@ function iconsIncludes(icons: string | null | undefined, name: string): boolean 
 }
 
 /** Returns the max fielding value across a hitter's positions, or 0 if none. */
-function maxFielding(position: string | null | undefined): number {
+export function maxFielding(position: string | null | undefined): number {
     if (!position) return 0;
     let best = 0;
     for (const part of position.split(',')) {
-        const m = part.trim().match(/([+-]?\d+)/);
+        // The rating is the number after the "+". Position names carry digits
+        // of their own (1B, 2B, 3B), so the first digit run is not it.
+        const m = part.trim().match(/\+(\d+)$/);
         if (m) {
             const v = parseInt(m[1], 10);
             if (v > best) best = v;
