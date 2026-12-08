@@ -992,11 +992,11 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
     const pitchersByRole = groupPitchersByRole(Object.values(pitchersData));
 
     const pitcherColumns = [
-        { key: 'valueRating', label: 'Value', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation from regression, scaled to 0-100 centered at 50. Higher = better value for the card\'s point cost.' },
+        { key: 'valueRating', label: 'Value', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation from regression, scaled to 0-100 centered at 50. Higher = better value for the card\'s point cost. Every batter is faced at the card\'s full Control: IP, fatigue and the CY icon are not simulated, so a starter gets no credit here for lasting longer.' },
         { key: 'name', label: 'Name', desc: 'Player name, year, edition, card number, team. Hover for full card details.' },
         { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost for team building. Higher points = stronger card.' },
         { key: 'Control', label: 'Ctrl', decimals: 0, desc: 'Control. Added to the pitcher\'s d20 roll. Higher Control = more likely to use pitcher\'s chart.' },
-        { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity on the card.' },
+        { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity on the card. Shown for reference only: the simulation does not use it.' },
         { key: 'hand', label: 'Hand', desc: 'Throwing hand. L = Left, R = Right.' },
         { key: 'Icons', label: 'Icons', desc: 'Special ability icons. K = block HR, 20 = +3 control once/inning, RP = +3 control first inning.' },
         { key: 'whip', label: 'WHIP', decimals: 3, desc: 'Walks + Hits per Inning Pitched = (BB + H) / IP. Lower = better. Measures baserunners allowed per inning.' },
@@ -1027,7 +1027,7 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
         { key: 'kIconHRsBlocked', label: 'K HRs', decimals: 0, desc: 'K Icon: Home Runs Blocked. Times the K icon converted a HR into a strikeout (once per 9 innings).' },
         { key: 'kIconSlgImpact', label: 'K SLG-', decimals: 3, desc: 'K Icon SLG Reduction = TB saved / BF. Estimated SLG reduction from K icon blocking home runs.' },
         { key: 'twentyIconAdvantageSwings', label: '20 Swings', decimals: 0, desc: '20 Icon: Advantage Swings. Times the +3 control bonus flipped the chart from hitter to pitcher (once per inning).' },
-        { key: 'rpIconAdvantageSwings', label: 'RP Swings', decimals: 0, desc: 'RP Icon: Advantage Swings. Times the +3 relief bonus flipped the chart from hitter to pitcher (first inning per game).' }
+        { key: 'rpIconAdvantageSwings', label: 'RP Swings', decimals: 0, desc: 'RP Icon: Advantage Swings. Times the +3 relief bonus flipped the chart from hitter to pitcher (first inning per game). The simulation gives RP one inning in nine, which understates it for relievers who only pitch an inning or two.' }
     ];
 
     let pitcherTabs = '';

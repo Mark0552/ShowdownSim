@@ -283,11 +283,11 @@ export const HITTER_COLUMNS: ReportColumn<HitterFinal>[] = [
 ];
 
 export const PITCHER_COLUMNS: ReportColumn<PitcherFinal>[] = [
-    { key: 'valueRating', label: 'Val', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation vs points.' },
+    { key: 'valueRating', label: 'Val', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation vs points. Every batter is faced at the card\'s full Control: IP, fatigue and the CY icon are not simulated, so a starter gets no credit here for lasting longer.' },
     { key: 'name', label: 'Name', desc: 'Pitcher name, year, edition, card number, team.' },
     { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost.' },
     { key: 'Control', label: 'Ctrl', decimals: 0, desc: 'Control — added to pitcher d20 roll.' },
-    { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity.' },
+    { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity. Shown for reference only: the simulation does not use it.' },
     { key: 'Icons', label: 'Ico', desc: 'Icons (K, 20, RP).' },
     { key: 'whip', label: 'WHIP', decimals: 3, desc: 'Walks + Hits per IP = (BB + H) / IP. Lower = better.' },
     { key: 'mWHIP', label: 'mWHIP', decimals: 3, desc: 'Modified WHIP weighting baserunners by run value. Lower = better.' },
@@ -307,7 +307,7 @@ export const PITCHER_COLUMNS: ReportColumn<PitcherFinal>[] = [
     { key: 'homeruns', label: 'HR', decimals: 0, desc: 'Home runs allowed.' },
     { key: 'kIconHRsBlocked', label: 'K*', decimals: 0, desc: 'K icon uses — HRs converted to strikeouts (once per 9 innings).' },
     { key: 'twentyIconAdvantageSwings', label: '20*', decimals: 0, desc: '20 icon advantage swings — +3 control bonus flipped from hitter to pitcher chart.' },
-    { key: 'rpIconAdvantageSwings', label: 'RP*', decimals: 0, desc: 'RP icon advantage swings — first-inning +3 control bonus flipped chart.' },
+    { key: 'rpIconAdvantageSwings', label: 'RP*', decimals: 0, desc: 'RP icon advantage swings — first-inning +3 control bonus flipped chart. The simulation gives RP one inning in nine, which understates it for relievers who only pitch an inning or two.' },
 ];
 
 /** CSS class that colours a deviation-style cell green or red. */
