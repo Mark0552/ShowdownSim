@@ -247,6 +247,37 @@
     border-bottom: 1px solid #1a3060;
 }
 
+/* Play-by-play toasts. They used to sit at the very top, over the
+   scoreboard and outs, for the 3 seconds after every play — exactly when
+   the score is worth a look. On the desktop board they now start just
+   below the 80-unit top bar, over the outfield grass between the lineup
+   panels. */
+.game-toasts {
+    position: absolute;
+    top: 12%;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1500;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+}
+.game-toast {
+    background: rgba(4, 12, 26, 0.95);
+    border: 3px solid var(--toast-color);
+    border-radius: 10px;
+    padding: 14px 50px;
+    color: var(--toast-color);
+    font-size: 28px;
+    font-family: Impact, sans-serif;
+    letter-spacing: 2px;
+    text-align: center;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8);
+    min-width: 380px;
+}
+
 /* Toast notification slide down from top */
 @keyframes toastSlideDown {
     from { transform: translateY(-40px); opacity: 0; }
@@ -258,6 +289,25 @@
  * On a phone the desktop min-width: 500px and large stats-table padding
  * push the modal off-screen; tighten everything for portrait. */
 @media (max-width: 899px) {
+    /* Phone toasts: one short line each, under the scoreboard (over the
+       opponent's strip), instead of 28px boxes 380px wide that covered the
+       scoreboard, the strip and half the diamond. */
+    .game-toasts {
+        top: 72px;
+        width: calc(100vw - 24px);
+        gap: 6px;
+    }
+    .game-toast {
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+        padding: 6px 14px;
+        border-width: 2px;
+        border-radius: 8px;
+        font-size: 17px;
+        letter-spacing: 1px;
+    }
+
     .overlay-panel {
         min-width: 0;
         width: calc(100vw - 16px);
