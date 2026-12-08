@@ -218,6 +218,15 @@ export function handlePinchRun(state, action) {
 
     const newBases = { ...state.bases, [base]: newRunner.cardId };
 
+    // The pinch runner stands in for a runner some pitcher put on base, so
+    // he inherits that pitcher: a run he scores is charged where the
+    // original runner's would have been.
+    let runnerResponsiblePitcher = state.runnerResponsiblePitcher;
+    if (runnerResponsiblePitcher && runnerCardId in runnerResponsiblePitcher) {
+        const { [runnerCardId]: pitcherId, ...others } = runnerResponsiblePitcher;
+        runnerResponsiblePitcher = { ...others, [newRunner.cardId]: pitcherId };
+    }
+
     const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
     team.totalInfieldFielding = totalInfieldFielding;
     team.totalOutfieldFielding = totalOutfieldFielding;
@@ -230,6 +239,7 @@ export function handlePinchRun(state, action) {
         ...state,
         [battingSide]: team,
         bases: newBases,
+        runnerResponsiblePitcher,
         gameLog: [...state.gameLog, `${newRunner.name} pinch-runs for ${oldPlayer.name} at ${base}`],
     });
 }

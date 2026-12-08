@@ -173,3 +173,41 @@ test('a starter cannot be relieved before the 5th unless he has allowed 10 runs'
     const allowed = act(blowout, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
     assert.equal(fieldingTeam(allowed).pitcher.cardId, reliever.cardId);
 });
+
+// ---------------------------------------------------------------------------
+// A pinch runner and the pitcher responsible for him
+// ---------------------------------------------------------------------------
+
+test('a pinch runner is the responsibility of the pitcher who put the original runner on', () => {
+    // The starter walks the leadoff man; a reliever comes in; a pinch runner
+    // replaces the man on 1st and scores on a triple.
+    let state = playOutcome(atDefenseSub(late(plainGame())), 'W');
+    const starter = fieldingTeam(state).pitcher;
+    const walked = state.bases.first;
+    assert.equal(state.runnerResponsiblePitcher[walked], starter.cardId);
+
+    if (state.phase === 'pre_atbat') state = act(state, { type: 'SKIP_SUB' });
+    const reliever = relieverOf(state);
+    state = act(state, { type: 'PITCHING_CHANGE', bullpenCardId: reliever.cardId });
+    assert.equal(state.phase, 'pre_atbat');
+
+    const sub = battingTeam(state).bench[0];
+    state = act(state, { type: 'PINCH_RUN', base: 'first', benchCardId: sub.cardId });
+    assert.deepEqual(state.runnerResponsiblePitcher, { [sub.cardId]: starter.cardId },
+        'the entry moves from the replaced runner to the pinch runner');
+
+    const after = playOutcome(state, 'TR');
+    assert.equal(after.score.away, 1);
+    assert.equal(after.awayTeam.batterStats[sub.cardId].r, 1);
+    assert.equal(after.homeTeam.pitcherStats[starter.cardId].r, 1, 'charged to the starter');
+    assert.equal(after.homeTeam.pitcherStats[reliever.cardId].r || 0, 0);
+});
+
+test('a pinch run in a game without the responsibility map does not create one', () => {
+    let scene = atPreAtBat(late(withRunners(plainGame(), { first: 6 })));
+    scene = { ...scene, runnerResponsiblePitcher: undefined };
+    const sub = battingTeam(scene).bench[0];
+    const after = act(scene, { type: 'PINCH_RUN', base: 'first', benchCardId: sub.cardId });
+    assert.equal(after.bases.first, sub.cardId);
+    assert.equal(after.runnerResponsiblePitcher, undefined);
+});
