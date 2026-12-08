@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { StrictMode } from 'react';
 import { render, act } from '@testing-library/react';
 import type { RollType } from '../../engine/gameEngine';
-import DiceSpinner, { DICE_ANIMATION_MS } from './DiceSpinner';
+import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms } from './DiceSpinner';
 
 vi.mock('../../lib/sounds', () => ({ playSound: vi.fn() }));
 
@@ -90,5 +90,26 @@ describe('DiceSpinner completion', () => {
         );
         act(() => { vi.advanceTimersByTime(DICE_ANIMATION_MS); });
         expect(onAnimationComplete).toHaveBeenCalledTimes(2);
+    });
+});
+
+describe('pitch equation', () => {
+    it('names each icon bonus after its icon', () => {
+        expect(pitchIconTerms(0, 0)).toEqual([]);
+        expect(pitchIconTerms(3, 0)).toEqual(['+ 3(20)']);
+        expect(pitchIconTerms(3, 3)).toEqual(['+ 3(RP)']);
+        expect(pitchIconTerms(6, 3)).toEqual(['+ 3(RP)', '+ 3(20)']);
+    });
+
+    it.each([
+        ['RP bonus for the inning', 3, '12 + 4(C) + 3(RP) = 19'],
+        ['20 icon on this pitch', 0, '12 + 4(C) + 3(20) = 19'],
+    ])('shows a %s', (_name, rpBonus, equation) => {
+        const { container } = renderSpinner('pitch', {
+            roll: 12, pitchRoll: 12, pitchControl: 4, controlModifier: 3, rpBonus, pitchTotal: 19, batterOnBase: 10,
+        });
+        act(() => { vi.advanceTimersByTime(DICE_ANIMATION_MS); });
+        const texts = Array.from(container.querySelectorAll('text')).map(t => t.textContent);
+        expect(texts).toContain(equation);
     });
 });

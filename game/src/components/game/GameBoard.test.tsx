@@ -242,6 +242,18 @@ describe('pitch readout after an inning-ending swing', () => {
         expect(container.querySelector('rect[width="356"]')?.getAttribute('fill')).toBe(RED);
     });
 
+    it('desktop: still names the RP bonus after the half-inning ends and resets it', () => {
+        const rpPitch = { ...pitch, lastPitchTotal: 20, lastPitchControlMod: 3, controlModifier: 3 };
+        const rpThirdOut = { ...thirdOut, lastPitchTotal: 20, lastPitchControlMod: 3, controlModifier: 0 };
+        const { container, rerender } = render(<GameBoard {...boardProps(rpPitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        rerender(<GameBoard {...boardProps(rpThirdOut, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+
+        const texts = Array.from(container.querySelectorAll('svg.game-board-svg text')).map(t => t.textContent);
+        expect(texts).toContain('12 + 5(C) + 3(RP) = 20');
+    });
+
     it('mobile: the advantage indicator does not change sides while the swing is still spinning', () => {
         setViewport(true);
         const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
@@ -575,6 +587,15 @@ describe('describeRoll', () => {
             side: 'home', label: 'PITCH', color: 'red', result: null,
             breakdown: { equation: '+ 4(C) − 1(F) + 3(20)', total: 18, vs: 'vs OB 10' },
         });
+    });
+
+    it('names an RP bonus as RP, not as the 20 icon', () => {
+        // The pitch's state keeps the RP part of the bonus in controlModifier.
+        const rp = makeState({
+            lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 19,
+            lastPitchControlMod: 3, controlModifier: 3,
+        });
+        expect(describeRoll(rp, 'top', 'home')?.breakdown?.equation).toBe('+ 4(C) + 3(RP)');
     });
 
     it('describes a swing from the batting side, tinted by the outcome', () => {

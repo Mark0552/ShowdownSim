@@ -24,7 +24,10 @@ interface DiceSpinnerProps {
     pitchRoll?: number;
     pitchControl?: number;
     fatiguePenalty?: number;
+    /** Icon control bonus on the pitch: the RP bonus plus any 20 icon. */
     controlModifier?: number;
+    /** The part of controlModifier that is the RP icon's bonus. */
+    rpBonus?: number;
     pitchTotal?: number;
     batterOnBase?: number;
     usedPitcherChart?: boolean;
@@ -58,11 +61,28 @@ function D20Hex({ x, y, r, value, color, spinning }: { x: number; y: number; r: 
     );
 }
 
+/**
+ * The icon terms of a pitch's control, each named for the icon it came
+ * from: "+ 3(RP)" for the RP icon's bonus for the inning, "+ 3(20)" for the
+ * 20 icon spent on this pitch. The server sends the sum (lastPitchControlMod)
+ * and the RP part on its own (controlModifier); whatever is left is the 20
+ * icon's. Shared by the desktop spinner and the mobile roll box so both
+ * name a bonus the same way.
+ */
+export function pitchIconTerms(iconMod: number, rpBonus: number): string[] {
+    const rp = Math.max(0, Math.min(rpBonus, iconMod));
+    const icon20 = iconMod - rp;
+    const terms: string[] = [];
+    if (rp > 0) terms.push(`+ ${rp}(RP)`);
+    if (icon20 > 0) terms.push(`+ ${icon20}(20)`);
+    return terms;
+}
+
 /** Build a linear equation string for pitch: "20 + 6(C) - 1(F) + 3(20) = 28" */
-function buildPitchEquation(roll: number, ctrl: number, fatigue: number, iconMod: number, total: number) {
+function buildPitchEquation(roll: number, ctrl: number, fatigue: number, iconMod: number, rpBonus: number, total: number) {
     let eq = `${roll} + ${ctrl}(C)`;
     if (fatigue > 0) eq += ` \u2212 ${fatigue}(F)`;
-    if (iconMod > 0) eq += ` + ${iconMod}(I)`;
+    for (const term of pitchIconTerms(iconMod, rpBonus)) eq += ` ${term}`;
     eq += ` = ${total}`;
     return eq;
 }
@@ -70,7 +90,7 @@ function buildPitchEquation(roll: number, ctrl: number, fatigue: number, iconMod
 export default function DiceSpinner({
     cx, botY, roll, rollType, triggerKey,
     onAnimationComplete,
-    pitchRoll, pitchControl = 0, fatiguePenalty = 0, controlModifier = 0,
+    pitchRoll, pitchControl = 0, fatiguePenalty = 0, controlModifier = 0, rpBonus = 0,
     pitchTotal, batterOnBase, usedPitcherChart, swingRoll,
     iAmBatting = false,
 }: DiceSpinnerProps) {
@@ -162,7 +182,7 @@ export default function DiceSpinner({
         const pitchCX = cx - 85;
         const swingCX = cx + 85;
 
-        const equation = buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, pitchTotal!);
+        const equation = buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, rpBonus, pitchTotal!);
 
         return (
             <g>
@@ -210,7 +230,7 @@ export default function DiceSpinner({
             {isPitch && settled && !spinning && hasPitchData && (
                 <g>
                     <text x={cx} y={dieY + dieR + 18} textAnchor="middle" fontSize="14" fill="#ddd" fontWeight="normal" fontFamily="monospace">
-                        {buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, pitchTotal!)}
+                        {buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, rpBonus, pitchTotal!)}
                     </text>
                     <text x={cx} y={dieY + dieR + 38} textAnchor="middle" fontSize="14" fill="#bbb" fontWeight="normal" fontFamily="monospace">
                         vs OB {batterOnBase}

@@ -17,7 +17,7 @@ import SubstitutionModal from './SubstitutionModal';
 import DefenseSetupModal from './DefenseSetupModal';
 import BoxScore from './BoxScore';
 import ActionButtons from './ActionButtons';
-import DiceSpinner, { DICE_ANIMATION_MS } from './DiceSpinner';
+import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms } from './DiceSpinner';
 import Scoreboard from './Scoreboard';
 import LineupPanel, { buildIconItems } from './LineupPanel';
 import TopBarControls from './TopBarControls';
@@ -288,11 +288,12 @@ export function describeRoll(
         case 'pitch': {
             const batter = battingTeam.lineup[battingTeam.currentBatterIndex];
             const fatigue = state.fatiguePenalty || 0;
-            const iconMod = state.lastPitchControlMod || 0;
-            // "+ 6(C) − 1(F) + 3(20)" — only include non-zero terms
+            // "+ 6(C) − 1(F) + 3(RP)" — only include non-zero terms. The
+            // pitch's own state still holds the RP part of the icon bonus
+            // in controlModifier, so the two icons can be told apart.
             const parts = [`+ ${fieldingTeam.pitcher.control || 0}(C)`];
             if (fatigue > 0) parts.push(`− ${fatigue}(F)`);
-            if (iconMod > 0) parts.push(`+ ${iconMod}(20)`);
+            parts.push(...pitchIconTerms(state.lastPitchControlMod || 0, state.controlModifier || 0));
             return {
                 side: fieldingSide, label: 'PITCH', color: 'red', result: null,
                 breakdown: {
@@ -607,7 +608,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     // live batter, pitcher and batting side then belong to the NEXT at-bat.
     const pitchMatchupRef = useRef<{
         pitchRoll: number; pitchTotal: number;
-        control: number; onBase: number; iAmBatting: boolean;
+        control: number; rpBonus: number; onBase: number; iAmBatting: boolean;
     } | null>(null);
 
     // Roll detection + freeze logic (ref-based to avoid useEffect timing race)
@@ -619,9 +620,11 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         if (state.lastRollType === 'pitch') {
             // A pitch never ends the at-bat, so this is the one moment the
             // live batter, pitcher and half are guaranteed to be the pitch's.
+            // controlModifier, too: the RP bonus resets when the half ends.
             pitchMatchupRef.current = {
                 pitchRoll: state.lastPitchRoll, pitchTotal: state.lastPitchTotal,
-                control: pitcher.control || 0, onBase: batter.onBase, iAmBatting,
+                control: pitcher.control || 0, rpBonus: state.controlModifier || 0,
+                onBase: batter.onBase, iAmBatting,
             };
         }
         if (!animatingRef.current) {
@@ -1039,7 +1042,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         && pitchMatchup.pitchRoll === state.lastPitchRoll
         && pitchMatchup.pitchTotal === state.lastPitchTotal
         ? pitchMatchup
-        : { control: pitcher.control || 0, onBase: batter.onBase, iAmBatting };
+        : { control: pitcher.control || 0, rpBonus: state.controlModifier || 0, onBase: batter.onBase, iAmBatting };
     // The mobile advantage indicator is held back until the dice settle, so
     // it must be tinted for the half still on display, not the live one.
     const iAmBattingOnDisplay = (displayHalfInning === 'top') === (myRole === 'away');
@@ -1475,6 +1478,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         pitchControl={dicePitch.control}
                         fatiguePenalty={state.fatiguePenalty || 0}
                         controlModifier={state.lastPitchControlMod || 0}
+                        rpBonus={dicePitch.rpBonus}
                         pitchTotal={state.lastPitchTotal}
                         batterOnBase={dicePitch.onBase}
                         usedPitcherChart={state.usedPitcherChart}
