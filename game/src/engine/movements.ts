@@ -18,8 +18,16 @@ export interface RunnerMovement {
     segments: number;
 }
 
+type BaseKey = 'first' | 'second' | 'third';
+
 const BASE_ORDER = ['home', 'first', 'second', 'third', 'scored'] as const;
-const BASE_KEYS = ['first', 'second', 'third'] as const;
+const BASE_KEYS: readonly BaseKey[] = ['first', 'second', 'third'];
+
+/** Phases whose action resolves the batter's plate appearance. Only a
+ *  transition out of one of these can put the batter out or bring him home;
+ *  an out recorded from any other phase belongs to a runner (caught
+ *  stealing, thrown out taking an extra base). */
+const AT_BAT_PHASES: readonly string[] = ['swing', 'result_icons', 'gb_decision', 'bunt_decision'];
 
 export function computeRunnerMovements(oldState: GameState | null, newState: GameState | null): RunnerMovement[] {
     if (!oldState || !newState) return [];
@@ -39,7 +47,10 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
     const side = oldState.halfInning === 'top' ? 'away' : 'home';
     const scoreBefore = oldState.score?.[side] ?? 0;
     const scoreAfter = newState.score?.[side] ?? 0;
-    let runsToAccount = scoreAfter - scoreBefore;
+    const runsScored = scoreAfter - scoreBefore;
+    let runsToAccount = runsScored;
+    const halfFlipped = oldState.halfInning !== newState.halfInning;
+    const outsRecorded = newState.outs > oldState.outs || halfFlipped;
 
     const movements: RunnerMovement[] = [];
     const movedIds = new Set<string>();
@@ -63,16 +74,40 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
         return (fromIdx >= 0 && toIdx > fromIdx) ? toIdx - fromIdx : 1;
     };
 
-    const getPrevBatter = (): PlayerSlot | undefined => {
-        const sameHalf = oldState.halfInning === newState.halfInning;
-        const team = sameHalf ? (newState[newBattingSide] || oldTeam) : oldTeam;
-        if (sameHalf) {
-            const idx = (team.currentBatterIndex || 1) - 1;
-            return team.lineup[idx < 0 ? team.lineup.length - 1 : idx];
-        }
-        const idx = (oldTeam.currentBatterIndex || 1) - 1;
-        return oldTeam.lineup[idx < 0 ? oldTeam.lineup.length - 1 : idx];
+    const onBaseIn = (bases: typeof oldBases, cardId: string) => BASE_KEYS.some(b => bases[b] === cardId);
+
+    // The batter of the play being diffed. Always the OLD state's batter: the
+    // server advances currentBatterIndex — and on a third out flips the half —
+    // in the same update that resolves the at-bat, so the new state already
+    // points at the next hitter.
+    const batter = AT_BAT_PHASES.includes(oldState.phase)
+        ? oldTeam.lineup[oldTeam.currentBatterIndex]
+        : undefined;
+
+    // A pinch runner takes over a base without anyone running anywhere: same
+    // base, different card, nobody out, nobody scoring.
+    const isPinchRunSwap = (base: BaseKey): boolean => {
+        const before = oldBases[base];
+        const after = newBases[base];
+        return !!before && !!after && before !== after
+            && !outsRecorded && runsScored === 0
+            && !onBaseIn(newBases, before) && !onBaseIn(oldBases, after);
     };
+
+    // When the half-inning flips the bases are simply cleared, so a runner
+    // who vanished was not necessarily put out — most are stranded. The
+    // play's own result says who, if anyone, the defense actually got.
+    const putOutOnFlip = new Set<string>();
+    if (halfFlipped) {
+        const steal = newState.pendingStealResult;
+        if (steal && !steal.safe) putOutOnFlip.add(steal.runnerId);
+        const throwHome = newState.pendingExtraBaseResult;
+        if (throwHome && !throwHome.safe) putOutOnFlip.add(throwHome.runnerId);
+        // Double play: the runner forced at second is out without a roll.
+        if (oldState.phase === 'gb_decision' && newState.pendingDpResult?.choice === 'dp' && oldBases.first) {
+            putOutOnFlip.add(oldBases.first);
+        }
+    }
 
     // Existing runners that moved (or scored, or were thrown out).
     // Iterate LEAD runner first (3rd → 2nd → 1st): runners can't pass each
@@ -83,7 +118,8 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
             const cardId = oldBases[fromBase];
             if (!cardId) continue;
             if (newBases[fromBase] === cardId) continue;
-            const toBase = (BASE_KEYS as readonly string[]).find(b => newBases[b as 'first' | 'second' | 'third'] === cardId) as 'first' | 'second' | 'third' | undefined;
+            if (isPinchRunSwap(fromBase)) continue;
+            const toBase = BASE_KEYS.find(b => newBases[b] === cardId);
             const player = findPlayer(cardId);
             const imagePath = player?.imagePath || '';
             if (toBase) {
@@ -91,11 +127,12 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
             } else if (runsToAccount > 0) {
                 runsToAccount--;
                 movements.push({ cardId, imagePath, fromBase, toBase: 'scored', segments: countSegments(fromBase, 'scored') });
-            } else {
+            } else if (!halfFlipped || putOutOnFlip.has(cardId)) {
                 const fromIdx = (BASE_ORDER as readonly string[]).indexOf(fromBase);
                 const nextBase = (fromIdx >= 0 && fromIdx < BASE_ORDER.length - 1 ? BASE_ORDER[fromIdx + 1] : 'scored') as 'home' | 'first' | 'second' | 'third' | 'scored';
                 movements.push({ cardId, imagePath, fromBase, toBase: 'out', outTarget: nextBase, segments: 1 });
             }
+            // Otherwise: stranded at the third out — the base just clears.
             movedIds.add(cardId);
         }
 
@@ -104,8 +141,8 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
             const cardId = newBases[toBase];
             if (!cardId) continue;
             if (movedIds.has(cardId)) continue;
-            const wasOnBase = (BASE_KEYS as readonly string[]).some(b => oldBases[b as 'first' | 'second' | 'third'] === cardId);
-            if (wasOnBase) continue;
+            if (onBaseIn(oldBases, cardId)) continue;
+            if (isPinchRunSwap(toBase)) continue;
             const player = findPlayer(cardId);
             const imagePath = player?.imagePath || '';
             const segments = countSegments('home', toBase);
@@ -114,27 +151,21 @@ export function computeRunnerMovements(oldState: GameState | null, newState: Gam
         }
     }
 
-    // Solo HR (empty bases before & after, but runs went up)
-    if (runsToAccount > 0) {
-        const prevBatter = getPrevBatter();
-        if (prevBatter && !movedIds.has(prevBatter.cardId)
-            && !(BASE_KEYS as readonly string[]).some(b => newBases[b as 'first' | 'second' | 'third'] === prevBatter.cardId)) {
-            movements.push({ cardId: prevBatter.cardId, imagePath: prevBatter.imagePath || '', fromBase: 'home', toBase: 'scored', segments: 4 });
-            movedIds.add(prevBatter.cardId);
-        }
-    }
+    const batterLeftThePlate = !!batter && !movedIds.has(batter.cardId) && !onBaseIn(newBases, batter.cardId);
 
-    // Batter out (no base, outs increased OR half-inning flipped)
-    if (newState.outs > oldState.outs || newState.halfInning !== oldState.halfInning) {
-        const prevBatter = getPrevBatter();
-        if (prevBatter && !movedIds.has(prevBatter.cardId)
-            && !(BASE_KEYS as readonly string[]).some(b => newBases[b as 'first' | 'second' | 'third'] === prevBatter.cardId)) {
-            const outcome = newState.lastOutcome || oldState.lastOutcome;
-            if (outcome === 'SO') {
-                movements.push({ cardId: prevBatter.cardId, imagePath: prevBatter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'home', segments: 0 });
-            } else {
-                movements.push({ cardId: prevBatter.cardId, imagePath: prevBatter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'first', segments: 1 });
-            }
+    // Batter scoring: a run no runner accounts for is his home run (this is
+    // the only signal for a solo shot — bases empty before and after).
+    if (batter && batterLeftThePlate && runsToAccount > 0) {
+        movements.push({ cardId: batter.cardId, imagePath: batter.imagePath || '', fromBase: 'home', toBase: 'scored', segments: 4 });
+        movedIds.add(batter.cardId);
+    } else if (batter && batterLeftThePlate && outsRecorded) {
+        // Batter out. A strikeout fades at the plate; anything else is run
+        // out toward first.
+        const outcome = newState.lastOutcome || oldState.lastOutcome;
+        if (outcome === 'SO') {
+            movements.push({ cardId: batter.cardId, imagePath: batter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'home', segments: 0 });
+        } else {
+            movements.push({ cardId: batter.cardId, imagePath: batter.imagePath || '', fromBase: 'home', toBase: 'out', outTarget: 'first', segments: 1 });
         }
     }
 
