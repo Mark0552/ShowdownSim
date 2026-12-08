@@ -30,3 +30,21 @@ describe('MainMenu sign out', () => {
         expect(onLogout).not.toHaveBeenCalled();
     });
 });
+
+describe('MainMenu icons', () => {
+    it('keeps the decorative icons out of the button names', () => {
+        render(<MainMenu username="mark" onNavigate={vi.fn()} onLogout={vi.fn()} />);
+
+        // The name starts at the title: no "scales" symbol read out first.
+        expect(screen.getByRole('button', { name: /^Play Game/ })).toBeTruthy();
+    });
+
+    it('asks for text, not emoji, presentation of the emoji-capable icons', () => {
+        render(<MainMenu username="mark" onNavigate={vi.fn()} onLogout={vi.fn()} />);
+        const icons = Array.from(document.querySelectorAll('.menu-btn-icon')).map(i => i.textContent!);
+
+        for (const glyph of ['\u2696', '\u2699', '\u2663']) {
+            expect(icons).toContain(`${glyph}\uFE0E`);
+        }
+    });
+});

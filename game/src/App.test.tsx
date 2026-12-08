@@ -218,6 +218,50 @@ describe('App hash routing', () => {
     });
 });
 
+describe('App start-up', () => {
+    it('shows no sign-in form to a signed-in player while the session is being read', async () => {
+        let resolveUser!: (user: any) => void;
+        vi.mocked(getUser).mockReturnValue(new Promise(resolve => { resolveUser = resolve; }));
+        render(<App />);
+        // The cards are in; only the session is still pending.
+        await waitFor(() => expect(loadCards).toHaveBeenCalled());
+        await act(async () => {});
+
+        expect(screen.queryByTestId('page')).toBeNull();
+        expect(screen.getByText('Loading cards...')).toBeTruthy();
+
+        await act(async () => resolveUser({ id: 'me' }));
+        expect(await shownPage()).toBe('menu');
+    });
+
+    it('does not wait on a stalled session read for more than a few seconds', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            let resolveUser!: (user: any) => void;
+            vi.mocked(getUser).mockReturnValue(new Promise(resolve => { resolveUser = resolve; }));
+            render(<App />);
+            await waitFor(() => expect(loadCards).toHaveBeenCalled());
+
+            await act(async () => { vi.advanceTimersByTime(3000); });
+            expect(await shownPage()).toBe('login');
+
+            // The read finishing late still takes a signed-in player on.
+            await act(async () => resolveUser({ id: 'me' }));
+            expect(await shownPage()).toBe('menu');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('still lands on sign-in when reading the session fails', async () => {
+        vi.mocked(getUser).mockRejectedValue(new Error('Failed to fetch'));
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        render(<App />);
+
+        expect(await shownPage()).toBe('login');
+    });
+});
+
 describe('App card loading', () => {
     it('offers a retry when the card data cannot be loaded, and recovers', async () => {
         vi.mocked(loadCards)

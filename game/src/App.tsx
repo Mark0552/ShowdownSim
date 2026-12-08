@@ -34,6 +34,9 @@ interface HashRoute {
  */
 const HASH_PAGES: Page[] = ['menu', 'lineups', 'lobby', 'stats', 'simulation', 'pricing', 'rules', 'strategy-cards'];
 
+/** Longest the start-up screen waits for the stored session to be read. */
+const SESSION_WAIT_MS = 3000;
+
 /** The page (and game id) the URL hash asks for, or null if it names none. */
 function readHash(): HashRoute | null {
     const hash = window.location.hash.replace('#', '');
@@ -54,6 +57,10 @@ export default function App() {
     const [cardsLoading, setCardsLoading] = useState(true);
     const [cardsError, setCardsError] = useState(false);
     const [page, setPageState] = useState<Page>('login');
+    // Whether the stored session has been read. Until then 'login' is only
+    // the default, and rendering it would flash the sign-in form at a
+    // signed-in player before the menu or game replaces it.
+    const [authChecked, setAuthChecked] = useState(false);
     const [username, setUsername] = useState('');
     const [editingLineup, setEditingLineup] = useState<SavedLineup | null>(null);
     const [activeGameId, setActiveGameId] = useState<string | null>(null);
@@ -110,6 +117,11 @@ export default function App() {
     }, [setPage, showPage]);
 
     useEffect(() => {
+        // The read is normally instant (the session is stored locally), but
+        // it can wait on a token refresh. Past this point, show the sign-in
+        // page as before rather than hold everyone on the loading screen;
+        // a read that then finds a user still moves them on.
+        const stopWaiting = setTimeout(() => setAuthChecked(true), SESSION_WAIT_MS);
         getUser().then((user) => {
             if (user) {
                 signedInRef.current = true;
@@ -122,6 +134,9 @@ export default function App() {
             // expired token). Stay on the login page; signing in again, or a
             // reload once back online, recovers.
             console.warn('Could not restore session', err);
+        }).finally(() => {
+            clearTimeout(stopWaiting);
+            setAuthChecked(true);
         });
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
@@ -132,7 +147,10 @@ export default function App() {
             }
         });
 
-        return () => subscription.unsubscribe();
+        return () => {
+            clearTimeout(stopWaiting);
+            subscription.unsubscribe();
+        };
     }, [setPage, enterFromHash]);
 
     // Listen for browser back/forward
@@ -196,7 +214,7 @@ export default function App() {
         setPage(target, gameId);
     };
 
-    if (cardsLoading) {
+    if (cardsLoading || !authChecked) {
         return (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, justifyContent: 'center', alignItems: 'center', height: '100vh', padding: 24, textAlign: 'center' }}>
                 {cardsError ? (

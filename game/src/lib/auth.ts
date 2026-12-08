@@ -17,8 +17,8 @@ import type { User } from '@supabase/supabase-js';
  *     - Identifier contains "@" → treat as email, pass directly.
  *     - Otherwise → call email_for_username RPC to resolve to an email,
  *       then sign in. RPC returns NULL if username not found; we surface
- *       a generic "Invalid login" error in that case to avoid leaking
- *       which usernames exist.
+ *       the same generic error as a wrong password in that case to avoid
+ *       leaking which usernames exist.
  *
  * OTP verification: signup and password-recovery share the verifyOtp API
  *   with different `type:` values.
@@ -43,7 +43,7 @@ export async function signUp(email: string, username: string, password: string) 
     // check the caller would wait on the OTP screen for an email that is
     // never coming.
     if (data.user?.identities && data.user.identities.length === 0) {
-        throw new Error(EMAIL_TAKEN_MESSAGE);
+        throw fieldError(EMAIL_TAKEN_MESSAGE, 'email');
     }
     // data.session is null here — user must confirm email before they're
     // signed in. The caller transitions to the OTP-entry view.
@@ -52,6 +52,11 @@ export async function signUp(email: string, username: string, password: string) 
 
 const USERNAME_TAKEN_MESSAGE = 'That username is already taken. Try another.';
 const EMAIL_TAKEN_MESSAGE = 'An account with that email already exists. Try signing in.';
+
+/** An error about one input, named in `field` so the login page can outline it. */
+function fieldError(message: string, field: 'email' | 'username' | 'code'): Error & { field: string } {
+    return Object.assign(new Error(message), { field });
+}
 
 /** Turn a signUp failure into something the player can act on. */
 export function describeSignUpError(error: { message: string }): Error {
@@ -65,13 +70,17 @@ export function describeSignUpError(error: { message: string }): Error {
     if (message.includes('database error saving new user')
         || message.includes('profiles_username_lower_idx')
         || (message.includes('duplicate') && message.includes('username'))) {
-        return new Error(USERNAME_TAKEN_MESSAGE);
+        return fieldError(USERNAME_TAKEN_MESSAGE, 'username');
     }
     if (message.includes('already registered')) {
-        return new Error(EMAIL_TAKEN_MESSAGE);
+        return fieldError(EMAIL_TAKEN_MESSAGE, 'email');
     }
     return error instanceof Error ? error : new Error(error.message);
 }
+
+/** One message for an unknown username and a wrong password, so the
+ *  answer never tells which usernames exist. */
+const INVALID_LOGIN_MESSAGE = 'Incorrect email/username or password.';
 
 export async function signIn(identifier: string, password: string) {
     const trimmed = identifier.trim();
@@ -89,7 +98,7 @@ export async function signIn(identifier: string, password: string) {
         if (!rpcEmail) {
             // No user with that username — surface the same error as
             // wrong-password so we don't leak which usernames exist.
-            throw new Error('Invalid login. Check your email/username and password.');
+            throw new Error(INVALID_LOGIN_MESSAGE);
         }
         email = rpcEmail;
     }
@@ -107,7 +116,7 @@ export async function signIn(identifier: string, password: string) {
             throw e;
         }
         if (error.message.toLowerCase().includes('invalid login')) {
-            throw new Error('Invalid login. Check your email/username and password.');
+            throw new Error(INVALID_LOGIN_MESSAGE);
         }
         throw error;
     }
@@ -129,16 +138,23 @@ export async function verifyOtp(email: string, code: string) {
         token: code.trim(),
         type: 'signup',
     });
-    if (error) {
-        if (error.message.toLowerCase().includes('expired')) {
-            throw new Error('That code expired. Tap "Resend code" to get a new one.');
-        }
-        if (error.message.toLowerCase().includes('invalid')) {
-            throw new Error('Invalid code. Check the code and try again.');
-        }
-        throw error;
-    }
+    if (error) throw describeOtpError(error);
     return data;
+}
+
+const BAD_CODE_MESSAGE = 'That code is wrong or has expired. Check it, or use "Resend code" for a new one.';
+
+/**
+ * Turn a rejected code into something the player can act on. The auth
+ * server answers a mistyped code and an expired one with the same error
+ * ("Token has expired or is invalid"), so one message covers both.
+ */
+export function describeOtpError(error: { message: string }): Error {
+    const message = error.message.toLowerCase();
+    if (message.includes('expired') || message.includes('invalid')) {
+        return fieldError(BAD_CODE_MESSAGE, 'code');
+    }
+    return error instanceof Error ? error : new Error(error.message);
 }
 
 export async function resendSignupOtp(email: string) {
@@ -170,15 +186,7 @@ export async function verifyRecoveryOtp(email: string, code: string) {
         token: code.trim(),
         type: 'recovery',
     });
-    if (error) {
-        if (error.message.toLowerCase().includes('expired')) {
-            throw new Error('That code expired. Request a new password reset.');
-        }
-        if (error.message.toLowerCase().includes('invalid')) {
-            throw new Error('Invalid code. Check the code and try again.');
-        }
-        throw error;
-    }
+    if (error) throw describeOtpError(error);
     return data;
 }
 

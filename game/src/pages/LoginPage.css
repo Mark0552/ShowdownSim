@@ -16,9 +16,8 @@
 }
 
 .login-card h1 {
-    font-size: 28px;
-    margin-bottom: 4px;
-    color: var(--accent);
+    font-size: 30px;
+    margin-bottom: 8px;
 }
 
 .login-subtitle {
@@ -43,8 +42,31 @@
     outline: none;
 }
 
-.login-card input:focus { border-color: var(--accent); }
-.login-card input::placeholder { color: var(--text-muted); }
+/* Focus is a neutral blue: the accent red read as an error on a form
+   whose errors are red. Inputs an error is about are outlined in red. */
+.login-card input:focus {
+    border-color: #5b9bd5;
+    box-shadow: 0 0 0 2px rgba(91, 155, 213, 0.3);
+}
+.login-card input[aria-invalid="true"] { border-color: var(--error); }
+.login-card input[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.3); }
+
+/* The e-mailed code: large, spaced digits so a half-typed code is
+   obviously short. The placeholder keeps normal text spacing. */
+.login-card input.login-code-input {
+    text-align: center;
+    font-size: 20px;
+    letter-spacing: 0.3em;
+    font-variant-numeric: tabular-nums;
+}
+.login-card input.login-code-input::placeholder {
+    font-size: 14px;
+    letter-spacing: normal;
+    font-variant-numeric: normal;
+}
+/* Placeholders are the only field names on screen, so they need to be
+   readable: --text-dim is ~4.6:1 on the input, --text-muted was ~2.3:1. */
+.login-card input::placeholder { color: var(--text-dim); }
 
 .login-btn {
     padding: 12px;
@@ -73,10 +95,32 @@
 
 .login-toggle:hover { color: var(--accent); }
 
+/* Touch screens never show the hover colour, so the secondary actions
+   carry an underline to read as links rather than helper text. */
+.login-link,
+.login-toggle {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* "Already have an account? Sign in": only the action is the link. */
+.login-toggle-split { text-decoration: none; }
+.login-toggle-split .login-link-strong {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.login-toggle-split:hover .login-link-strong { color: var(--accent); }
+
+/* Errors get the same banner as info messages, so the more important
+   message is not the less visible one. Spacing comes from the form gap. */
 .login-error {
     color: var(--error);
     font-size: 13px;
     text-align: left;
+    padding: 10px 12px;
+    background: rgba(248, 113, 113, 0.1);
+    border-radius: 6px;
 }
 
 .login-info {
@@ -86,7 +130,6 @@
     padding: 10px 12px;
     background: rgba(74, 222, 128, 0.1);
     border-radius: 6px;
-    margin-bottom: 12px;
 }
 
 .login-links {
@@ -94,6 +137,9 @@
     justify-content: space-between;
     margin-top: 8px;
 }
+
+/* "Back to sign in" stays on the right when it is the only link. */
+.login-links > :last-child { margin-left: auto; }
 
 .login-link {
     background: none;
@@ -134,13 +180,10 @@
     word-break: break-all;
 }
 
-.login-success {
-    color: var(--success);
-    font-size: 14px;
-    margin-bottom: 16px;
-    padding: 12px;
-    background: rgba(74, 222, 128, 0.1);
-    border-radius: 6px;
+.login-hint {
+    color: var(--text-dim);
+    font-size: 13px;
+    margin: 0 0 12px;
 }
 
 /* Mobile (iOS Home Screen, portrait). */
@@ -151,10 +194,21 @@
         max-width: 420px;
         padding: 24px 20px;
     }
-    .login-card h1 { font-size: 24px; }
+    .login-card h1 { font-size: 28px; }
     /* iOS auto-zooms <16px inputs on focus. Bumping to 16px keeps the
        page from jumping when the user taps Username / Password. */
     .login-card input { padding: 14px 14px; font-size: 16px; }
+    .login-card input.login-code-input::placeholder { font-size: 16px; }
     .login-btn { padding: 14px; font-size: 16px; min-height: 48px; }
-    .login-toggle { padding: 12px 0; font-size: 14px; }
+    .login-toggle { padding: 12px 0; font-size: 14px; min-height: 44px; }
+    /* The "code sent" card took a third of the screen and pushed the
+       form and its links below the fold (and under the keyboard). */
+    .login-success-card { padding: 12px 14px; margin-bottom: 4px; }
+    .login-success-icon { display: none; }
+    .login-success-card p { margin: 4px 0; }
+    .login-hint { font-size: 14px; }
+    /* Forgot password / Create account / Resend code / Back to sign in:
+       thumb-sized, matching the toggle on the other views. */
+    .login-links { margin-top: 0; }
+    .login-link { font-size: 14px; padding: 12px 0; min-height: 44px; }
 }

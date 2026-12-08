@@ -4,16 +4,22 @@ const auth = vi.hoisted(() => ({
     signUp: vi.fn(),
     getSession: vi.fn(),
     getUser: vi.fn(),
+    verifyOtp: vi.fn(),
+    signInWithPassword: vi.fn(),
 }));
+const rpc = vi.hoisted(() => vi.fn());
 
-vi.mock('./supabase', () => ({ supabase: { auth } }));
+vi.mock('./supabase', () => ({ supabase: { auth, rpc } }));
 
-import { signUp, describeSignUpError, getUser } from './auth';
+import { signUp, signIn, describeSignUpError, getUser, verifyOtp, verifyRecoveryOtp, describeOtpError } from './auth';
 
 beforeEach(() => {
     auth.signUp.mockReset();
     auth.getSession.mockReset();
     auth.getUser.mockReset();
+    auth.verifyOtp.mockReset();
+    auth.signInWithPassword.mockReset();
+    rpc.mockReset();
 });
 
 describe('getUser', () => {
@@ -89,5 +95,51 @@ describe('describeSignUpError', () => {
     it('passes other errors through unchanged', () => {
         const original = new Error('Password should be at least 6 characters');
         expect(describeSignUpError(original)).toBe(original);
+    });
+
+    it('names the input a taken username or email is about', () => {
+        expect(describeSignUpError({ message: 'Database error saving new user' })).toHaveProperty('field', 'username');
+        expect(describeSignUpError({ message: 'User already registered' })).toHaveProperty('field', 'email');
+    });
+});
+
+describe('code verification errors', () => {
+    const BAD_CODE = 'That code is wrong or has expired. Check it, or use "Resend code" for a new one.';
+    // What the auth server answers for a mistyped code and for an expired one alike.
+    const rejected = { data: { user: null, session: null }, error: new Error('Token has expired or is invalid') };
+
+    it('does not call a mistyped sign-up code expired', async () => {
+        auth.verifyOtp.mockResolvedValue(rejected);
+
+        await expect(verifyOtp('a@b.co', '111111')).rejects.toThrow(BAD_CODE);
+    });
+
+    it('words a rejected reset code the same way', async () => {
+        auth.verifyOtp.mockResolvedValue(rejected);
+
+        await expect(verifyRecoveryOtp('a@b.co', '111111')).rejects.toThrow(BAD_CODE);
+        expect(auth.verifyOtp).toHaveBeenCalledWith({ email: 'a@b.co', token: '111111', type: 'recovery' });
+    });
+
+    it('passes other errors through unchanged', () => {
+        const original = new Error('Failed to fetch');
+        expect(describeOtpError(original)).toBe(original);
+    });
+
+    it('names the code input as the one at fault', () => {
+        expect(describeOtpError({ message: 'Token has expired or is invalid' })).toHaveProperty('field', 'code');
+    });
+});
+
+describe('signIn', () => {
+    const INCORRECT = 'Incorrect email/username or password.';
+
+    it('answers an unknown username exactly like a wrong password', async () => {
+        rpc.mockResolvedValue({ data: null, error: null });
+        await expect(signIn('nobody', 'hunter222')).rejects.toThrow(INCORRECT);
+
+        rpc.mockResolvedValue({ data: 'mark@player.co', error: null });
+        auth.signInWithPassword.mockResolvedValue({ data: {}, error: new Error('Invalid login credentials') });
+        await expect(signIn('mark', 'wrong-pass')).rejects.toThrow(INCORRECT);
     });
 });
