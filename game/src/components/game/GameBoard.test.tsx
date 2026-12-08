@@ -479,6 +479,51 @@ describe('mobile sidebar after an icon decides the play', () => {
     });
 });
 
+describe('mobile outcome line after a ground ball', () => {
+    // I field (home) in the top of the 1st.
+    const outcomeLine = (c: HTMLElement) => c.querySelector('.gb-m-sb-result .outcome');
+    const pitch = (bases = { first: null, second: null, third: null } as GameState['bases']) => makeState({
+        phase: 'swing', lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 16,
+        usedPitcherChart: true, rollSequence: 1, bases,
+    });
+    const groundBall = (over: Partial<GameState>) => makeState({
+        lastRoll: 6, lastRollType: 'swing', lastPitchRoll: 12, lastPitchTotal: 16, lastSwingRoll: 6,
+        lastOutcome: 'GB', usedPitcherChart: true, rollSequence: 2, ...over,
+    });
+
+    it('calls a ground ball with nothing to decide a ground out', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch())} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        rerender(<GameBoard {...boardProps(groundBall({ phase: 'pitch', outs: 1, awayTeam: team('a', { currentBatterIndex: 1 }) }))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(outcomeLine(container)?.textContent).toBe('GROUND OUT');
+        expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
+    });
+
+    it.each([
+        ['advance', 'GROUND OUT'],
+        ['force_home', 'FORCE OUT AT HOME'],
+    ] as const)('follows a %s decision, which rolls nothing', (choice, text) => {
+        setViewport(true);
+        const loaded = { first: 'a7', second: 'a8', third: 'a9' };
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch(loaded))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        rerender(<GameBoard {...boardProps(groundBall({ phase: 'gb_decision', bases: loaded }))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(outcomeLine(container)?.textContent).toBe('GROUND BALL');
+
+        const decided = groundBall({
+            phase: 'pitch', outs: 1, bases: { first: 'a1', second: 'a7', third: 'a8' },
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+            pendingDpResult: { roll: 0, defenseTotal: 0, offenseSpeed: 0, isDP: false, goldGloveUsed: false, choice },
+        });
+        rerender(<GameBoard {...boardProps(decided)} />);
+        expect(outcomeLine(container)?.textContent).toBe(text);
+        expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
+    });
+});
+
 describe('card popup on a narrow screen', () => {
     // There the popup brings a full-screen backdrop, which lands under a
     // mouse pointer that is still on the card.
@@ -538,6 +583,13 @@ describe('describeRoll', () => {
             side: 'away', label: 'SWING', result: { text: 'HOME RUN!', goodForMe: true },
         });
         expect(describeRoll(state, 'top', 'home')?.result).toEqual({ text: 'HOME RUN!', goodForMe: false });
+    });
+
+    it('calls a ground ball a ground ball only while the defense still has a play to make', () => {
+        const gb = (phase: GameState['phase']) => makeState({ phase, lastRoll: 6, lastRollType: 'swing', lastOutcome: 'GB' });
+        expect(describeRoll(gb('gb_decision'), 'top', 'home')?.result).toEqual({ text: 'GROUND BALL', goodForMe: true });
+        expect(describeRoll(gb('result_icons'), 'top', 'home')?.result?.text).toBe('GROUND BALL');
+        expect(describeRoll(gb('pre_atbat'), 'top', 'away')?.result).toEqual({ text: 'GROUND OUT', goodForMe: false });
     });
 
     it('attributes an inning-ending swing to the half it was rolled in', () => {

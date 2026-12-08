@@ -6,7 +6,7 @@
  *   Bottom bar: y=750..948 [Actions 0..820 (59%) | Dice 820..1180 (26%) | Result 1180..1400 (16%)]
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
-import type { GameState, GameAction, PlayerSlot, RollType, TeamState } from '../../engine/gameEngine';
+import type { DpResult, GameState, GameAction, PlayerSlot, RollType, TeamState } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import { playSound, queueSound, preloadSounds } from '../../lib/sounds';
 import GameToast from './GameToast';
@@ -229,12 +229,26 @@ export interface RollReadout {
 }
 
 /** Outcome line for an at-bat result, tinted by whether the OUTCOME helps
- *  me — a home run is good for the batter even off the pitcher's chart. */
-function describeOutcome(outcome: string, iAmBatting: boolean): { text: string; goodForMe: boolean } {
-    // A ground ball is refined by the fielding decision that follows it.
-    const text = outcome === 'GB' ? 'GROUND BALL' : (OUTCOME_NAMES[outcome] || outcome.toUpperCase());
+ *  me — a home run is good for the batter even off the pitcher's chart.
+ *  `phase` is the phase the result left the game in. */
+function describeOutcome(outcome: string, iAmBatting: boolean, phase: string): { text: string; goodForMe: boolean } {
+    // A ground ball the defense still has to play (or that an icon prompt
+    // may yet reroll) reads as just that; the fielding decision then says
+    // what came of it. With nothing left to decide it was a plain out.
+    const groundBallPending = outcome === 'GB' && (phase === 'gb_decision' || phase === 'result_icons');
+    const text = groundBallPending ? 'GROUND BALL' : (OUTCOME_NAMES[outcome] || outcome.toUpperCase());
     const isOut = ['SO', 'GB', 'FB', 'PU'].includes(outcome);
     return { text, goodForMe: iAmBatting ? !isOut : isOut };
+}
+
+/** Outcome line for a ground-ball decision that rolls nothing, or null for
+ *  one that rolls (the roll describes those). */
+function describeUnrolledGroundBall(dp: DpResult | null, iAmBatting: boolean): { text: string; goodForMe: boolean } | null {
+    if (!dp || dp.roll > 0) return null;
+    // FORCE HOME: the lead runner is out at the plate, the batter safe at
+    // first. LET ADVANCE: the batter is out at first. Either way the
+    // defense got its out.
+    return { text: dp.choice === 'force_home' ? 'FORCE OUT AT HOME' : 'GROUND OUT', goodForMe: !iAmBatting };
 }
 
 /** Describe state.lastRoll for the mobile sidebar. `halfInningAtRoll` is the
@@ -293,7 +307,7 @@ export function describeRoll(
             // A raw chart roll — no math to show.
             return {
                 side: battingSide, label: 'SWING', color: 'green',
-                result: state.lastOutcome ? describeOutcome(state.lastOutcome, iAmBatting) : null,
+                result: state.lastOutcome ? describeOutcome(state.lastOutcome, iAmBatting, state.phase) : null,
             };
 
         case 'fielding': {
@@ -795,8 +809,23 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         iconSeqForResultRef.current = seq;
         if (!state.lastOutcome) return;
         const iWasBatting = (prevHalfInningRef.current === 'top') === (myRole === 'away');
-        setPersistedResult(describeOutcome(state.lastOutcome, iWasBatting));
+        setPersistedResult(describeOutcome(state.lastOutcome, iWasBatting, state.phase));
     }, [state.iconChangeSequence]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // A ground-ball decision that rolls nothing (FORCE HOME, LET ADVANCE)
+    // settles the play without a new roll, so the routing effect never sees
+    // it: follow the ground-ball result instead. Keyed on the choice alone —
+    // the next pitch clears the result, so the same choice on a later play
+    // still arrives as a change. Such a decision never makes the third out,
+    // but the line is tinted for the half it was made in all the same.
+    const unrolledGbChoice = state.pendingDpResult && !(state.pendingDpResult.roll > 0)
+        ? state.pendingDpResult.choice ?? null
+        : null;
+    useEffect(() => {
+        const iWasBatting = (prevHalfInningRef.current === 'top') === (myRole === 'away');
+        const result = describeUnrolledGroundBall(state.pendingDpResult, iWasBatting);
+        if (result) setPersistedResult(result);
+    }, [unrolledGbChoice]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // prevHalfInningRef has to follow EVERY half change, not only the ones
     // that arrive with a roll: a K icon or a declined icon prompt can make
