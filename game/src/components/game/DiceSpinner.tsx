@@ -34,6 +34,13 @@ interface DiceSpinnerProps {
     swingRoll?: number;
     /** True if this client is the batting team */
     iAmBatting?: boolean;
+    /** A defensive throw's math — "+ 10(IF) + 10(G)", its total and what it
+     *  had to beat — drawn under the die. Pitches build their own. */
+    breakdown?: { equation: string; total: number; vs?: string };
+    /** What the play came to ("HOME RUN!", "DOUBLE PLAY", "CAUGHT
+     *  STEALING"), tinted for this player. Null between a pitch and its
+     *  result. */
+    outcome?: { text: string; goodForMe: boolean } | null;
 }
 
 const SPIN_DURATION = 900;
@@ -101,7 +108,7 @@ export default function DiceSpinner({
     onAnimationComplete,
     pitchRoll, pitchControl = 0, fatiguePenalty = 0, controlModifier = 0, rpBonus = 0,
     pitchTotal, batterOnBase, usedPitcherChart, swingRoll,
-    iAmBatting = false,
+    iAmBatting = false, breakdown, outcome,
 }: DiceSpinnerProps) {
     const [displayValue, setDisplayValue] = useState<number>(roll || 1);
     const [spinning, setSpinning] = useState(false);
@@ -184,6 +191,16 @@ export default function DiceSpinner({
     const advH = 32;
     const advY = botY + BOT_H - advH - 4; // 4px from bottom edge
 
+    // The play's outcome, once the die has settled. The swing's goes under
+    // its die (the bar below keeps the pitch's advantage); a throw or bunt
+    // has no advantage bar, so the outcome takes the bar's place.
+    const showOutcome = !!outcome && settled && !spinning;
+    const outcomeColor = outcome?.goodForMe ? '#4ade80' : '#e94560';
+    const outcomeText = (x: number, y: number) => showOutcome && (
+        <text x={x} y={y} textAnchor="middle" fontSize="20" fill={outcomeColor}
+            fontWeight="normal" fontFamily="Impact" letterSpacing="1">{outcome!.text}</text>
+    );
+
     // ======== DUAL PITCH + SWING LAYOUT (side by side) ========
     if (showDual) {
         const dieR = 26;
@@ -214,6 +231,7 @@ export default function DiceSpinner({
                 <text x={swingCX} y={botY + 18} textAnchor="middle" fontSize="16" fill={swingColor}
                     fontWeight="normal" fontFamily="Impact" letterSpacing="1">SWING</text>
                 <D20Hex x={swingCX} y={dieY} r={dieR} value={swingRoll!} color={swingColor} spinning={false} />
+                {outcomeText(swingCX, dieY + dieR + 28)}
 
                 {/* Advantage bar (full width, solid, bottom) */}
                 <rect x={cx - 178} y={advY} width="356" height={advH} rx="4" fill={advantageColor} />
@@ -254,9 +272,33 @@ export default function DiceSpinner({
             {/* Swing single: chart + advantage */}
             {isSwing && settled && !spinning && !showDual && (
                 <g>
+                    {outcomeText(cx, dieY + dieR + 28)}
                     <rect x={cx - 178} y={advY} width="356" height={advH} rx="4" fill={advantageColor} />
                     <text x={cx} y={advY + advH / 2 + 7} textAnchor="middle" fontSize="20" fill="white"
                         fontWeight="normal" fontFamily="Impact" letterSpacing="2">{advantageText}</text>
+                </g>
+            )}
+
+            {/* Throws and bunts: the math under the die, the outcome in the bar */}
+            {!isPitch && !isSwing && settled && !spinning && (
+                <g>
+                    {breakdown && (
+                        <text x={cx} y={dieY + dieR + 18} textAnchor="middle" fontSize="14" fill="#ddd" fontWeight="normal" fontFamily="monospace">
+                            {`${roll} ${breakdown.equation} = ${breakdown.total}`}
+                        </text>
+                    )}
+                    {breakdown?.vs && (
+                        <text x={cx} y={dieY + dieR + 38} textAnchor="middle" fontSize="14" fill="#bbb" fontWeight="normal" fontFamily="monospace">
+                            {breakdown.vs}
+                        </text>
+                    )}
+                    {showOutcome && (
+                        <>
+                            <rect x={cx - 178} y={advY} width="356" height={advH} rx="4" fill={outcomeColor} />
+                            <text x={cx} y={advY + advH / 2 + 7} textAnchor="middle" fontSize="20" fill="white"
+                                fontWeight="normal" fontFamily="Impact" letterSpacing="2">{outcome!.text}</text>
+                        </>
+                    )}
                 </g>
             )}
         </g>

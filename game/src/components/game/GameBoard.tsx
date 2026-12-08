@@ -777,8 +777,13 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     // swing in the opponent's sidebar box on every 3rd-out strikeout.
     const prevHalfInningRef = useRef(state.halfInning);
 
-    // Route the latest roll into the per-side sidebar boxes (mobile only;
-    // SVG layout doesn't read these). describeRoll decides the side, the
+    // The latest roll's math (d20 + IF + G vs SPD, ...), kept with the roll
+    // it belongs to. The desktop dice panel draws it under a throw's die;
+    // the mobile boxes get it through oppRoll / myRoll.
+    const [rollBreakdown, setRollBreakdown] = useState<{ key: string; breakdown?: SideRoll['breakdown'] } | null>(null);
+
+    // Route the latest roll into the per-side sidebar boxes (mobile) and
+    // the breakdown above (desktop). describeRoll decides the side, the
     // box contents and the outcome line for every roll type.
     useEffect(() => {
         if (state.lastRoll == null || !state.lastRollType) return;
@@ -801,6 +806,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         };
         if (readout.side === myRole) setMyRoll(next);
         else setOppRoll(next);
+        setRollBreakdown({ key: rollKey, breakdown: readout.breakdown });
         if (state.lastRollType === 'pitch') {
             // Pitch landed: flip the advantage indicator from AWAITING PITCH
             // to PITCHER/BATTER ADV (gated on pitchThisAtBat below), and clear
@@ -1536,6 +1542,8 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         usedPitcherChart={state.usedPitcherChart}
                         swingRoll={state.lastSwingRoll}
                         iAmBatting={dicePitch.iAmBatting}
+                        breakdown={rollBreakdown?.key === rollKey ? rollBreakdown.breakdown : undefined}
+                        outcome={displayPersistedResult}
                     />
                 )}
 

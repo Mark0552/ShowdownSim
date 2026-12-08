@@ -356,6 +356,68 @@ describe('inning-ending defensive plays on mobile', () => {
     });
 });
 
+describe('desktop dice panel says what the play came to', () => {
+    const svgTexts = (c: HTMLElement) => Array.from(c.querySelectorAll('svg.game-board-svg text')).map(t => t.textContent);
+
+    it('shows a double play\'s math and result once the die settles', () => {
+        const before = makeState({
+            outs: 0, phase: 'gb_decision', lastRoll: 4, lastRollType: 'swing', lastSwingRoll: 4, lastOutcome: 'GB',
+            rollSequence: 1, bases: { first: 'a1', second: null, third: null },
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(before)} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+
+        const doublePlay = makeState({
+            outs: 2, phase: 'pre_atbat', lastRoll: 11, lastRollType: 'fielding', lastOutcome: 'GB', rollSequence: 2,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+            pendingDpResult: { roll: 11, defenseTotal: 19, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' },
+        });
+        rerender(<GameBoard {...boardProps(doublePlay)} />);
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(svgTexts(container)).not.toContain('DOUBLE PLAY');
+
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(svgTexts(container)).toEqual(expect.arrayContaining(['11 + 8(IF) = 19', 'vs SPD 15', 'DOUBLE PLAY']));
+        // Good for me: I field (home) in the top half.
+        expect(container.querySelector('rect[width="356"]')?.getAttribute('fill')).toBe('#4ade80');
+    });
+
+    it('tints a ground ball still to be fielded for the fielding side', () => {
+        // Bottom half: home bats, I (away) field.
+        const pitch = makeState({
+            halfInning: 'bottom', phase: 'swing', lastRoll: 19, lastRollType: 'pitch', lastPitchRoll: 19,
+            lastPitchTotal: 24, usedPitcherChart: true, rollSequence: 1,
+        });
+        const groundBall = makeState({
+            halfInning: 'bottom', phase: 'gb_decision', lastRoll: 13, lastRollType: 'swing', lastPitchRoll: 19,
+            lastPitchTotal: 24, lastSwingRoll: 13, lastOutcome: 'GB', usedPitcherChart: true, rollSequence: 2,
+            bases: { first: 'h1', second: null, third: null },
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        rerender(<GameBoard {...boardProps(groundBall, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        const gb = Array.from(container.querySelectorAll('svg.game-board-svg text')).find(t => t.textContent === 'GROUND BALL');
+        expect(gb?.getAttribute('fill')).toBe('#4ade80');
+    });
+
+    it('puts the swing\'s outcome under its die', () => {
+        const pitch = makeState({ phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1 });
+        const homeRun = makeState({
+            phase: 'pitch', lastRoll: 20, lastRollType: 'swing', lastPitchRoll: 2, lastPitchTotal: 6, lastSwingRoll: 20,
+            lastOutcome: 'HR', rollSequence: 2, score: { home: 0, away: 1 },
+            awayTeam: team('a', { currentBatterIndex: 1, runsPerInning: [1] }),
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        rerender(<GameBoard {...boardProps(homeRun, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        const hr = Array.from(container.querySelectorAll('svg.game-board-svg text')).find(t => t.textContent === 'HOME RUN!');
+        expect(hr?.getAttribute('fill')).toBe('#4ade80');
+        expect(svgTexts(container)).toContain('HITTER ADVANTAGE');
+    });
+});
+
 describe('scoreboard during a scoring roll', () => {
     const pitch = makeState({
         phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1,
