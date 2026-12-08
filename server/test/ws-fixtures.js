@@ -25,6 +25,49 @@ export function playState(homeId, awayId, overrides = {}) {
     return { ...state, homeLineup, awayLineup, ...overrides };
 }
 
+/**
+ * The same game one out from over: top of the 9th, two out, home ahead.
+ * Whatever the dice do from here, a handful of plate appearances ends it.
+ */
+export function lateGameState(homeId, awayId) {
+    const state = playState(homeId, awayId);
+    return {
+        ...state,
+        inning: 9,
+        outs: 2,
+        score: { home: 3, away: 0 },
+        homeTeam: { ...state.homeTeam, runsPerInning: [3, 0, 0, 0, 0, 0, 0, 0] },
+        awayTeam: { ...state.awayTeam, runsPerInning: [0, 0, 0, 0, 0, 0, 0, 0, 0] },
+    };
+}
+
+/** A legal action for whoever is on turn, picked to keep the game moving. */
+export function legalAction(state) {
+    switch (state.phase) {
+        case 'sp_roll': return { type: 'ROLL_STARTERS' };
+        case 'defense_setup': {
+            const team = state.halfInning === 'top' ? state.homeTeam : state.awayTeam;
+            const alignment = {};
+            for (const p of team.lineup) alignment[p.assignedPosition] = p.cardId;
+            return { type: 'DEFENSE_SETUP_COMMIT', alignment };
+        }
+        case 'pre_atbat':
+        case 'defense_sub': return { type: 'SKIP_SUB' };
+        case 'ibb_decision': return { type: 'SKIP_IBB' };
+        case 'bunt_decision': return { type: 'SKIP_BUNT' };
+        case 'pitch': return { type: 'ROLL_PITCH' };
+        case 'swing': return { type: 'ROLL_SWING' };
+        case 'result_icons': return { type: 'SKIP_ICONS' };
+        case 'gb_decision': return { type: 'GB_DECISION', choice: state.gbOptions?.canDP ? 'dp' : 'advance' };
+        case 'steal_sb': return { type: 'STEAL_SB_DECISION', useSB: false };
+        case 'steal_trailing_decision': return { type: 'STEAL_TRAILING_DECISION', attempt: false };
+        case 'steal_resolve': return { type: 'STEAL_G_DECISION' };
+        case 'extra_base_offer': return { type: 'HOLD_RUNNERS' };
+        case 'extra_base': return { type: 'EXTRA_BASE_THROW', runnerId: state.extraBaseEligible?.[0]?.runnerId };
+        default: throw new Error(`no legal action known for phase '${state.phase}'`);
+    }
+}
+
 /** A games row as the server reads it. */
 export function gameRow(fields) {
     return {

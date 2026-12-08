@@ -7,9 +7,10 @@
 
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { startServer, startFakeSupabase, connect, join, uuid, sleep, waitFor } from './ws-harness.js';
 import { buildLineup } from './helpers.js';
-import { playState, gameRow } from './ws-fixtures.js';
+import { playState, lateGameState, gameRow, legalAction } from './ws-fixtures.js';
 
 let fake;
 let server;
@@ -177,5 +178,110 @@ describe('starting a new game', () => {
         assert.equal((await client.next('error')).message, 'Game not found');
         assert.equal((await server.health()).rooms, roomsBefore);
         client.close();
+    });
+});
+
+/** A new game with both players seated; resolves once its first state is out. */
+async function startNewGame(onServer = server) {
+    const game = { gameId: uuid(), homeId: uuid(), awayId: uuid() };
+    game.row = gameRow({ id: game.gameId, home_user_id: game.homeId, away_user_id: game.awayId });
+    fake.tables.games.push(game.row);
+    game.home = await join(onServer, { gameId: game.gameId, userId: game.homeId, role: 'home', lineupData: homeLineup() });
+    game.away = await join(onServer, { gameId: game.gameId, userId: game.awayId, role: 'away', lineupData: awayLineup() });
+    await game.home.next('game_state');
+    await game.away.next('game_state');
+    return game;
+}
+
+describe('saving', () => {
+    test('a slow write cannot land after, and overwrite, a newer state', async () => {
+        // Hold back the very first save (the freshly initialised game) while
+        // two more actions are played and saved.
+        let heldBack = false;
+        fake.intercept = async ({ method }) => {
+            if (method === 'PATCH' && !heldBack) { heldBack = true; await sleep(300); }
+        };
+        const { home, away, row } = await startNewGame();
+
+        home.action({ type: 'ROLL_STARTERS' });
+        let latest = await away.next('game_state');
+        await home.next('game_state');
+        const actor = latest.turn === 'home' ? home : away;
+        actor.action(legalAction(latest.state));
+        latest = await away.next('game_state');
+
+        await waitFor(() => isDeepStrictEqual(row.state, latest.state), 'the row to hold the latest state');
+        await sleep(400);   // anything still in flight has landed by now
+        assert.deepEqual(row.state, latest.state);
+
+        const logLengths = fake.writes('games').map(w => w.body.state.gameLog.length);
+        assert.deepEqual(logLengths, [...logLengths].sort((a, b) => a - b), 'writes went out oldest first');
+        home.close();
+        away.close();
+    });
+
+    test('a failed write is retried', async () => {
+        let failures = 1;
+        fake.intercept = ({ method }) => (method === 'PATCH' && failures-- > 0 ? 'fail' : undefined);
+        const { home, away, row } = await startNewGame();
+
+        await waitFor(() => row.status === 'in_progress', 'the retried save to land', 3000);
+        assert.equal(row.state.phase, 'sp_roll');
+        assert.equal(fake.writes('games').length, 2);
+        home.close();
+        away.close();
+    });
+
+    test('the last save of a game marks the row finished, with its winner', async () => {
+        const gameId = uuid();
+        const homeId = uuid();
+        const awayId = uuid();
+        const row = gameRow({
+            id: gameId, status: 'in_progress', home_user_id: homeId, away_user_id: awayId,
+            state: lateGameState(homeId, awayId),
+        });
+        fake.tables.games.push(row);
+        const clients = {
+            home: await join(server, { gameId, userId: homeId, role: 'home' }),
+            away: await join(server, { gameId, userId: awayId, role: 'away' }),
+        };
+        let latest = await clients.away.next('game_state');
+        await clients.home.next('game_state');
+
+        for (let step = 0; !latest.state.isOver; step++) {
+            assert.ok(step < 500, 'the game should have ended by now');
+            clients[latest.turn].action(legalAction(latest.state));
+            latest = await clients.away.next('game_state');
+        }
+
+        await waitFor(() => row.status === 'finished', 'the final save');
+        assert.equal(row.winner_user_id, latest.state.winnerId);
+        assert.ok([homeId, awayId].includes(row.winner_user_id));
+        assert.equal(row.state.isOver, true);
+        clients.home.close();
+        clients.away.close();
+    });
+});
+
+describe('shutdown', () => {
+    test('SIGTERM lets the pending save finish, then closes the sockets and exits cleanly', async () => {
+        const ownServer = await startServer(fake.env);
+        try {
+            const { home, away, row } = await startNewGame(ownServer);
+            await waitFor(() => row.status === 'in_progress', 'the first save');
+
+            fake.intercept = async ({ method }) => { if (method === 'PATCH') await sleep(300); };
+            home.action({ type: 'ROLL_STARTERS' });
+            const latest = await away.next('game_state');
+
+            ownServer.child.kill('SIGTERM');
+            const { code, signal } = await ownServer.exited;
+            assert.deepEqual({ code, signal }, { code: 0, signal: null }, ownServer.output());
+            assert.deepEqual(row.state, latest.state, 'the save in flight must land before exit');
+            assert.equal((await home.closed).code, 1001);
+            assert.equal((await away.closed).code, 1001);
+        } finally {
+            await ownServer.stop();
+        }
     });
 });

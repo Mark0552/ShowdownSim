@@ -55,6 +55,13 @@ const DB_TIMEOUT_MS = Number(process.env.DB_TIMEOUT_MS) || 8000;
 // Waits before the second and third attempt of a failed read.
 const DB_READ_RETRY_DELAYS_MS = [200, 600];
 
+// Waits between attempts to write a snapshot. The write that marks a game
+// finished gets a longer tail: no later action will save that game again.
+const SAVE_RETRY_DELAYS_MS = [500, 2000, 5000];
+const FINAL_SAVE_RETRY_DELAYS_MS = [500, 2000, 5000, 15000, 30000];
+// How long shutdown waits for saves still going out before exiting anyway.
+const SHUTDOWN_FLUSH_MS = 8000;
+
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
@@ -88,6 +95,38 @@ async function dbRead(what, buildQuery) {
             throw new Error(`Supabase read failed (${what}): ${error.message}`);
         }
         await sleep(DB_READ_RETRY_DELAYS_MS[attempt]);
+    }
+}
+
+/**
+ * Write one snapshot to a game's row, retrying on failure. Never throws:
+ * the game goes on in memory either way, so a failure is logged, not raised.
+ *
+ * @param superseded  returns true once a newer snapshot is waiting; a failed
+ *                    write is then dropped in its favour instead of retried
+ */
+async function writeGameRow(gameId, update, superseded) {
+    const delays = update.status === 'finished' ? FINAL_SAVE_RETRY_DELAYS_MS : SAVE_RETRY_DELAYS_MS;
+    for (let attempt = 0; ; attempt++) {
+        let error;
+        try {
+            ({ error } = await supabase
+                .from('games')
+                .update(update)
+                .eq('id', gameId)
+                .abortSignal(AbortSignal.timeout(DB_TIMEOUT_MS)));
+        } catch (err) {
+            error = err;
+        }
+        if (!error) return;
+        console.error(`Failed to save game ${gameId} (status '${update.status}', attempt ${attempt + 1}): ${error.message}`);
+        if (superseded()) return;
+        if (attempt >= delays.length) {
+            console.error(`Giving up on saving game ${gameId} (status '${update.status}'): its row is now behind the game`);
+            return;
+        }
+        await sleep(delays[attempt]);
+        if (superseded()) return;
     }
 }
 
@@ -201,6 +240,34 @@ class Room {
         this.cleanupTimer = null;
         this.pendingJoins = 0;   // joins still loading; the room must outlive them
         this.joinQueue = Promise.resolve();
+        this.pendingSave = null; // newest snapshot not yet handed to Supabase
+        this.saving = null;      // promise for the writes in progress, if any
+    }
+
+    /**
+     * Persist `update`, a full snapshot of this game's row (state plus the
+     * status it implies). Writes for a room go out one at a time and only
+     * the newest waiting snapshot is kept, so a slow request can never land
+     * after, and overwrite, a later state.
+     */
+    queueSave(update) {
+        this.pendingSave = update;
+        if (!this.saving) {
+            this.saving = this.drainSaves().finally(() => { this.saving = null; });
+        }
+    }
+
+    async drainSaves() {
+        while (this.pendingSave) {
+            const update = this.pendingSave;
+            this.pendingSave = null;
+            await writeGameRow(this.gameId, update, () => this.pendingSave !== null);
+        }
+    }
+
+    /** Resolves once every snapshot queued so far has been written or given up on. */
+    flushSaves() {
+        return this.saving || Promise.resolve();
     }
 
     /** Run async join work for this room one call at a time, in arrival order. */
@@ -287,6 +354,11 @@ const heartbeat = setInterval(() => {
 wss.on('close', () => clearInterval(heartbeat));
 
 wss.on('connection', (ws) => {
+    if (shuttingDown) {
+        ws.close(1001, 'Server restarting');
+        return;
+    }
+
     // What this socket has joined; filled in by handleJoinGame.
     const conn = { ws, userId: null, room: null, joining: false, windowStart: 0, messagesInWindow: 0 };
 
@@ -301,6 +373,9 @@ wss.on('connection', (ws) => {
     });
 
     ws.on('message', (raw) => {
+        // Nothing may change a game once its final save has been flushed.
+        if (shuttingDown) return;
+
         // Fixed one-second window per socket. Once over the limit the socket
         // is closed and whatever it still sends is dropped unparsed.
         const now = Date.now();
@@ -411,6 +486,12 @@ function scheduleRoomCleanup(room) {
     }
     room.cleanupTimer = setTimeout(() => {
         room.cleanupTimer = null;
+        // While its last save is still going out, the room is the only
+        // up-to-date copy of the game: a rejoin must find it, not the row.
+        if (room.saving) {
+            scheduleRoomCleanup(room);
+            return;
+        }
         drop();
     }, ROOM_IDLE_MS);
 }
@@ -650,7 +731,7 @@ async function initializeIfReady(room, row) {
     state.homeLineup = room.homeLineup;
     state.awayLineup = room.awayLineup;
     room.state = state;
-    saveState(room.gameId, room.state);
+    persistRoom(room);
     return true;
 }
 
@@ -715,20 +796,20 @@ async function buildSeriesContext(row) {
 
 /**
  * Both players have signalled READY_FOR_DRAFT. Build the initial draft
- * state, persist, and broadcast.
+ * state, broadcast, and persist.
  */
-async function startDraftIfReady(room) {
+function startDraftIfReady(room) {
     if (room.state) return; // already started
     if (!room.homeUserId || !room.awayUserId) return;
     if (!room.draftReady.home || !room.draftReady.away) return;
 
     room.state = initializeDraft();
-    await saveDraftState(room.gameId, room.state);
     room.broadcast({
         type: 'draft_state',
         state: room.state,
         turn: whoseDraftTurn(room.state),
     });
+    persistRoom(room);
 }
 
 function handleDraftAction(ws, action, userId, room) {
@@ -749,9 +830,7 @@ function handleDraftAction(ws, action, userId, room) {
         if (room.state?.type === 'draft') return; // already started, ignore
         room.draftReady[role] = true;
         room.broadcast({ type: 'draft_ready_update', ready: room.draftReady });
-        startDraftIfReady(room).catch((err) => {
-            console.error(`Failed to start the draft for game ${room.gameId}:`, err);
-        });
+        startDraftIfReady(room);
         return;
     }
 
@@ -784,7 +863,7 @@ function handleDraftAction(ws, action, userId, room) {
                 console.error('Failed to start play from drafted lineups:', err);
             });
         } else {
-            persistSettingLineup(room.gameId, room.state);
+            persistRoom(room);
         }
         return;
     }
@@ -809,9 +888,7 @@ function handleDraftAction(ws, action, userId, room) {
 
             // Draft complete? Convert to lineup data + transition to setting_lineup.
             if (isDraftComplete(next)) {
-                completeDraft(room).catch((err) => {
-                    console.error(`Failed to complete the draft for game ${room.gameId}:`, err);
-                });
+                completeDraft(room);
                 return;
             }
 
@@ -821,7 +898,7 @@ function handleDraftAction(ws, action, userId, room) {
                 state: room.state,
                 turn: whoseDraftTurn(room.state),
             });
-            saveDraftState(room.gameId, room.state);
+            persistRoom(room);
         } catch (e) {
             send(ws, { type: 'error', message: e.message });
         }
@@ -840,7 +917,7 @@ function handleDraftAction(ws, action, userId, room) {
  * Until that screen ships, the room broadcasts the drafted teams so clients
  * can render the result; the SUBMIT_LINEUP action will land alongside the UI.
  */
-async function completeDraft(room) {
+function completeDraft(room) {
     const cards = getAllCards();
     const homeLineup = buildLineupFromDraftedTeam(room.state.home, cards, 'Home');
     const awayLineup = buildLineupFromDraftedTeam(room.state.away, cards, 'Away');
@@ -849,24 +926,6 @@ async function completeDraft(room) {
     // post-draft set-lineup screen and the eventual initializeGame call.
     room.draftedHomeLineup = homeLineup;
     room.draftedAwayLineup = awayLineup;
-
-    if (supabase) {
-        try {
-            await supabase.from('games').update({
-                status: 'setting_lineup',
-                state: {
-                    type: 'setting_lineup',
-                    draft: room.state,
-                    homeLineup,
-                    awayLineup,
-                    homeSubmitted: false,
-                    awaySubmitted: false,
-                },
-            }).eq('id', room.gameId);
-        } catch (err) {
-            console.error('Failed to persist setting_lineup state:', err.message);
-        }
-    }
 
     room.state = {
         type: 'setting_lineup',
@@ -878,30 +937,7 @@ async function completeDraft(room) {
         type: 'draft_complete',
         state: room.state,
     });
-}
-
-async function saveDraftState(gameId, draftState) {
-    if (!supabase) return;
-    try {
-        await supabase.from('games').update({
-            status: 'drafting',
-            state: draftState,
-        }).eq('id', gameId);
-    } catch (err) {
-        console.error('Failed to save draft state:', err.message);
-    }
-}
-
-async function persistSettingLineup(gameId, state) {
-    if (!supabase) return;
-    try {
-        await supabase.from('games').update({
-            status: 'setting_lineup',
-            state,
-        }).eq('id', gameId);
-    } catch (err) {
-        console.error('Failed to save setting_lineup state:', err.message);
-    }
+    persistRoom(room);
 }
 
 /**
@@ -955,7 +991,7 @@ async function startPlayFromSubmittedLineups(room) {
     playState.awayLineup = awayLineup;
 
     room.state = playState;
-    saveState(room.gameId, playState);
+    persistRoom(room);
 
     // Broadcast game_state (the same shape lineup-mode sends).
     room.broadcast({
@@ -1072,28 +1108,63 @@ function handleAction(conn, msg) {
     });
 
     // Persist on every action so a mid-at-bat reconnect doesn't restore a
-    // stale state from the previous batter. saveState is fire-and-forget
-    // (no await) so it doesn't block the response to clients.
-    saveState(room.gameId, newState);
+    // stale state from the previous batter. The save is queued, not awaited,
+    // so it never holds up the reply to the clients.
+    persistRoom(room);
 }
 
 // ============================================================================
 // SUPABASE PERSISTENCE
 // ============================================================================
 
-async function saveState(gameId, state) {
-    if (!supabase) return;
-    try {
-        const update = { state, status: 'in_progress' };
-        if (state.isOver) {
-            update.status = 'finished';
-            update.winner_user_id = state.winnerId;
-        }
-        await supabase.from('games').update(update).eq('id', gameId);
-    } catch (err) {
-        console.error('Failed to save state:', err.message);
+/**
+ * Queue a save of the room's current state. The row's status follows from
+ * the kind of state being saved, so the two cannot drift apart.
+ */
+function persistRoom(room) {
+    const state = room.state;
+    if (!supabase || !state) return;
+    if (state.type === 'draft') {
+        room.queueSave({ status: 'drafting', state });
+    } else if (state.type === 'setting_lineup') {
+        room.queueSave({ status: 'setting_lineup', state });
+    } else if (state.isOver) {
+        room.queueSave({ status: 'finished', winner_user_id: state.winnerId, state });
+    } else {
+        room.queueSave({ status: 'in_progress', state });
     }
 }
+
+// ============================================================================
+// SHUTDOWN
+// ============================================================================
+
+let shuttingDown = false;
+
+/**
+ * The host replaces the process on every deploy. Stop taking input, let the
+ * queued saves finish, and only then drop the sockets: the clients reconnect
+ * at once, and the next instance restores each game from its row, so a row
+ * that is behind would replay (and re-roll) the last action.
+ */
+async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`${signal} received: saving games before exit`);
+    clearInterval(heartbeat);
+    await Promise.race([
+        Promise.all([...rooms.values()].map(room => room.flushSaves())),
+        sleep(SHUTDOWN_FLUSH_MS),
+    ]);
+    for (const ws of wss.clients) ws.close(1001, 'Server restarting');
+    server.close();
+    // Leave a moment for the close frames to go out. Exiting explicitly also
+    // keeps an idle keep-alive HTTP connection from holding the process open.
+    setTimeout(() => process.exit(0), 200);
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 // ============================================================================
 // START

@@ -8,6 +8,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer, connect, join, uuid, sleep } from './ws-harness.js';
 import { buildLineup } from './helpers.js';
+import { legalAction } from './ws-fixtures.js';
 
 describe('malformed messages', () => {
     let server;
@@ -114,33 +115,6 @@ const JUNK_PAYLOADS = [
     { choice: {}, goldGloveCardId: {}, targetRunnerId: [] },
     { slotA: 1, slotB: null, bullpenCardId: {}, pitcherId: [] },
 ];
-
-/** A legal action for whoever is on turn, picked to keep the game moving. */
-function legalAction(state) {
-    switch (state.phase) {
-        case 'sp_roll': return { type: 'ROLL_STARTERS' };
-        case 'defense_setup': {
-            const team = state.halfInning === 'top' ? state.homeTeam : state.awayTeam;
-            const alignment = {};
-            for (const p of team.lineup) alignment[p.assignedPosition] = p.cardId;
-            return { type: 'DEFENSE_SETUP_COMMIT', alignment };
-        }
-        case 'pre_atbat':
-        case 'defense_sub': return { type: 'SKIP_SUB' };
-        case 'ibb_decision': return { type: 'SKIP_IBB' };
-        case 'bunt_decision': return { type: 'SKIP_BUNT' };
-        case 'pitch': return { type: 'ROLL_PITCH' };
-        case 'swing': return { type: 'ROLL_SWING' };
-        case 'result_icons': return { type: 'SKIP_ICONS' };
-        case 'gb_decision': return { type: 'GB_DECISION', choice: state.gbOptions?.canDP ? 'dp' : 'advance' };
-        case 'steal_sb': return { type: 'STEAL_SB_DECISION', useSB: false };
-        case 'steal_trailing_decision': return { type: 'STEAL_TRAILING_DECISION', attempt: false };
-        case 'steal_resolve': return { type: 'STEAL_G_DECISION' };
-        case 'extra_base_offer': return { type: 'HOLD_RUNNERS' };
-        case 'extra_base': return { type: 'EXTRA_BASE_THROW', runnerId: state.extraBaseEligible?.[0]?.runnerId };
-        default: throw new Error(`no legal action known for phase '${state.phase}'`);
-    }
-}
 
 describe('hostile action payloads', () => {
     let server;
