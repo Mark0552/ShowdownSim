@@ -56,6 +56,23 @@ describe('BullpenPanel used players', () => {
     });
 });
 
+describe('BullpenPanel title', () => {
+    const props = { team: makeTeam('h'), onClose: vi.fn(), onHover: vi.fn(), onLeave: vi.fn() };
+
+    it("says whose panel it is when the viewer's side is known", () => {
+        const { getByRole, unmount } = render(<BullpenPanel {...props} side="home" myRole="home" />);
+        expect(getByRole('dialog').getAttribute('aria-label')).toBe('MY BULLPEN & BENCH');
+        unmount();
+        render(<BullpenPanel {...props} side="away" myRole="home" />);
+        expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('OPP BULLPEN & BENCH');
+    });
+
+    it('falls back to HOME / AWAY', () => {
+        const { getByRole } = render(<BullpenPanel {...props} side="away" />);
+        expect(getByRole('dialog').getAttribute('aria-label')).toBe('AWAY BULLPEN & BENCH');
+    });
+});
+
 describe('BullpenPanel rows', () => {
     it('shows the numbers that matter for a reliever and a bench bat', () => {
         const team = makeTeam('h', {

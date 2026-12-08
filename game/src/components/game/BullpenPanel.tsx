@@ -17,6 +17,9 @@ function statLine(p: PlayerSlot): string {
 interface BullpenPanelProps {
     team: TeamState;
     side: 'home' | 'away';
+    /** The viewer's side. When given, the title says whose panel this is
+     *  (MY / OPP) instead of HOME / AWAY, which the phone shows nowhere. */
+    myRole?: 'home' | 'away';
     onClose: () => void;
     onHover: (player: PlayerSlot, e: React.MouseEvent) => void;
     onLeave: () => void;
@@ -30,8 +33,8 @@ interface BullpenPanelProps {
  *  team's strip on desktop. Converting to a centered modal removes the
  *  "anchored near the BENCH/PEN button" subtlety, but the modal-with-
  *  backdrop pattern is clearer and matches the rest of the in-game popups. */
-export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: BullpenPanelProps) {
-    const label = side === 'away' ? 'AWAY' : 'HOME';
+export default function BullpenPanel({ team, side, myRole, onClose, onHover, onLeave }: BullpenPanelProps) {
+    const label = myRole ? (side === myRole ? 'MY' : 'OPP') : side === 'away' ? 'AWAY' : 'HOME';
     const activePitcherId = team.pitcher.cardId;
 
     // Available bullpen: relievers/closers not currently pitching and not starters
