@@ -328,7 +328,14 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         >
             <header className="tb-header">
                 <div className="tb-header-left">
-                    {onBack && <button className="header-btn back-btn" onClick={handleBack}>&larr;</button>}
+                    {onBack && (
+                        <button
+                            className="header-btn back-btn"
+                            onClick={handleBack}
+                            aria-label="Back to lineups"
+                            title="Back to lineups"
+                        >&larr;</button>
+                    )}
                     <input
                         className="lineup-name-input"
                         value={lineupName}

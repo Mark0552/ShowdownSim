@@ -35,7 +35,17 @@
     gap: 8px;
 }
 
-.back-btn { font-size: 18px; padding: 4px 10px; }
+/* Same dark bordered look as the Lineups page "Back"; with no colours
+   set it was the browser's light-grey default, the only light control
+   in the UI. */
+.back-btn {
+    font-size: 18px;
+    padding: 4px 10px;
+    background: var(--bg-card);
+    color: var(--text-dim);
+}
+
+.back-btn:hover { border-color: var(--accent); color: var(--text); }
 
 .lineup-name-input {
     background: var(--bg-card);
