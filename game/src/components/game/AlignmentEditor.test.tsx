@@ -69,3 +69,19 @@ describe('AlignmentEditor drop targets', () => {
         expect(target('Catcher')).toBe('bad');
     });
 });
+
+describe('AlignmentEditor position hints', () => {
+    it('labels a bench card with the positions he can play', () => {
+        renderEditor([makeHitter('b1', { name: 'Bench Outfielder', positions: pos('LF', 'RF') })]);
+        expect(cell('Bench Outfielder').querySelector('.ae-cell-slot-label')?.textContent).toBe('LF/RF');
+    });
+
+    it('adds a short "plays" line only for a lineup card who can play elsewhere', () => {
+        renderEditor([]);
+        // Second plays 2B and SS; Left plays LF and RF in an LF-RF slot.
+        expect(cell('Second').querySelector('.ae-cell-plays')?.textContent).toBe('plays 2B/SS');
+        expect(cell('Left').querySelector('.ae-cell-plays')).toBeNull();
+        expect(cell('Catcher').querySelector('.ae-cell-plays')).toBeNull();
+        expect(cell('Hitter').querySelector('.ae-cell-plays')).toBeNull();
+    });
+});

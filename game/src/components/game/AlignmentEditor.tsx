@@ -421,7 +421,17 @@ function SlotCell({
     // which carry the player's live slot's effective values and would read 0
     // for any newly-moved player). Effective = raw + penalty.
     const penalty = card && slot ? penaltyForAssignment(card.positions, slot) : 0;
-    const posLabel = slot ? (slot as string).replace(/-\d+$/, '') : 'BENCH';
+    const slotPos = slot ? (slot as string).replace(/-\d+$/, '') : null;
+    const positionNames = (card?.positions || []).map(p => p.position);
+    const shortPositions = positionNames.join('/') || 'DH';
+    // A bench card's label says what he can play (the section heading
+    // already says BENCH); a slot's label is the slot.
+    const posLabel = slotPos ?? (card ? shortPositions : 'BENCH');
+    // Phone cells have no room for the "eligible:" line, so a lineup card
+    // gets a short "plays ..." line only when he can play something other
+    // than the slot he is in (an out-of-position player, a utility man).
+    const playsOnlyHere = !slotPos || positionNames.every(p => p === slotPos
+        || (slotPos === 'LF-RF' && (p === 'LF' || p === 'RF')));
     const rawFld = card && slot ? rawFieldingForAssignment(card.positions, slot) : 0;
     const effFld = card && slot ? rawFld + penalty : 0;
     const effFldLabel = card && slot ? (effFld >= 0 ? `+${effFld}` : `${effFld}`) : '';
@@ -459,6 +469,7 @@ function SlotCell({
             <div className="ae-cell-bottom">
                 {card && <div className="ae-cell-name" title={card.name}>{card.name}</div>}
                 {card && <div className="ae-cell-nat">eligible: {nativePositions}</div>}
+                {card && !playsOnlyHere && <div className="ae-cell-plays">plays {shortPositions}</div>}
                 {battingSpot !== undefined && (
                     <div className="ae-cell-bats">BATS {battingSpot}{ORDINAL_SUFFIX[battingSpot % 10]}</div>
                 )}

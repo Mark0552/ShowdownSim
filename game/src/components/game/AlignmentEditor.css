@@ -180,6 +180,11 @@
 
 .ae-cell-slot-label {
     color: #d4a018;
+    /* A bench card's label lists his positions, which can be long. */
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .ae-cell-oop .ae-cell-slot-label,
@@ -241,6 +246,15 @@
     color: var(--text-dim);
     font-size: 10px;
     margin-top: 1px;
+}
+
+/* Phone-only stand-in for .ae-cell-nat (see the media query). */
+.ae-cell-plays {
+    display: none;
+    color: var(--text-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .ae-cell-pen {
@@ -354,10 +368,16 @@
     .ae-cell-name {
         font-size: 10px;
     }
-    /* Drop the eligible-positions hint on mobile — it always wraps
-       awkwardly and the user can hover/tap the card to see full info. */
+    /* The "eligible: ..." line always wraps at this width. Bench labels
+       already name the positions; lineup cells show the short "plays ..."
+       line when the player can play somewhere other than his slot. */
     .ae-cell-nat {
         display: none;
+    }
+    .ae-cell-plays {
+        display: block;
+        font-size: 9px;
+        margin-top: 1px;
     }
     .ae-cell-pen,
     .ae-cell-sub,
