@@ -4,8 +4,26 @@
 
 let _rollSequence = 0;
 
+/** Test-only: when set, rollD20 returns these values in order instead of
+ *  random rolls. Production never calls __setRollQueue, so this stays null. */
+let _rollQueue = null;
+
+/** Queue exact d20 results for tests. Pass null to restore random rolls. */
+export function __setRollQueue(rolls) {
+    _rollQueue = rolls ? [...rolls] : null;
+}
+
+/** Number of queued test rolls not yet consumed (0 when no queue is set). */
+export function __rollQueueLength() {
+    return _rollQueue ? _rollQueue.length : 0;
+}
+
 export function rollD20() {
     _rollSequence++;
+    if (_rollQueue) {
+        if (_rollQueue.length === 0) throw new Error('Test roll queue exhausted: the engine rolled more dice than the test queued');
+        return _rollQueue.shift();
+    }
     return Math.floor(Math.random() * 20) + 1;
 }
 
