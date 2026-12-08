@@ -2,7 +2,7 @@
  * Steal phase handlers.
  */
 
-import { rollD20, getRollSequence } from '../dice.js';
+import { rollD20 } from '../dice.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { gIconEligible } from '../fielding.js';
 import { addBatterStat } from '../stats.js';
@@ -291,15 +291,26 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
         ? [...(state.runnersAlreadyStole || []), ...tagged]
         : (state.runnersAlreadyStole || []);
 
-    let newState = {
+    // A runner who is put out is no longer any pitcher's responsibility.
+    let runnerResponsiblePitcher = state.runnerResponsiblePitcher;
+    if (caught && runnerResponsiblePitcher && caught.runnerId in runnerResponsiblePitcher) {
+        runnerResponsiblePitcher = { ...runnerResponsiblePitcher };
+        delete runnerResponsiblePitcher[caught.runnerId];
+    }
+
+    const newState = {
         ...state, bases, outs,
         [fieldingSide]: fieldingTeam,
         [battingSide]: battingTeam,
         pendingSteal: null, pendingStealResult,
         stealUsedThisPreAtBat: true,
         runnersAlreadyStole,
-        // Only stamp roll metadata if a roll actually happened (for animation).
-        ...(target ? { lastRoll: roll, lastRollType: 'fielding', rollSequence: getRollSequence() } : {}),
+        runnerResponsiblePitcher,
+        // A throw is a roll the client animates and describes from
+        // pendingStealResult; at most one pending fielding result is set at
+        // a time, so it replaces the other two. No throw, no roll: lastRoll
+        // and the other results stay as they were.
+        ...(target ? { lastRoll: roll, lastRollType: 'steal', pendingDpResult: null, pendingExtraBaseResult: null } : {}),
         gameLog: [...state.gameLog, ...logs],
     };
 

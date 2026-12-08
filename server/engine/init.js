@@ -2,7 +2,7 @@
  * Game state initialization.
  */
 
-import { rollD20, getRollSequence } from './dice.js';
+import { rollD20 } from './dice.js';
 import { getFieldingFromSlot, computeFieldingTotals, buildFieldingAt, buildRoster } from './fielding.js';
 import { enterPreAtBat } from './phases/substitutions.js';
 import { enterDefenseSetupOrPreAtBat } from './phases/defenseSetup.js';
@@ -141,7 +141,6 @@ export function handleRollStarters(state) {
         spRoll: spRoll,
         lastRoll: spRoll,
         lastRollType: 'sp',
-        rollSequence: getRollSequence(),
     };
 
     // Game 1: home defense takes the field first — route through the

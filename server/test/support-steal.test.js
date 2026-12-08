@@ -153,6 +153,56 @@ test('caught stealing for the third out credits the pitcher with the out', () =>
 });
 
 // ---------------------------------------------------------------------------
+// Roll contract
+// ---------------------------------------------------------------------------
+
+test('a steal throw is a steal roll and replaces any other pending fielding result', () => {
+    // Ground ball first, so a double-play result is pending when the runner goes.
+    const gbScene = stealScene({ first: 5 });
+    let state = playOutcome({ ...gbScene, phase: 'defense_sub', subPhaseStep: 'defense' }, 'GB');
+    state = act(state, { type: 'GB_DECISION', choice: 'dp' }, [1]);
+    assert.ok(state.pendingDpResult, 'fixture: the batter beat the relay');
+    assert.equal(state.phase, 'pre_atbat');
+    const runner = state.bases.first;
+    state = patchPlayer(state, sideKeys(state).batting, runner, { speed: 30 });
+
+    state = act(state, { type: 'STEAL', runnerId: runner });
+    const after = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: runner }, [7]);
+
+    assert.equal(after.lastRollType, 'steal');
+    assert.equal(after.lastRoll, 7);
+    assert.equal(after.pendingStealResult.roll, 7);
+    assert.equal(after.pendingStealResult.safe, true);
+    assert.equal(after.pendingDpResult, null);
+    assert.equal(after.pendingExtraBaseResult, null);
+    assert.equal(after.rollSequence, state.rollSequence + 1);
+});
+
+test('an SB-icon steal rolls nothing and leaves the roll fields alone', () => {
+    let scene = stealScene({ first: 4 });
+    scene = giveIcon(scene, scene.bases.first, 'SB');
+    let state = act(scene, { type: 'STEAL', runnerId: scene.bases.first });
+    assert.equal(state.phase, 'steal_sb');
+    const after = act(state, { type: 'STEAL_SB_DECISION', useSB: true });
+    assert.equal(after.bases.second, scene.bases.first);
+    assert.equal(after.lastRollType, scene.lastRollType);
+    assert.equal(after.rollSequence, scene.rollSequence);
+});
+
+test('a runner caught stealing is no longer any pitcher\'s responsibility', () => {
+    let start = playOutcome({ ...stealScene({}), phase: 'defense_sub', subPhaseStep: 'defense' }, 'W');
+    const runner = batterAt(start, 0).cardId;
+    assert.ok(runner in start.runnerResponsiblePitcher);
+    assert.equal(start.phase, 'pre_atbat');
+    start = patchPlayer(start, 'awayTeam', runner, { speed: 1 });
+
+    const state = act(start, { type: 'STEAL', runnerId: runner });
+    const after = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: runner }, [20]);
+    assert.equal(after.outs, 1);
+    assert.deepEqual(after.runnerResponsiblePitcher, {});
+});
+
+// ---------------------------------------------------------------------------
 // Steal caps (unchanged behaviour, kept under test)
 // ---------------------------------------------------------------------------
 
