@@ -9,6 +9,10 @@ interface Props {
     rosterCardIds: Set<string>;
     onAddCard: (card: Card) => void;
     dragStore: DragStore;
+    /** What an empty list says, e.g. naming the slot being filled. */
+    emptyMessage?: string;
+    /** When given, an empty list offers a "Reset filters" button. */
+    onResetFilters?: () => void;
 }
 
 interface TileProps {
@@ -113,7 +117,7 @@ const CatalogTile = memo(function CatalogTile({ card, onRoster, onAdd, onDragSta
     );
 });
 
-export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore }: Props) {
+export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore, emptyMessage, onResetFilters }: Props) {
     const { startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -198,6 +202,18 @@ export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore
     return (
         <div className="card-catalog" ref={rootRef}>
             <div className="catalog-grid">{tiles}</div>
+            {/* Without this a filter that matches nothing left the area
+                blank, with only a small "0 / 1196" to say why. */}
+            {cards.length === 0 && (
+                <div className="catalog-empty">
+                    <p>{emptyMessage ?? 'No cards match these filters.'}</p>
+                    {onResetFilters && (
+                        <button type="button" className="catalog-empty-reset" onClick={onResetFilters}>
+                            Reset filters
+                        </button>
+                    )}
+                </div>
+            )}
 
             {hoverCard && !isMobile && <CardTooltip card={hoverCard} />}
         </div>

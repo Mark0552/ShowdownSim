@@ -385,6 +385,28 @@ describe('catalog scroll', () => {
     });
 });
 
+describe('no matching cards', () => {
+    test('an empty list says so and offers a reset', () => {
+        const { one, catalog, container } = renderBuilder();
+        fireEvent.change(one('.filter-search'), { target: { value: 'nobody by this name' } });
+        expect(catalog()).toEqual([]);
+        expect(one('.catalog-empty').textContent).toContain('No cards match these filters.');
+        fireEvent.click(one('.catalog-empty-reset'));
+        expect(catalog()).toHaveLength(POOL.length);
+        expect(container.querySelector('.catalog-empty')).toBeNull();
+    });
+
+    test('while filling a slot it names the slot, and the reset keeps the slot', () => {
+        const { one, catalog, lineupSlot, container } = renderBuilder();
+        fireEvent.click(lineupSlot('SS'));
+        fireEvent.change(one('.filter-search'), { target: { value: 'nobody by this name' } });
+        expect(one('.catalog-empty').textContent).toContain('No SS cards match these filters.');
+        fireEvent.click(one('.catalog-empty-reset'));
+        expect(container.querySelector('.tb-slot-banner')).not.toBeNull();
+        expect(catalog()).toEqual(['Shortstop A']);
+    });
+});
+
 describe('filling first base', () => {
     const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
     const SLUGGER = hitter('DH Slugger', 'DH', 400);

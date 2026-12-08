@@ -237,6 +237,12 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         : 'Picking: Bench Player'
         : null;
 
+    const emptyMessage = !activeSlot ? undefined
+        : activeSlot.type === 'field' ? `No ${activeSlot.filterPos} cards match these filters.`
+        : activeSlot.type === 'starter' ? 'No starting pitchers match these filters.'
+        : activeSlot.type === 'bullpen' ? 'No relievers or closers match these filters.'
+        : 'No bench hitters match these filters.';
+
     const [saving, setSaving] = useState(false);
     const [lineupName, setLineupName] = useState(editingLineup?.name || '');
 
@@ -393,6 +399,10 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         rosterCardIds={teamStore.rosterCardIds}
                         onAddCard={handleAddCard}
                         dragStore={dragStore}
+                        emptyMessage={emptyMessage}
+                        // Keeps the slot being filled; only the user's own
+                        // filters go back to their defaults.
+                        onResetFilters={() => setFilters(DEFAULT_FILTERS)}
                     />
                 </div>
 

@@ -131,7 +131,7 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     <span>{moreOpen ? 'Hide filters' : 'More filters'}</span>
                     {activeCount > 0 && <span className="filter-more-count">{activeCount}</span>}
                 </button>
-                <span className="result-count">{resultCount} / {totalCount}</span>
+                <span className={`result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
             <div className="filter-row filter-row-more">
                 <select value={filters.year} onChange={e => onChange('year', e.target.value)}>
@@ -160,7 +160,7 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     {filters.sortDir === 'asc' ? '↑' : '↓'}
                 </button>
                 <button className="clear-btn" onClick={onClear}>Clear</button>
-                <span className="result-count filter-row-result-count">{resultCount} / {totalCount}</span>
+                <span className={`result-count filter-row-result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
             {/* Rule builder — stat-range + icon filters, ANDed. Shared by the
                 lineup creator and the draft page. On mobile it folds into the
