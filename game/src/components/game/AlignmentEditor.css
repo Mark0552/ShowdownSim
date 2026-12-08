@@ -264,6 +264,15 @@
     letter-spacing: 0.05em;
 }
 
+/* A substitute's place in the batting order. */
+.ae-cell-bats {
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    margin-top: 2px;
+    letter-spacing: 0.05em;
+}
+
 .ae-status {
     display: flex;
     flex-direction: column;
@@ -349,6 +358,7 @@
     }
     .ae-cell-pen,
     .ae-cell-sub,
+    .ae-cell-bats,
     .ae-cell-block {
         font-size: 9px;
         margin-top: 1px;

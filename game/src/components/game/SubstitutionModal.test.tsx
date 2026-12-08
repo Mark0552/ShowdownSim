@@ -140,3 +140,23 @@ describe('card popup on a narrow screen', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 });
+
+describe('defensive sub batting spot', () => {
+    it('tells where a substitute will bat before the change is accepted', () => {
+        // Home is in the field in the top of the 8th; h7 plays CF and bats 7th.
+        const state = makeState({
+            phase: 'defense_sub', inning: 8,
+            homeTeam: makeTeam('h', { bench: [makeHitter('sub')] }),
+        });
+        render(<SubstitutionModal state={state} myRole="home" initialTab="DS" onAction={vi.fn()} onClose={vi.fn()} />);
+        const cell = (name: string) => screen.getByText(name).closest('.ae-cell') as HTMLElement;
+        expect(cell('sub').textContent).not.toContain('BATS');
+
+        fireEvent.click(cell('sub'));
+        fireEvent.click(cell('h7'));
+
+        expect(cell('sub').textContent).toContain('BATS 7TH');
+        // Players who stay keep their spot and need no label.
+        expect(cell('h1').textContent).not.toContain('BATS');
+    });
+});
