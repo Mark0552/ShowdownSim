@@ -4,16 +4,21 @@
     align-items: center;
     min-height: 100vh;
     background: transparent;
+    /* Keeps the title and Sign Out off the window edges. */
+    padding: 24px 16px;
 }
 
+/* Wide enough for a one-line title and one-line descriptions, which keeps
+   the whole menu within a laptop-height window. */
 .menu-card {
     text-align: center;
-    width: 450px;
+    width: 520px;
 }
 
 .menu-card h1 {
     font-size: 52px;
     margin-bottom: 8px;
+    white-space: nowrap;
 }
 
 .menu-user {
@@ -33,7 +38,7 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 20px 24px;
+    padding: 14px 24px;
     background: var(--bg-secondary);
     border: 2px solid var(--border);
     border-radius: 10px;
@@ -89,11 +94,12 @@
 @media (max-width: 899px) {
     .main-menu { padding: 16px; }
     .menu-card { width: 100%; max-width: 460px; }
-    .menu-card h1 { font-size: 40px; }
+    /* One line on any phone width. */
+    .menu-card h1 { font-size: min(40px, 9vw); }
     .menu-user { font-size: 13px; margin-bottom: 24px; }
     .menu-buttons { gap: 10px; margin-bottom: 20px; }
     .menu-btn {
-        padding: 16px 18px;
+        padding: 12px 18px;
         gap: 14px;
         border-width: 1px;
         border-radius: 8px;

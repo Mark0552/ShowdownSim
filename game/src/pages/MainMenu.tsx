@@ -35,7 +35,7 @@ export default function MainMenu({ username, onNavigate, onLogout }: Props) {
                         <span className="menu-btn-icon">&#167;</span>
                         <span className="menu-btn-text">
                             <span className="menu-btn-title">Showdown Rules</span>
-                            <span className="menu-btn-desc">New here? Start here. How to play, card reference, and full rule details</span>
+                            <span className="menu-btn-desc">New here? How to play and the full rules</span>
                         </span>
                     </button>
 
@@ -67,7 +67,7 @@ export default function MainMenu({ username, onNavigate, onLogout }: Props) {
                         <span className="menu-btn-icon">&#9881;</span>
                         <span className="menu-btn-text">
                             <span className="menu-btn-title">Simulation</span>
-                            <span className="menu-btn-desc">Run matchup simulations and export the full report</span>
+                            <span className="menu-btn-desc">Run matchup simulations, export the report</span>
                         </span>
                     </button>
 
@@ -75,7 +75,7 @@ export default function MainMenu({ username, onNavigate, onLogout }: Props) {
                         <span className="menu-btn-icon">&#36;</span>
                         <span className="menu-btn-text">
                             <span className="menu-btn-title">Pricing Analysis</span>
-                            <span className="menu-btn-desc">Reverse-engineer the point formula and find under/overpriced cards</span>
+                            <span className="menu-btn-desc">Find under- and overpriced cards</span>
                         </span>
                     </button>
 
