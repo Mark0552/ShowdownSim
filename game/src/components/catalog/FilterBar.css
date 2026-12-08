@@ -285,7 +285,9 @@
         padding: 6px 4px;
     }
     .filter-rule-remove { width: 28px; height: 28px; font-size: 18px; }
-    .filter-rule-add {
+    /* Last row of the collapse, under the sort row. */
+    .filter-row-more .filter-rule-add {
+        order: 2;
         flex: 1 1 100%;
         min-height: 40px;
         font-size: 14px;

@@ -173,13 +173,47 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     </button>
                 </div>
                 <button type="button" className="filter-reset-btn" onClick={onClear}>Reset filters</button>
+                {/* Opens the rule builder. It lives in this row so that,
+                    with no rules yet, it does not take a row of its own. */}
+                <select
+                    className="filter-rule-add"
+                    value=""
+                    onChange={e => addRule(e.target.value)}
+                >
+                    <option value="">+ Add filter…</option>
+                    <optgroup label="Stat range">
+                        {RANGE_FIELDS.map(f => (
+                            <option
+                                key={f.field}
+                                value={`range:${f.field}`}
+                                disabled={filters.rules.some(r => r.kind === 'range' && r.field === f.field)}
+                            >
+                                {f.label}{f.type === 'hitter' ? ' (hitter)' : f.type === 'pitcher' ? ' (pitcher)' : ''}
+                            </option>
+                        ))}
+                    </optgroup>
+                    {options.icons.length > 0 && (
+                        <optgroup label="Has icon">
+                            {options.icons.map(ic => (
+                                <option
+                                    key={ic}
+                                    value={`icon:${ic}`}
+                                    disabled={filters.rules.some(r => r.kind === 'icon' && r.icon === ic)}
+                                >
+                                    {ic}
+                                </option>
+                            ))}
+                        </optgroup>
+                    )}
+                </select>
                 <span className={`result-count filter-row-result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
             {/* Rule builder — stat-range + icon filters, ANDed. Shared by the
                 lineup creator and the draft page. On mobile it folds into the
                 "More filters" collapse (see FilterBar.css); the active-rule
-                count is included in the toggle chip above. */}
-            <div className="filter-rules-row">
+                count is included in the toggle chip above. The row exists
+                only while it holds rules ("+ Add filter" is in the row above). */}
+            {filters.rules.length > 0 && <div className="filter-rules-row">
                 {filters.rules.map((rule, idx) => (
                     <div key={idx} className="filter-rule">
                         {rule.kind === 'range' ? (
@@ -214,38 +248,7 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                         >×</button>
                     </div>
                 ))}
-                <select
-                    className="filter-rule-add"
-                    value=""
-                    onChange={e => addRule(e.target.value)}
-                >
-                    <option value="">+ Add filter…</option>
-                    <optgroup label="Stat range">
-                        {RANGE_FIELDS.map(f => (
-                            <option
-                                key={f.field}
-                                value={`range:${f.field}`}
-                                disabled={filters.rules.some(r => r.kind === 'range' && r.field === f.field)}
-                            >
-                                {f.label}{f.type === 'hitter' ? ' (hitter)' : f.type === 'pitcher' ? ' (pitcher)' : ''}
-                            </option>
-                        ))}
-                    </optgroup>
-                    {options.icons.length > 0 && (
-                        <optgroup label="Has icon">
-                            {options.icons.map(ic => (
-                                <option
-                                    key={ic}
-                                    value={`icon:${ic}`}
-                                    disabled={filters.rules.some(r => r.kind === 'icon' && r.icon === ic)}
-                                >
-                                    {ic}
-                                </option>
-                            ))}
-                        </optgroup>
-                    )}
-                </select>
-            </div>
+            </div>}
         </div>
     );
 }
