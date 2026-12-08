@@ -70,16 +70,29 @@ export default function StatsPage({ onBack }: Props) {
         }).catch(() => { /* the data loads below fail the same way and end the spinner */ });
     }, []);
 
+    // A request still in flight for the tab that was left must not end
+    // the spinner of the tab now showing, or fill it with its rows.
     useEffect(() => {
-        setLoading(true);
+        let current = true;
+        const done = () => { if (current) setLoading(false); };
         if (tab === 'history') {
-            getGameHistory().then(data => { setGames(data); setLoading(false); }).catch(() => setLoading(false));
+            getGameHistory().then(data => { if (current) setGames(data); }).then(done, done);
         } else {
             Promise.all([getCareerBattingStats(), getCareerPitchingStats()])
-                .then(([b, p]) => { setBattingStats(b); setPitchingStats(p); setLoading(false); })
-                .catch(() => setLoading(false));
+                .then(([b, p]) => { if (current) { setBattingStats(b); setPitchingStats(p); } })
+                .then(done, done);
         }
+        return () => { current = false; };
     }, [tab]);
+
+    // The spinner goes up with the tab switch itself, so the new tab never
+    // shows a frame of its empty state ("No batting stats recorded yet.")
+    // before its data is asked for.
+    const selectTab = (next: Tab) => {
+        if (next === tab) return;
+        setLoading(true);
+        setTab(next);
+    };
 
     // Fetch series rows referenced by history games
     useEffect(() => {
@@ -163,8 +176,8 @@ export default function StatsPage({ onBack }: Props) {
                 </div>
 
                 <div className="stats-tabs">
-                    <button className={`stats-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>Game History</button>
-                    <button className={`stats-tab ${tab === 'career' ? 'active' : ''}`} onClick={() => setTab('career')}>Career Stats</button>
+                    <button className={`stats-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => selectTab('history')}>Game History</button>
+                    <button className={`stats-tab ${tab === 'career' ? 'active' : ''}`} onClick={() => selectTab('career')}>Career Stats</button>
                 </div>
 
                 {loading && <p className="stats-loading">Loading...</p>}

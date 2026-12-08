@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import type { GameRow } from '../types/game';
 
 vi.mock('../components/game/BoxScore', () => ({
@@ -118,5 +118,37 @@ describe('StatsPage career tables', () => {
         expect((await screen.findByTestId('card-preview')).textContent).toContain('Derek Jeter');
         fireEvent.click(screen.getByText('Close preview'));
         expect(screen.queryByTestId('card-preview')).toBeNull();
+    });
+});
+
+describe('StatsPage tab switch', () => {
+    it('shows the spinner, not an empty career table, while the career stats load', async () => {
+        let resolveBatting!: (rows: any[]) => void;
+        vi.mocked(getCareerBattingStats).mockReturnValueOnce(new Promise(r => { resolveBatting = r; }));
+        render(<StatsPage onBack={vi.fn()} />);
+        await screen.findByText('W 5-2');
+
+        fireEvent.click(screen.getByText('Career Stats'));
+
+        expect(screen.getByText('Loading...')).toBeTruthy();
+        expect(screen.queryByText('No batting stats recorded yet.')).toBeNull();
+        await act(async () => resolveBatting([]));
+        expect(screen.getByText('No batting stats recorded yet.')).toBeTruthy();
+    });
+
+    it('keeps the career spinner up when the history request it replaced finishes late', async () => {
+        let resolveHistory!: (rows: GameRow[]) => void;
+        vi.mocked(getGameHistory).mockReset().mockReturnValueOnce(new Promise(r => { resolveHistory = r; }));
+        let resolveBatting!: (rows: any[]) => void;
+        vi.mocked(getCareerBattingStats).mockReturnValueOnce(new Promise(r => { resolveBatting = r; }));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(screen.getByText('Career Stats'));
+        await act(async () => resolveHistory([historyGame]));
+
+        expect(screen.getByText('Loading...')).toBeTruthy();
+        await act(async () => resolveBatting([]));
+        expect(screen.queryByText('Loading...')).toBeNull();
+        expect(screen.getByText('No batting stats recorded yet.')).toBeTruthy();
     });
 });
