@@ -7,6 +7,26 @@
  * - Validates whose turn it is
  * - Pushes state to both players via WebSocket
  * - Persists game state to Supabase
+ *
+ * WebSocket protocol (JSON text frames)
+ *   client -> server
+ *     join_game { gameId, userId, role, lineupData? }  first message on a socket
+ *     action    { action: { type, ... } }              a game or draft action
+ *     ping                                             answered with pong
+ *   server -> client
+ *     joined, waiting                  the join was accepted; no game yet
+ *     game_state { state, turn, runnerMovements? }
+ *     draft_waiting, draft_ready_update, draft_state, draft_complete,
+ *     set_lineup_update                the draft-mode counterparts
+ *     player_left, player_joined       the opponent's connection came or went
+ *     action_rejected { message }      an action was refused; the session
+ *                                      carries on
+ *     error { message }                this connection cannot proceed; the
+ *                                      clients treat it as fatal
+ *
+ * Environment: PORT, SUPABASE_URL, SUPABASE_SERVICE_KEY (required when
+ * NODE_ENV=production), and the tuning knobs ROOM_IDLE_MS, WS_HEARTBEAT_MS,
+ * WS_MAX_MESSAGES_PER_SECOND and DB_TIMEOUT_MS.
  */
 
 import express from 'express';
@@ -1193,8 +1213,9 @@ function handleAction(conn, msg) {
         }
     }
 
-    // Process the action (server rolls the dice). Engine handlers never
-    // mutate the state they are given, so a throw leaves the game as it was.
+    // Process the action (server rolls the dice). Engine handlers return a
+    // new state and room.state is only replaced on success, so a handler
+    // that throws leaves the game where it was.
     const oldState = room.state;
     let newState;
     try {
