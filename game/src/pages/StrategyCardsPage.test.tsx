@@ -43,4 +43,20 @@ describe('StrategyCardsPage', () => {
         await screen.findByText(`1 / ${CARDS.length}`);
         expect(screen.queryByText(/Failed to load strategy cards/)).toBeNull();
     });
+
+    test('folds the filters behind a toggle that counts the matching cards', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okJson(CARDS)));
+        render(<StrategyCardsPage onBack={() => {}} />);
+        const toggle = await screen.findByRole('button', { name: new RegExp(`Filters.*All ${CARDS.length} cards`) });
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(document.querySelector('.sc-controls.open')).toBeNull();
+
+        fireEvent.click(toggle);
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(document.querySelector('.sc-controls.open')).not.toBeNull();
+
+        fireEvent.click(screen.getByLabelText("'04"));
+        const remaining = CARDS.filter((c: any) => c['Yr.'] !== "'04").length;
+        expect(toggle.textContent).toContain(`${remaining} of ${CARDS.length} cards`);
+    });
 });

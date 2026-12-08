@@ -50,6 +50,9 @@ export default function StrategyCardsPage({ onBack }: Props) {
 
     const [index, setIndex] = useState(0);
     const [imgFailed, setImgFailed] = useState(false);
+    // Phone only (CSS shows the filters outright on desktop): the filter
+    // box folds behind a toggle so the card itself fits on screen.
+    const [filtersOpen, setFiltersOpen] = useState(false);
 
     // Retry bumps loadAttempt to run the load again after a failure.
     useEffect(() => {
@@ -178,7 +181,20 @@ export default function StrategyCardsPage({ onBack }: Props) {
                     <div className="strategy-cards-header-spacer" />
                 </div>
 
-                <div className="sc-controls">
+                <button
+                    className="sc-filter-toggle"
+                    aria-expanded={filtersOpen}
+                    aria-controls="sc-controls"
+                    onClick={() => setFiltersOpen(o => !o)}
+                >
+                    <span>Filters</span>
+                    <span className="sc-filter-toggle-count">
+                        {filtered.length === cards.length ? `All ${cards.length} cards` : `${filtered.length} of ${cards.length} cards`}
+                        <span className="sc-filter-toggle-chevron" aria-hidden="true">{filtersOpen ? '\u25B2' : '\u25BC'}</span>
+                    </span>
+                </button>
+
+                <div id="sc-controls" className={`sc-controls ${filtersOpen ? 'open' : ''}`}>
                     {renderFilterGroup('Year', YEAR_ORDER, yearFilter, setYearFilter)}
                     {renderFilterGroup('Expansion', EXPANSION_ORDER, expansionFilter, setExpansionFilter)}
                     {renderFilterGroup('Type', TYPE_ORDER, typeFilter, setTypeFilter, TYPE_LABELS)}
@@ -233,7 +249,7 @@ export default function StrategyCardsPage({ onBack }: Props) {
                 )}
 
                 <div className="sc-hint">
-                    Tip: use &larr; / &rarr; keys to navigate.
+                    <span className="sc-hint-keys">Tip: use &larr; / &rarr; keys to navigate. </span>
                     Sort order: Year &rarr; Expansion &rarr; Type &rarr; #.
                 </div>
             </div>
