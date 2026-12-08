@@ -106,6 +106,27 @@ describe('LobbyPage: creating a game', () => {
     });
 });
 
+describe('LobbyPage: choosing a lineup', () => {
+    it('names the tapped lineup on my card and asks for READY until it is pressed', async () => {
+        const joined = game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        vi.mocked(getLineups).mockResolvedValue([{
+            id: 'l1', name: 'My Nine', created_at: '', updated_at: '',
+            data: { name: 'My Nine', slots: [], rules: 'AL' },
+        }]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+        expect(screen.getAllByText('Selecting...')).toHaveLength(2);
+
+        fireEvent.click(screen.getByText('My Nine'));
+
+        const myCard = screen.getByText('You').closest('.matchup-player') as HTMLElement;
+        expect(myCard.textContent).toContain('My Nine');
+        expect(myCard.textContent).toContain('Tap READY');
+        expect(screen.getByRole('button', { name: 'READY' })).toBeTruthy();
+    });
+});
+
 describe('LobbyPage: cancelling out of a game', () => {
     it('removes the game from My Games when the creator cancels it', async () => {
         vi.mocked(getMyGames).mockResolvedValue([game()]);

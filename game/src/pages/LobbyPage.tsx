@@ -422,8 +422,12 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                             <div className="lobby-matchup">
                                 <div className={`matchup-player ${myReady ? 'ready' : ''}`}>
                                     <span className="matchup-label">You</span>
-                                    {myReady && <span className="matchup-lineup">{role === 'home' ? activeGame.home_lineup_name : activeGame.away_lineup_name}</span>}
-                                    <span className={`matchup-status ${myReady ? 'ready' : ''}`}>{myReady ? 'Ready' : 'Selecting...'}</span>
+                                    {myReady
+                                        ? <span className="matchup-lineup">{role === 'home' ? activeGame.home_lineup_name : activeGame.away_lineup_name}</span>
+                                        : selectedLineup && <span className="matchup-lineup">{selectedLineup.name}</span>}
+                                    <span className={`matchup-status ${myReady ? 'ready' : ''}`}>
+                                        {myReady ? 'Ready' : selectedLineup ? 'Tap READY' : 'Selecting...'}
+                                    </span>
                                 </div>
                                 <span className="matchup-vs">VS</span>
                                 <div className={`matchup-player ${oppReady ? 'ready' : ''}`}>
@@ -495,15 +499,17 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             );
                                         })}
                                     </div>
+                                    {/* Pinned to the bottom of the screen, so READY is in
+                                        reach right after tapping a lineup however long the
+                                        list is. */}
                                     {selectedLineup && (
-                                        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 16 }}>
+                                        <div className="lineup-ready-bar">
                                             <button
-                                                className="lobby-create"
-                                                style={{ padding: '10px 32px', fontSize: 16 }}
+                                                className="lineup-ready-btn"
                                                 onClick={() => handleSelectLineup(selectedLineup)}
                                             >READY</button>
                                             <button
-                                                className="lobby-back"
+                                                className="lineup-deselect-btn"
                                                 onClick={() => setSelectedLineup(null)}
                                             >Deselect</button>
                                         </div>

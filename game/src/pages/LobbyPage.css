@@ -207,6 +207,42 @@
 }
 
 .lineup-pick-btn:hover { border-color: var(--accent); }
+
+/* READY / Deselect for the tapped lineup, pinned to the bottom of the
+   viewport while the list runs past it. */
+.lineup-ready-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    max-width: 400px;
+    margin: 16px auto 0;
+    padding: 10px 12px;
+    background: rgba(15, 25, 35, 0.94);
+    border-radius: 8px;
+}
+.lineup-ready-btn {
+    background: var(--accent);
+    color: white;
+    border: none;
+    padding: 10px 32px;
+    border-radius: 6px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.lineup-ready-btn:hover { background: var(--accent-dim); }
+.lineup-deselect-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 8px 16px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.lineup-deselect-btn:hover { border-color: var(--accent); color: var(--text); }
 .pick-name { font-weight: 600; font-size: 15px; }
 .pick-meta { font-size: 12px; color: var(--text-dim); }
 
@@ -443,6 +479,19 @@
     }
     .pick-name { font-size: 14px; }
     .pick-meta { font-size: 11px; }
+
+    /* Full-bleed bar on the phone: READY takes the width. */
+    .lineup-ready-bar {
+        max-width: none;
+        margin: 16px -12px 0;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+        background: var(--bg-primary);
+        border: none;
+        border-top: 1px solid var(--border);
+        border-radius: 0;
+    }
+    .lineup-ready-btn { flex: 1; min-height: 48px; }
+    .lineup-deselect-btn { flex: none; min-height: 48px; }
 
     /* Create-game modal becomes a near-full-screen sheet on mobile. */
     .create-modal {
