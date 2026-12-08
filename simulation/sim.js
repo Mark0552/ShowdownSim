@@ -333,7 +333,10 @@ function createHitterStats(hitter) {
         Sused: 0,
         HRused: 0,
         iconImpact: {
-            V: { outsAvoided: 0, hitsGained: 0, extrasGained: 0 },
+            // outsAvoided: rerolls that reached base instead of making the out they
+            // replaced. gained: what those rerolls came up as on the chart, by
+            // outcome, before any S / HR upgrade.
+            V: { outsAvoided: 0, gained: {} },
             S: { doublesFromSingles: 0, tbGained: 0 },
             HR: { hrsFromDoubles: 0, hrsFromTriples: 0, tbGained: 0 }
         },
@@ -370,7 +373,6 @@ function applyHitterIcons(outcome, stats, usingHitterChart, iconsEnabled = true)
     if (stats.hasV && stats.gameVuses < 2 && usingHitterChart && OUT_OUTCOMES.includes(outcome)) {
         stats.gameVuses++;
         stats.Vused++;
-        stats.iconImpact.V.outsAvoided++;
         return null;
     }
 
@@ -398,7 +400,25 @@ function applyHitterIcons(outcome, stats, usingHitterChart, iconsEnabled = true)
     return outcome;
 }
 
-function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
+/** Linear weight of an outcome in wOBA / mWHIP. Outs weigh nothing. */
+function outcomeWeight(outcome, weights) {
+    switch (outcome) {
+        case OUTCOME.WALK: return weights.walk;
+        case OUTCOME.SINGLE: return weights.single;
+        case OUTCOME.SINGLEPLUS: return weights.singlePlus;
+        case OUTCOME.DOUBLE: return weights.double;
+        case OUTCOME.TRIPLE: return weights.triple;
+        case OUTCOME.HOMERUN: return weights.hr;
+        default: return 0;
+    }
+}
+
+/**
+ * rollReroll is the die for V rerolls. Giving it its own stream keeps an
+ * icons-on run drawing the same pitch and swing rolls as the icons-off run
+ * it is compared with, however many rerolls happen along the way.
+ */
+function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true, rollReroll = rollDie) {
     stats.gameAbCount++;
     if (stats.gameAbCount > 5) {
         stats.gameAbCount = 1;
@@ -409,7 +429,7 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
 
     const baseRoll = rollDie() + pitcher.Control;
     let pitcherRoll = baseRoll;
-    const hitterRoll = rollDie();
+    let hitterRoll = rollDie();
 
     const wouldUsePitcherChartWithoutIcons = baseRoll > hitter.onBase;
 
@@ -441,6 +461,7 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
     const usePitcherChart = pitcherRoll > hitter.onBase;
     const usingHitterChart = !usePitcherChart;
     let outcome;
+    let rerolled = false;
 
     do {
         const raw = usePitcherChart
@@ -457,6 +478,15 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
             pitcher.iconImpact.K.tbSaved += 4;
         } else {
             outcome = applyHitterIcons(raw, stats, usingHitterChart, iconsEnabled);
+            if (outcome === null) {
+                // V: swing again on the same chart.
+                hitterRoll = rollReroll();
+                rerolled = true;
+            } else if (rerolled && !OUT_OUTCOMES.includes(raw)) {
+                const v = stats.iconImpact.V;
+                v.outsAvoided++;
+                v.gained[raw] = (v.gained[raw] || 0) + 1;
+            }
         }
     } while (outcome === null);
 
@@ -564,13 +594,16 @@ function calculateFinalStats(stats, weights) {
     ) / (ab + stats.walks);
 
     const iconImpact = stats.iconImpact;
-    const vHitsEstimate = iconImpact.V.outsAvoided * 0.30;
-    const vObpImpact = pa > 0 ? vHitsEstimate / pa : 0;
+    // Every out a V reroll avoided is one more time on base, and the whole
+    // linear weight of what the reroll came up as, since an out weighs nothing.
+    const vObpImpact = pa > 0 ? iconImpact.V.outsAvoided / pa : 0;
+    const vWobaGained = Object.entries(iconImpact.V.gained)
+        .reduce((sum, [outcome, count]) => sum + count * outcomeWeight(outcome, w), 0);
     const sSlgImpact = ab > 0 ? iconImpact.S.tbGained / ab : 0;
     const hrSlgImpact = ab > 0 ? iconImpact.HR.tbGained / ab : 0;
     const totalIconSlgImpact = sSlgImpact + hrSlgImpact;
 
-    const vWobaImpact = pa > 0 ? (vHitsEstimate * w.single) / pa : 0;
+    const vWobaImpact = pa > 0 ? vWobaGained / pa : 0;
     const sWobaImpact = pa > 0 ? (iconImpact.S.doublesFromSingles * (w.double - w.single)) / pa : 0;
     const hrWobaImpact = pa > 0 ? ((iconImpact.HR.hrsFromDoubles * (w.hr - w.double)) + (iconImpact.HR.hrsFromTriples * (w.hr - w.triple))) / pa : 0;
     const totalIconWobaImpact = vWobaImpact + sWobaImpact + hrWobaImpact;
@@ -764,7 +797,7 @@ function generateTooltipHtml(row, isHitter) {
             + `<span class='tt-label'>S:</span> ${chart.S} | <span class='tt-label'>S+:</span> ${chart.SPlus} | <span class='tt-label'>DB:</span> ${chart.DB} | <span class='tt-label'>TR:</span> ${chart.TR} | <span class='tt-label'>HR:</span> ${chart.HR}`
             + `</div>`
             + (row.Vused || row.Sused || row.HRused ? `<div class='tt-divider'></div><div class='tt-section'>`
-                + (row.Vused ? `<span class='tt-label'>V:</span> ${row.vIconOutsAvoided} outs avoided, +${(row.vIconObpImpact || 0).toFixed(3)} OBP est.<br>` : '')
+                + (row.Vused ? `<span class='tt-label'>V:</span> ${row.vIconOutsAvoided} outs avoided, +${(row.vIconObpImpact || 0).toFixed(3)} OBP<br>` : '')
                 + (row.Sused ? `<span class='tt-label'>S:</span> ${row.sIconUpgrades} upgrades, +${(row.sIconSlgImpact || 0).toFixed(3)} SLG<br>` : '')
                 + (row.HRused ? `<span class='tt-label'>HR:</span> ${row.hrIconUpgrades} upgrades, +${(row.hrIconSlgImpact || 0).toFixed(3)} SLG` : '')
                 + `</div>` : '')
@@ -1307,7 +1340,17 @@ function printProgress(current, total, startTime, label = '') {
 // MAIN SIMULATION
 // ============================================================================
 
-function runSingleSim(hitters, pitchers, config, rollDie, iconsEnabled, label, startTime) {
+/** A d20 drawing from its own seeded stream. */
+function seededDie(seed) {
+    const rng = seedrandom(seed);
+    return () => Math.floor(rng() * 20) + 1;
+}
+
+function runSingleSim(hitters, pitchers, config, seed, iconsEnabled, label, startTime) {
+    const rollDie = seededDie(seed);
+    // V rerolls draw from their own stream so they cannot push the icons-on
+    // run out of step with an icons-off run that shares its seed.
+    const rollReroll = seededDie(`${seed}/reroll`);
     const pitcherData = pitchers.map(initializePitcher);
     const pitchersResults = {};
     pitcherData.forEach(p => {
@@ -1326,7 +1369,7 @@ function runSingleSim(hitters, pitchers, config, rollDie, iconsEnabled, label, s
             pitcher.iconCounts = { '20': 0, 'K': 0, 'RP': 0 };
 
             for (let i = 0; i < config.AT_BATS_PER_MATCHUP; i++) {
-                const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled);
+                const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled, rollReroll);
                 updateHitterStats(stats, outcome);
                 updatePitcherStats(pitcher, outcome, config.WEIGHTS);
             }
@@ -1359,15 +1402,13 @@ function runSimulation(config) {
 
     // Run with icons ON
     console.log('\n--- Simulating WITH icons ---');
-    const rng1 = config.SEED ? seedrandom(config.SEED) : seedrandom(String(Date.now()));
-    const rollDie1 = () => Math.floor(rng1() * 20) + 1;
-    const iconsOn = runSingleSim(hitters, pitchers, config, rollDie1, true, 'Icons ON', startTime);
+    const seedOn = config.SEED || String(Date.now());
+    const iconsOn = runSingleSim(hitters, pitchers, config, seedOn, true, 'Icons ON', startTime);
 
     // Run with icons OFF (same seed for fair comparison)
     console.log('--- Simulating WITHOUT icons ---');
-    const rng2 = config.SEED ? seedrandom(config.SEED) : seedrandom(String(Date.now()));
-    const rollDie2 = () => Math.floor(rng2() * 20) + 1;
-    const iconsOff = runSingleSim(hitters, pitchers, config, rollDie2, false, 'Icons OFF', Date.now());
+    const seedOff = config.SEED || String(Date.now());
+    const iconsOff = runSingleSim(hitters, pitchers, config, seedOff, false, 'Icons OFF', Date.now());
 
     const simTime = Date.now() - startTime;
     console.log(`Simulation complete in ${(simTime / 1000).toFixed(2)}s`);

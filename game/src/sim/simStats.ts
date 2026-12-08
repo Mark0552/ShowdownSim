@@ -4,8 +4,8 @@
  */
 
 import { linearRegression, mean, standardDeviation } from 'simple-statistics';
-import { pitcherRole } from './simEngine';
-import type { HitterState, PitcherState, SimConfig } from './simEngine';
+import { outcomeWeight, pitcherRole } from './simEngine';
+import type { HitterState, OutcomeName, PitcherState, SimConfig } from './simEngine';
 
 // Final, display-ready hitter row (post-simulation)
 export interface HitterFinal {
@@ -81,13 +81,16 @@ export function calculateFinalStats(stats: HitterState, weights: SimConfig['WEIG
     ) / (ab + stats.walks);
 
     const iconImpact = stats.iconImpact;
-    const vHitsEstimate = iconImpact.V.outsAvoided * 0.30;
-    const vObpImpact = pa > 0 ? vHitsEstimate / pa : 0;
+    // Every out a V reroll avoided is one more time on base, and the whole
+    // linear weight of what the reroll came up as, since an out weighs nothing.
+    const vObpImpact = pa > 0 ? iconImpact.V.outsAvoided / pa : 0;
+    const vWobaGained = (Object.entries(iconImpact.V.gained) as [OutcomeName, number][])
+        .reduce((sum, [outcome, count]) => sum + count * outcomeWeight(outcome, w), 0);
     const sSlgImpact = ab > 0 ? iconImpact.S.tbGained / ab : 0;
     const hrSlgImpact = ab > 0 ? iconImpact.HR.tbGained / ab : 0;
     const totalIconSlgImpact = sSlgImpact + hrSlgImpact;
 
-    const vWobaImpact = pa > 0 ? (vHitsEstimate * w.single) / pa : 0;
+    const vWobaImpact = pa > 0 ? vWobaGained / pa : 0;
     const sWobaImpact = pa > 0 ? (iconImpact.S.doublesFromSingles * (w.double - w.single)) / pa : 0;
     const hrWobaImpact = pa > 0 ? (
         (iconImpact.HR.hrsFromDoubles * (w.hr - w.double)) +

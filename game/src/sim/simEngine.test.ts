@@ -14,6 +14,7 @@ import {
     type RawHitter, type RawPitcher, type PreparedHitter, type PreparedPitcher,
     type IconsMode, type OutcomeName,
 } from './simEngine';
+import { calculateFinalStats } from './simStats';
 
 const DATA_DIR = resolve(__dirname, '../../../simulation');
 const HITTERS: RawHitter[] = JSON.parse(readFileSync(resolve(DATA_DIR, 'hitters.json'), 'utf8'));
@@ -55,11 +56,12 @@ function runMatchup(
     opts: { atBats: number; seed: string; mode?: IconsMode },
 ) {
     const rollDie = seededDie(opts.seed);
+    const rollReroll = seededDie(`${opts.seed}/reroll`);
     const stats = createHitterStats(hitter);
     const pitcherState = initializePitcher(pitcher);
     const outcomes: OutcomeName[] = [];
     for (let i = 0; i < opts.atBats; i++) {
-        const outcome = simulateAtBat(hitter, pitcherState, stats, rollDie, opts.mode ?? 'on');
+        const outcome = simulateAtBat(hitter, pitcherState, stats, rollDie, opts.mode ?? 'on', rollReroll);
         updateHitterStats(stats, outcome);
         updatePitcherStats(pitcherState, outcome, DEFAULT_CONFIG.WEIGHTS);
         outcomes.push(outcome);
@@ -122,5 +124,67 @@ describe('K icon against the HR icon', () => {
         expect(pitcher.kused).toBe(1);
         expect(pitcher.iconImpact.K.hrsBlocked).toBe(1);
         expect(stats.HRused).toBe(0);
+    });
+});
+
+describe('V icon', () => {
+    // Cepeda: OB 12, V only. SO 1-2, GB 3-4, FB 5-6, W 7-10, S 11-17, DB 18, HR 19+.
+    // Sabathia: Control 3, no icons.
+    const cepeda = realHitter('Orlando Cepeda', "'04", 122);
+    const sabathia = realPitcher('C. C. Sabathia', "'04", 109);
+
+    /** One at-bat on the given dice: pitch die, swing die, then any reroll dice. */
+    function atBat(...rolls: number[]) {
+        const stats = createHitterStats(cepeda);
+        const outcome = simulateAtBat(cepeda, initializePitcher(sabathia), stats, scriptedDie(...rolls), 'on');
+        return { outcome, stats };
+    }
+
+    test('a reroll swings a new die and can turn the out into a hit', () => {
+        // Pitch 1 + 3 keeps the hitter's chart; 1 is a strikeout, the reroll 12 a single.
+        const { outcome, stats } = atBat(1, 1, 12);
+        expect(outcome).toBe('single');
+        expect(stats.Vused).toBe(1);
+        expect(stats.iconImpact.V.outsAvoided).toBe(1);
+        expect(stats.iconImpact.V.gained).toEqual({ single: 1 });
+    });
+
+    test('a second out can be rerolled again with the second use', () => {
+        const { outcome, stats } = atBat(1, 1, 3, 18);
+        expect(outcome).toBe('double');
+        expect(stats.Vused).toBe(2);
+        expect(stats.iconImpact.V.outsAvoided).toBe(1);
+    });
+
+    test('two failed rerolls spend both uses and avoid nothing', () => {
+        const { outcome, stats } = atBat(1, 1, 3, 5);
+        expect(outcome).toBe('flyball');
+        expect(stats.Vused).toBe(2);
+        expect(stats.iconImpact.V.outsAvoided).toBe(0);
+    });
+
+    test('an out on the pitcher chart is not rerolled', () => {
+        // Pitch 20 + 3 beats OB 12; 3 is a strikeout on Sabathia's chart.
+        const { outcome, stats } = atBat(20, 3);
+        expect(outcome).toBe('strikeout');
+        expect(stats.Vused).toBe(0);
+    });
+
+    test('icons on beats icons off by exactly the outs V avoided', () => {
+        const on = runMatchup(cepeda, sabathia, { atBats: 20000, seed: 'v-icon', mode: 'on' });
+        const off = runMatchup(cepeda, sabathia, { atBats: 20000, seed: 'v-icon', mode: 'off' });
+        const avoided = on.stats.iconImpact.V.outsAvoided;
+        expect(avoided).toBeGreaterThan(0);
+        expect(on.stats.Vused).toBeGreaterThan(avoided);
+        // V is the only icon in this matchup and both runs share their pitch
+        // and swing rolls, so every difference is a reroll that reached base.
+        expect(off.pitcher.outs - on.pitcher.outs).toBe(avoided);
+        expect((on.stats.hits + on.stats.walks) - (off.stats.hits + off.stats.walks)).toBe(avoided);
+
+        const onFinal = calculateFinalStats(on.stats, DEFAULT_CONFIG.WEIGHTS);
+        const offFinal = calculateFinalStats(off.stats, DEFAULT_CONFIG.WEIGHTS);
+        expect(onFinal.vIconOutsAvoided).toBe(avoided);
+        expect(onFinal.vIconObpImpact).toBeCloseTo(onFinal.onBasePercentage - offFinal.onBasePercentage, 12);
+        expect(onFinal.totalIconWobaImpact).toBeCloseTo(onFinal.woba - offFinal.woba, 12);
     });
 });

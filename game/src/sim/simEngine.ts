@@ -206,7 +206,12 @@ export interface HitterState {
     atBats: number; gameAbCount: number; gameVuses: number; gameSused: boolean; gameHRused: boolean;
     Vused: number; Sused: number; HRused: number;
     iconImpact: {
-        V: { outsAvoided: number; hitsGained: number; extrasGained: number };
+        V: {
+            /** Rerolls that reached base instead of making the out they replaced. */
+            outsAvoided: number;
+            /** What those rerolls came up as on the chart, before any S / HR upgrade. */
+            gained: Partial<Record<OutcomeName, number>>;
+        };
         S: { doublesFromSingles: number; tbGained: number };
         HR: { hrsFromDoubles: number; hrsFromTriples: number; tbGained: number };
     };
@@ -273,7 +278,7 @@ export function createHitterStats(hitter: PreparedHitter): HitterState {
         atBats: 0, gameAbCount: 0, gameVuses: 0, gameSused: false, gameHRused: false,
         Vused: 0, Sused: 0, HRused: 0,
         iconImpact: {
-            V: { outsAvoided: 0, hitsGained: 0, extrasGained: 0 },
+            V: { outsAvoided: 0, gained: {} },
             S: { doublesFromSingles: 0, tbGained: 0 },
             HR: { hrsFromDoubles: 0, hrsFromTriples: 0, tbGained: 0 },
         },
@@ -299,12 +304,24 @@ function determineOutcome(player: { ranges: Record<string, Range | null> }, roll
 
 export type IconsMode = 'on' | 'off';
 
+/** Linear weight of an outcome in wOBA / mWHIP. Outs weigh nothing. */
+export function outcomeWeight(outcome: OutcomeName, weights: SimConfig['WEIGHTS']): number {
+    switch (outcome) {
+        case OUTCOME.WALK: return weights.walk;
+        case OUTCOME.SINGLE: return weights.single;
+        case OUTCOME.SINGLEPLUS: return weights.singlePlus;
+        case OUTCOME.DOUBLE: return weights.double;
+        case OUTCOME.TRIPLE: return weights.triple;
+        case OUTCOME.HOMERUN: return weights.hr;
+        default: return 0;
+    }
+}
+
 function applyHitterIcons(outcome: OutcomeName, stats: HitterState, usingHitterChart: boolean, mode: IconsMode): OutcomeName | null {
     if (mode === 'off') return outcome;
     if (stats.hasV && stats.gameVuses < 2 && usingHitterChart && OUT_OUTCOMES.includes(outcome)) {
         stats.gameVuses++;
         stats.Vused++;
-        stats.iconImpact.V.outsAvoided++;
         return null;
     }
     if (stats.hasHR && !stats.gameHRused && (outcome === OUTCOME.DOUBLE || outcome === OUTCOME.TRIPLE)) {
@@ -329,9 +346,15 @@ function applyHitterIcons(outcome: OutcomeName, stats: HitterState, usingHitterC
     return outcome;
 }
 
+/**
+ * @param rollReroll die for V rerolls. Giving it its own stream keeps an
+ *   icons-on run drawing the same pitch and swing rolls as the icons-off run
+ *   it is compared with, however many rerolls happen along the way.
+ */
 export function simulateAtBat(
     hitter: PreparedHitter, pitcher: PitcherState, stats: HitterState,
-    rollDie: () => number, mode: IconsMode
+    rollDie: () => number, mode: IconsMode,
+    rollReroll: () => number = rollDie,
 ): OutcomeName {
     const iconsEnabled = mode !== 'off';
 
@@ -346,7 +369,7 @@ export function simulateAtBat(
     const basePitchDie = rollDie();
     const baseRoll = basePitchDie + pitcher.Control;
     let pitcherRoll = baseRoll;
-    const hitterRoll = rollDie();
+    let hitterRoll = rollDie();
 
     const wouldUsePitcherChartWithoutIcons = baseRoll > hitter.onBase;
 
@@ -377,6 +400,7 @@ export function simulateAtBat(
     const usingHitterChart = !usePitcherChart;
 
     let outcome: OutcomeName | null;
+    let rerolled = false;
     do {
         const raw = usePitcherChart
             ? determineOutcome(pitcher, hitterRoll, false)
@@ -392,6 +416,15 @@ export function simulateAtBat(
             pitcher.iconImpact.K.tbSaved += 4;
         } else {
             outcome = applyHitterIcons(raw, stats, usingHitterChart, mode);
+            if (outcome === null) {
+                // V: swing again on the same chart.
+                hitterRoll = rollReroll();
+                rerolled = true;
+            } else if (rerolled && !OUT_OUTCOMES.includes(raw)) {
+                const v = stats.iconImpact.V;
+                v.outsAvoided++;
+                v.gained[raw] = (v.gained[raw] ?? 0) + 1;
+            }
         }
     } while (outcome === null);
 

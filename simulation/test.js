@@ -10,7 +10,7 @@ const config = require('./config');
 const {
     parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
-    updateHitterStats, updatePitcherStats, groupPitchersByRole
+    updateHitterStats, updatePitcherStats, calculateFinalStats, groupPitchersByRole
 } = require('./sim');
 
 let passed = 0;
@@ -332,11 +332,12 @@ function scriptedDie(...rolls) {
 /** Simulate one hitter against one pitcher the way runSingleSim does. */
 function runMatchup(hitter, pitcher, { atBats, seed, iconsEnabled = true }) {
     const rollDie = seededDie(seed);
+    const rollReroll = seededDie(`${seed}/reroll`);
     const stats = createHitterStats(hitter);
     const pitcherState = initializePitcher(pitcher);
     const outcomes = [];
     for (let i = 0; i < atBats; i++) {
-        const outcome = simulateAtBat(hitter, pitcherState, stats, rollDie, iconsEnabled);
+        const outcome = simulateAtBat(hitter, pitcherState, stats, rollDie, iconsEnabled, rollReroll);
         updateHitterStats(stats, outcome);
         updatePitcherStats(pitcherState, outcome, config.WEIGHTS);
         outcomes.push(outcome);
@@ -402,6 +403,61 @@ test('K turns a rolled home run into a strikeout and the HR icon stays unspent',
     assert.strictEqual(pitcher.kused, 1);
     assert.strictEqual(pitcher.iconImpact.K.hrsBlocked, 1);
     assert.strictEqual(stats.HRused, 0);
+});
+
+console.log('\nV icon:');
+
+// Cepeda: OB 12, V only. SO 1-2, GB 3-4, FB 5-6, W 7-10, S 11-17, DB 18, HR 19+.
+// Sabathia: Control 3, no icons.
+/** One Cepeda at-bat on the given dice: pitch die, swing die, then any reroll dice. */
+function cepedaAtBat(...rolls) {
+    const hitter = realHitter('Orlando Cepeda', "'04", 122);
+    const stats = createHitterStats(hitter);
+    const pitcher = initializePitcher(realPitcher('C. C. Sabathia', "'04", 109));
+    const outcome = simulateAtBat(hitter, pitcher, stats, scriptedDie(...rolls), true);
+    return { outcome, stats };
+}
+
+test('a V reroll swings a new die and can turn the out into a hit', () => {
+    // Pitch 1 + 3 keeps the hitter's chart; 1 is a strikeout, the reroll 12 a single.
+    const { outcome, stats } = cepedaAtBat(1, 1, 12);
+    assert.strictEqual(outcome, 'single');
+    assert.strictEqual(stats.Vused, 1);
+    assert.strictEqual(stats.iconImpact.V.outsAvoided, 1);
+    assert.deepStrictEqual(stats.iconImpact.V.gained, { single: 1 });
+});
+
+test('a second out can be rerolled again with the second V use', () => {
+    const { outcome, stats } = cepedaAtBat(1, 1, 3, 18);
+    assert.strictEqual(outcome, 'double');
+    assert.strictEqual(stats.Vused, 2);
+    assert.strictEqual(stats.iconImpact.V.outsAvoided, 1);
+});
+
+test('two failed V rerolls spend both uses and avoid nothing', () => {
+    const { outcome, stats } = cepedaAtBat(1, 1, 3, 5);
+    assert.strictEqual(outcome, 'flyball');
+    assert.strictEqual(stats.Vused, 2);
+    assert.strictEqual(stats.iconImpact.V.outsAvoided, 0);
+});
+
+test('icons on beats icons off by exactly the outs V avoided', () => {
+    const hitter = realHitter('Orlando Cepeda', "'04", 122);
+    const pitcher = realPitcher('C. C. Sabathia', "'04", 109);
+    const on = runMatchup(hitter, pitcher, { atBats: 20000, seed: 'v-icon', iconsEnabled: true });
+    const off = runMatchup(hitter, pitcher, { atBats: 20000, seed: 'v-icon', iconsEnabled: false });
+    const avoided = on.stats.iconImpact.V.outsAvoided;
+    assert.ok(avoided > 0);
+    assert.ok(on.stats.Vused > avoided);
+    // V is the only icon in this matchup and both runs share their pitch and
+    // swing rolls, so every difference is a reroll that reached base.
+    assert.strictEqual(off.pitcher.outs - on.pitcher.outs, avoided);
+
+    const onFinal = calculateFinalStats(on.stats, config.WEIGHTS);
+    const offFinal = calculateFinalStats(off.stats, config.WEIGHTS);
+    assert.strictEqual(onFinal.vIconOutsAvoided, avoided);
+    assert.ok(Math.abs(onFinal.vIconObpImpact - (onFinal.onBasePercentage - offFinal.onBasePercentage)) < 1e-12);
+    assert.ok(Math.abs(onFinal.totalIconWobaImpact - (onFinal.woba - offFinal.woba)) < 1e-12);
 });
 
 // ============================================================================

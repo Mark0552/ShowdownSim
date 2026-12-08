@@ -47,12 +47,21 @@ self.onmessage = (e: MessageEvent<InMsg>) => {
     }
 };
 
+/** A d20 drawing from its own seeded stream. */
+function seededDie(seed: string): () => number {
+    const rng = seedrandom(seed);
+    return () => Math.floor(rng() * 20) + 1;
+}
+
 function runPhase(
     hitters: PreparedHitter[], pitchers: PreparedPitcher[],
-    config: SimConfig, rng: () => number, mode: IconsMode,
+    config: SimConfig, seed: string, mode: IconsMode,
     phase: PhaseName, startTime: number,
 ): { hitters: HitterFinal[]; pitchers: PitcherFinal[] } | null {
-    const rollDie = () => Math.floor(rng() * 20) + 1;
+    const rollDie = seededDie(seed);
+    // V rerolls draw from their own stream so they cannot push the icons-on
+    // run out of step with the icons-off run that shares its seed.
+    const rollReroll = seededDie(`${seed}/reroll`);
     const pitcherData: PitcherState[] = pitchers.map(initializePitcher);
     const hitterResults: HitterFinal[] = [];
     const total = hitters.length;
@@ -66,7 +75,7 @@ function runPhase(
         for (const pitcher of pitcherData) {
             pitcher.iconCounts = { '20': 0, K: 0, RP: 0 };
             for (let ab = 0; ab < config.AT_BATS_PER_MATCHUP; ab++) {
-                const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, mode);
+                const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, mode, rollReroll);
                 updateHitterStats(stats, outcome);
                 updatePitcherStats(pitcher, outcome, config.WEIGHTS);
             }
@@ -102,12 +111,10 @@ function runSimulation(msg: RunMsg) {
     const seed = msg.config.SEED || String(Date.now());
 
     // Same seed across the three modes so outcomes are directly comparable.
-    const rngOn = seedrandom(seed);
-    const onResults = runPhase(hitters, pitchers, msg.config, rngOn, 'on', 'icons-on', startTime);
+    const onResults = runPhase(hitters, pitchers, msg.config, seed, 'on', 'icons-on', startTime);
     if (!onResults) return;
 
-    const rngOff = seedrandom(seed);
-    const offResults = runPhase(hitters, pitchers, msg.config, rngOff, 'off', 'icons-off', startTime);
+    const offResults = runPhase(hitters, pitchers, msg.config, seed, 'off', 'icons-off', startTime);
     if (!offResults) return;
 
     const data: SimExportData = {
