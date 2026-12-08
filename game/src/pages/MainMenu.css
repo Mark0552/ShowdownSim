@@ -77,7 +77,7 @@
 .menu-logout {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     cursor: pointer;
 }
