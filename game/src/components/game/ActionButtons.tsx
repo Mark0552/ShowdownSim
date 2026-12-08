@@ -1,5 +1,5 @@
 import { Children } from 'react';
-import type { GameState, GameAction, TeamState } from '../../engine/gameEngine';
+import type { GameState, GameAction, TeamState, BaseState, ExtraBaseCandidate } from '../../engine/gameEngine';
 import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import type { SubTab } from './SubstitutionModal';
 
@@ -91,6 +91,14 @@ function MainGrid({ children }: { children: React.ReactNode }) {
             {filtered}
         </div>
     );
+}
+
+/** Runners the offense may send on their own. A runner can only take a base
+ *  that is being vacated: if another runner still stands on his target base,
+ *  sending him alone would put two men on it (the server rejects it), so he
+ *  can only go together with that runner — which SEND ALL covers. */
+function soloSendable(eligible: ExtraBaseCandidate[], bases: BaseState): ExtraBaseCandidate[] {
+    return eligible.filter(r => r.toBase === 'home' || !bases[r.toBase as keyof BaseState]);
 }
 
 // Layout constants for the bottom-left actions section (x=2..820, y=750..948)
@@ -337,7 +345,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                     <div className="gb-m-actions">
                         <div className="gb-m-actions-label gb-m-actions-label-go">Send runners for extra bases?</div>
                         <MainGrid>
-                            {runners.map((r, i) => {
+                            {soloSendable(runners, state.bases).map((r, i) => {
                                 const target = (r as any).targetWithBonuses ?? r.runnerSpeed;
                                 const homeBonus = r.toBase === 'home' ? 5 : 0;
                                 const twoOutBonus = target - r.runnerSpeed - homeBonus;
@@ -944,6 +952,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                     </text>
                     {(() => {
                         const runners = state.extraBaseEligible!;
+                        const sendable = soloSendable(runners, state.bases);
                         const btnW = 230;
                         const sendAllW = 170;
                         const holdW = 170;
@@ -951,7 +960,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         const hasSendAll = runners.length > 1;
                         const truncate = (name: string, max: number) => name.length > max ? name.slice(0, max - 1) + '\u2026' : name;
                         // Try single row first; if too wide, wrap: runners on row 1, sendAll/hold on row 2
-                        const singleRowW = runners.length * (btnW + gap) + (hasSendAll ? sendAllW + gap : 0) + holdW;
+                        const singleRowW = sendable.length * (btnW + gap) + (hasSendAll ? sendAllW + gap : 0) + holdW;
                         const MAX_W = MAX_ACTION_W;
                         const wrap = singleRowW > MAX_W;
                         const rowGap = 6;
@@ -961,10 +970,10 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                         const row2Y = wrap ? startY + ROW1_H + rowGap : startY;
                         // Row 1: runner buttons
                         const row1W = wrap
-                            ? runners.length * btnW + (runners.length - 1) * gap
+                            ? sendable.length * btnW + (sendable.length - 1) * gap
                             : singleRowW;
                         let bx = CX - row1W / 2;
-                        const runnerBtns = runners.map((runner, i) => {
+                        const runnerBtns = sendable.map((runner, i) => {
                             const x = bx;
                             bx += btnW + gap;
                             const target = (runner as any).targetWithBonuses ?? runner.runnerSpeed;

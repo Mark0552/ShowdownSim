@@ -102,6 +102,40 @@ function renderActions(state: GameState, layout: Layout, myRole: 'home' | 'away'
 
 const LAYOUTS: Layout[] = ['html', 'svg'];
 
+describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
+    // Single with runners on first and second: a1 now stands on third and
+    // may try for home, a2 on second may try for third, a3 (the batter) is
+    // on first.
+    const lead = { runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 };
+    const trailing = { runnerId: 'a2', runnerName: 'Hitter a2', fromBase: 'second', toBase: 'third', runnerSpeed: 15, targetWithBonuses: 15 };
+
+    it('does not offer the trailing runner alone while the lead runner holds the base ahead', () => {
+        const state = makeState({
+            phase: 'extra_base_offer', lastOutcome: 'S',
+            bases: { first: 'a3', second: 'a2', third: 'a1' },
+            extraBaseEligible: [lead, trailing],
+        });
+        const { texts, find, onAction } = renderActions(state, layout, 'away');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a1', 'SEND ALL', 'HOLD RUNNERS']);
+
+        find('SEND ALL')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'SEND_RUNNERS', runnerIds: ['a1', 'a2'] });
+    });
+
+    it('offers a lone runner whose target base is open', () => {
+        const state = makeState({
+            phase: 'extra_base_offer', lastOutcome: 'S',
+            bases: { first: 'a3', second: 'a2', third: null },
+            extraBaseEligible: [trailing],
+        });
+        const { texts, find, onAction } = renderActions(state, layout, 'away');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a2', 'HOLD RUNNERS']);
+
+        find('SEND: Hitter a2')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'SEND_RUNNERS', runnerIds: ['a2'] });
+    });
+});
+
 // ---------------------------------------------------------------------------
 
 describe.each(LAYOUTS)('pitch math preview (%s)', (layout) => {
