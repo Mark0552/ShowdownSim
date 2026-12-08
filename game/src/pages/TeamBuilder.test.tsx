@@ -414,6 +414,54 @@ describe('filling the bench', () => {
     });
 });
 
+describe('dropping a card on a filled slot', () => {
+    const NEW_SS = hitter('New Shortstop', 'SS');
+    const BACKUP_SS = hitter('Backup Shortstop', 'SS');
+
+    function dropOn(target: HTMLElement, source: HTMLElement) {
+        const dataTransfer = fakeDataTransfer();
+        fireEvent.dragStart(source, { dataTransfer });
+        fireEvent.dragOver(target, { dataTransfer });
+        fireEvent.drop(target, { dataTransfer });
+    }
+
+    test('a catalog card replaces the occupant, and Undo brings him back', () => {
+        const { one, roster, lineupSlot, catalogTile } = renderBuilder([add(SS_A, 'SS')], [SS_A, NEW_SS]);
+        dropOn(lineupSlot('SS'), catalogTile('New Shortstop'));
+        expect(roster().lineup).toEqual(['New Shortstop']);
+        expect(one('.tb-toast-msg').textContent).toBe('New Shortstop replaced Shortstop A');
+
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster().lineup).toEqual(['Shortstop A']);
+    });
+
+    test('a bench card replaces the occupant, and Undo puts both back where they were', () => {
+        const { one, roster, lineupSlot, rosterCell } = renderBuilder([add(SS_A, 'SS'), add(BACKUP_SS, 'bench')]);
+        dropOn(lineupSlot('SS'), rosterCell('Backup Shortstop'));
+        expect(roster()).toMatchObject({ lineup: ['Backup Shortstop'], bench: [] });
+
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster()).toMatchObject({ lineup: ['Shortstop A'], bench: ['Backup Shortstop'] });
+    });
+
+    test('a starting pitcher dropped on a filled rotation slot can be undone too', () => {
+        const spare = pitcher('Spare Arm', 'Starter');
+        const { one, roster, rosterCell, catalogTile } = renderBuilder([add(ACE, 'Starter-1')], [ACE, spare]);
+        dropOn(rosterCell('Ace'), catalogTile('Spare Arm'));
+        expect(roster().pitchers).toEqual(['Spare Arm']);
+
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster().pitchers).toEqual(['Ace']);
+    });
+
+    test('filling an empty slot by drag shows no Undo', () => {
+        const { container, roster, lineupSlot, catalogTile } = renderBuilder([], [NEW_SS]);
+        dropOn(lineupSlot('SS'), catalogTile('New Shortstop'));
+        expect(roster().lineup).toEqual(['New Shortstop']);
+        expect(container.querySelector('.tb-toast')).toBeNull();
+    });
+});
+
 describe('dragging a card off the roster', () => {
     const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];
 

@@ -1,6 +1,7 @@
 import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from 'react';
 import type { Card } from '../types/cards';
 import type { Team } from '../types/team';
+import { REQUIRED_SLOT_KEYS } from '../types/team';
 import type { TeamStore } from '../store/teamStore';
 import type { DragStore } from '../store/dragStore';
 import { getEligibleSlots } from '../store/dragStore';
@@ -189,6 +190,20 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         showToast(`Added ${card.name} to ${slotName}`, snapshot);
     }, [activeSlot, teamStore, showToast]);
 
+    // A card dropped on a filled lineup or rotation slot takes the slot and
+    // its occupant leaves the roster. That is as easy to do by accident as a
+    // tapped replacement, so the panels' drops get the same Undo.
+    const dropStore: TeamStore = {
+        ...teamStore,
+        addToSlot: (card, slotKey) => {
+            const displaced = REQUIRED_SLOT_KEYS.includes(slotKey) ? teamStore.slotMap.get(slotKey) : undefined;
+            teamStore.addToSlot(card, slotKey);
+            if (displaced && displaced.card.id !== card.id) {
+                showToast(`${card.name} replaced ${displaced.card.name}`, JSON.parse(JSON.stringify(teamStore.team)));
+            }
+        },
+    };
+
     const handleSlotClick = useCallback((slot: SlotSelection | null) => {
         setActiveSlot(prev => {
             if (prev && slot && prev.type === slot.type) {
@@ -364,7 +379,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
 
                 <div className="tb-sidebar">
                     <RosterPanel
-                        teamStore={teamStore}
+                        teamStore={dropStore}
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}
@@ -379,7 +394,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
 
                 <div className="tb-lineup-bar">
                     <LineupBar
-                        teamStore={teamStore}
+                        teamStore={dropStore}
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}
