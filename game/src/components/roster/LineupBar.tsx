@@ -15,13 +15,17 @@ interface Props {
     dragStore: DragStore;
     activeSlot: SlotSelection | null;
     onSlotClick: (slot: SlotSelection | null) => void;
+    /** Removes a card from the ✕ button. The builder passes one that offers
+     *  Undo; without it the card is simply removed. */
+    onRemoveCard?: (cardId: string) => void;
 }
 
 // A unique marker so we know the drag originated from within the lineup
 const LINEUP_DRAG_MARKER = 'application/lineup-internal';
 
-export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClick }: Props) {
+export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClick, onRemoveCard }: Props) {
     const { lineupOrder, slotMap, setSlotOrder, removeCard, addToSlot } = teamStore;
+    const removeFromButton = onRemoveCard ?? removeCard;
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -201,7 +205,7 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                                             className="mobile-ctl-x"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                removeCard(slot.card.id);
+                                                removeFromButton(slot.card.id);
                                             }}
                                             aria-label="Remove from lineup"
                                         >✕</button>

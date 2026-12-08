@@ -205,6 +205,16 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         showToast(`Added ${card.name} to ${slotName}`, snapshot);
     }, [activeSlot, teamStore, showToast]);
 
+    // Removing a card (its ✕, or dragging it off the roster) is as easy to
+    // do by accident as a replacement, so it gets the same Undo.
+    const handleRemoveCard = useCallback((cardId: string) => {
+        const slot = teamStore.team.slots.find(s => s.card.id === cardId);
+        if (!slot) return;
+        const snapshot: Team = JSON.parse(JSON.stringify(teamStore.team));
+        teamStore.removeCard(cardId);
+        showToast(`Removed ${slot.card.name}`, snapshot);
+    }, [teamStore, showToast]);
+
     // A card dropped on a filled lineup or rotation slot takes the slot and
     // its occupant leaves the roster. That is as easy to do by accident as a
     // tapped replacement, so the panels' drops get the same Undo.
@@ -328,7 +338,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         if (!isRemoveTarget(e)) return;
         e.preventDefault();
         const cardId = e.dataTransfer.getData('application/card-id');
-        if (cardId) teamStore.removeCard(cardId);
+        if (cardId) handleRemoveCard(cardId);
         // A removed bench or bullpen card unmounts before its dragend fires,
         // so the drag has to be ended here.
         dragStore.endDrag();
@@ -451,12 +461,14 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}
+                        onRemoveCard={handleRemoveCard}
                     />
                     <BenchPanel
                         teamStore={teamStore}
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}
+                        onRemoveCard={handleRemoveCard}
                     />
                 </div>
 
@@ -466,6 +478,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         dragStore={dragStore}
                         activeSlot={activeSlot}
                         onSlotClick={handleSlotClick}
+                        onRemoveCard={handleRemoveCard}
                     />
                 </div>
 

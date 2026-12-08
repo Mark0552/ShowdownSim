@@ -582,6 +582,32 @@ describe('dropping a card on a filled slot', () => {
     });
 });
 
+describe('removing a card', () => {
+    const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];
+
+    test.each(['Shortstop A', 'Bench Bat', 'Ace', 'Setup Man'])('the ✕ on %s offers Undo', (name) => {
+        const { one, roster, rosterCell } = renderBuilder(setup);
+        const before = roster();
+        fireEvent.click(rosterCell(name).querySelector('.mobile-ctl-x')!);
+        expect(Object.values(roster()).flat()).not.toContain(name);
+        expect(one('.tb-toast-msg').textContent).toBe(`Removed ${name}`);
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster()).toEqual(before);
+    });
+
+    test('a card dragged off the roster can be put back', () => {
+        const { one, roster, rosterCell } = renderBuilder(setup);
+        const before = roster();
+        const dataTransfer = fakeDataTransfer();
+        fireEvent.dragStart(rosterCell('Ace'), { dataTransfer });
+        fireEvent.dragOver(one('.card-catalog'), { dataTransfer });
+        fireEvent.drop(one('.card-catalog'), { dataTransfer });
+        expect(roster().pitchers).toEqual(['Setup Man']);
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster()).toEqual(before);
+    });
+});
+
 describe('dragging a card off the roster', () => {
     const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];
 

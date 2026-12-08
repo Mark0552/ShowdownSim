@@ -18,11 +18,15 @@ interface Props {
     dragStore: DragStore;
     activeSlot: SlotSelection | null;
     onSlotClick: (slot: SlotSelection | null) => void;
+    /** Removes a card from the ✕ button. The builder passes one that offers
+     *  Undo; without it the card is simply removed. */
+    onRemoveCard?: (cardId: string) => void;
 }
 
-export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotClick }: Props) {
+export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotClick, onRemoveCard }: Props) {
     const { slotMap, starterSlots, bullpenSlots, benchSlots,
             removeCard, swapSlots, addToSlot } = teamStore;
+    const removeFromButton = onRemoveCard ?? removeCard;
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -183,7 +187,7 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                                 className="mobile-ctl-x"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    removeCard(slot.card.id);
+                                                    removeFromButton(slot.card.id);
                                                 }}
                                                 aria-label="Remove from rotation"
                                             >✕</button>
@@ -223,7 +227,7 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                     className="mobile-ctl-x"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        removeCard(slot.card.id);
+                                        removeFromButton(slot.card.id);
                                     }}
                                     aria-label="Remove from bullpen"
                                 >✕</button>
