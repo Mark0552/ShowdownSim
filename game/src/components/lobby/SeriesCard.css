@@ -282,12 +282,12 @@
     .series-game-status { font-size: 9px; padding: 2px 6px; }
     .series-game-host { font-size: 10px; }
 
-    /* Per-game row reflows: drop the desktop 4-col grid (160 / 1fr / 40 /
-       40) and use a 3-col grid (player / score / mark) so the row fits on
-       a 393px viewport. Pitcher line moves to its own line below the
-       player name via flex-direction: column on the player cell. */
+    /* Per-game row: the same four cells as desktop (player / probable
+       starter / score / winner mark), with the fixed 160px player column
+       traded for two equal shares so both names get real width on a
+       393px viewport and the score and mark stay on one line. */
     .series-game-row {
-        grid-template-columns: 1fr 50px 28px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px 30px;
         gap: 6px;
         font-size: 12px;
     }
