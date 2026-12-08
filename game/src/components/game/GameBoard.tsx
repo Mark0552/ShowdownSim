@@ -703,7 +703,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         setDisplayPersistedResult(persistedResult);
     }, [diceAnimating, pitchThisAtBat, persistedResult]);
 
-    // Track the halfInning we observed at the LAST roll routing. The server
+    // Track the halfInning as of the previous state update. The server
     // can flip halfInning in the same state update as the roll that caused
     // the 3rd out (a swing strikeout, a DP that's the 3rd out, a throw-out
     // at home, a caught-stealing, etc.) — by the time this effect runs,
@@ -754,6 +754,16 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         // so they're already current at this point. Including them would
         // force re-runs on every render for no benefit.
     }, [rollKey, myRole]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // prevHalfInningRef has to follow EVERY half change, not only the ones
+    // that arrive with a roll: a K icon or a declined icon prompt can make
+    // the third out with no new roll, and the next half's first pitch would
+    // otherwise look like a roll that straddles a flip and be attributed to
+    // the half before it. Declared after the routing effect, which must
+    // still read the pre-flip half for the update that does the flipping.
+    useEffect(() => {
+        prevHalfInningRef.current = state.halfInning;
+    }, [state.halfInning]);
     // Icon-change soft freeze: when iconChangeSequence increments, freeze the
     // lineup/state for ~700ms so the user sees the icon-driven change before
     // the highlight jumps to the next batter. No dice re-spin.

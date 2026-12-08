@@ -207,6 +207,48 @@ describe('dice freeze', () => {
     });
 });
 
+describe('mobile sidebar after an icon decides the play', () => {
+    // Home fields the top of the 1st. The batter singles and the home
+    // pitcher's K icon is prompted.
+    const single = (outs: number) => makeState({
+        phase: 'result_icons', outs, lastRoll: 17, lastRollType: 'swing', lastPitchRoll: 4, lastPitchTotal: 8,
+        lastSwingRoll: 17, lastOutcome: 'S', rollSequence: 1,
+        iconPrompt: { team: 'home', availableIcons: [{ cardId: 'hP', icon: 'K', description: 'K: Override to Strikeout' }] },
+    });
+
+    it('routes the first pitch after a K-icon third out to the team now pitching', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(single(2))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+
+        // K for the third out: the half flips with no new roll.
+        const flipped = makeState({
+            halfInning: 'bottom', phase: 'pitch', outs: 0, lastRoll: 17, lastRollType: 'swing',
+            lastSwingRoll: 17, lastOutcome: 'SO', rollSequence: 1, iconChangeSequence: 1,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(flipped)} />);
+        act(() => { vi.advanceTimersByTime(700); });
+
+        // Away pitches the bottom half: for the home player that is the
+        // opponent's box (top), with the away pitcher's math.
+        const firstPitch = makeState({
+            halfInning: 'bottom', phase: 'swing', lastRoll: 15, lastRollType: 'pitch', lastPitchRoll: 15,
+            lastPitchTotal: 21, usedPitcherChart: true, rollSequence: 2, iconChangeSequence: 1,
+            awayTeam: team('a', { currentBatterIndex: 1, pitcher: pitcher('aP', { control: 6 }) }),
+            homeTeam: team('h', { lineup: SLOTS.map((slot, i) => hitter(`h${i + 1}`, slot, { onBase: 12 })) }),
+        });
+        rerender(<GameBoard {...boardProps(firstPitch)} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+
+        const oppBox = container.querySelector('.gb-m-side-top .gb-m-sb-roll');
+        expect(oppBox?.querySelector('.label')?.textContent).toBe('PITCH');
+        expect(oppBox?.querySelector('.eq')?.textContent).toBe('+ 6(C)');
+        expect(oppBox?.querySelector('.vs')?.textContent).toBe('vs OB 12');
+        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll')?.classList.contains('empty')).toBe(true);
+    });
+});
+
 describe('describeRoll', () => {
     // Top of the inning: away bats, home fields.
     const dp = { roll: 9, defenseTotal: 17, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' };
