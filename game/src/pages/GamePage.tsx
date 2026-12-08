@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { GameState, GameAction } from '../engine/gameEngine';
 import { computeRunnerMovements } from '../engine/movements';
-import { getGame, getMyRole } from '../lib/games';
+import { getGame, getMyRole, GAME_SERVER_URL } from '../lib/games';
 import {
     getSeries,
     ensureNextSeriesGame,
@@ -22,7 +22,6 @@ import type { GameRow, PlayerRole, SeriesRow } from '../types/game';
 import GameBoard from '../components/game/GameBoard';
 import './GamePage.css';
 
-const WS_URL = 'wss://showdownsim-production.up.railway.app';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000; // 1 second
 /** How long a sent action blocks further actions when the server never answers. */
@@ -138,7 +137,7 @@ export default function GamePage({ gameId, onBack }: Props) {
         reconnectTimerRef.current = null;
         clearPongTimer();
 
-        const ws = new WebSocket(WS_URL);
+        const ws = new WebSocket(GAME_SERVER_URL);
         wsRef.current = ws;
 
         ws.onopen = () => {

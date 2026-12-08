@@ -3,6 +3,14 @@ import { getUsername, getUser } from './auth';
 import type { GameMode, GameRow, PlayerRole } from '../types/game';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
+/**
+ * WebSocket endpoint of the game server (server/index.js). Defaults to the
+ * production deployment; set VITE_WS_URL (e.g. ws://localhost:3001 in
+ * game/.env.local) to play against a locally running server.
+ */
+export const GAME_SERVER_URL: string = import.meta.env.VITE_WS_URL
+    || 'wss://showdownsim-production.up.railway.app';
+
 export async function createGame(password?: string, mode: GameMode = 'lineup'): Promise<GameRow> {
     const user = await getUser();
     if (!user) throw new Error('Not logged in');

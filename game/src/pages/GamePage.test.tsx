@@ -46,6 +46,7 @@ vi.mock('../lib/supabase', () => {
 });
 
 vi.mock('../lib/games', () => ({
+    GAME_SERVER_URL: 'ws://game-server.test',
     getGame: vi.fn(),
     getMyRole: (game: GameRow, userId: string) =>
         game.home_user_id === userId ? 'home' : game.away_user_id === userId ? 'away' : null,
@@ -384,6 +385,20 @@ describe('GamePage own connection', () => {
 });
 
 describe('GamePage socket lifecycle', () => {
+    it('connects to the configured game server and joins with the player\'s lineup', async () => {
+        const row = gameRow({ state: { homeLineup: { slots: ['mine'] }, awayLineup: { slots: ['theirs'] } } });
+        const { ws } = await mountInGame(row);
+
+        expect(ws.url).toBe('ws://game-server.test');
+        expect(ws.sentOfType('join_game')).toEqual([{
+            type: 'join_game',
+            gameId: 'g1',
+            userId: 'home-id',
+            role: 'home',
+            lineupData: { slots: ['mine'] },
+        }]);
+    });
+
     it('keeps the socket and does not re-run the join when the game ends', async () => {
         const { ws } = await mountInGame(gameRow());
         expect(getGame).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /**
  * Recording stand-in for the Supabase query builder. Every call made on a
@@ -57,6 +57,25 @@ const filtersOn = (q: RecordedQuery, column: string) =>
 beforeEach(() => {
     db.state.queries = [];
     db.state.respond = () => ({ data: [], error: null });
+});
+
+describe('GAME_SERVER_URL', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.resetModules();
+    });
+
+    it('defaults to the production game server', async () => {
+        const { GAME_SERVER_URL } = await import('./games');
+        expect(GAME_SERVER_URL).toBe('wss://showdownsim-production.up.railway.app');
+    });
+
+    it('can be pointed at another server with VITE_WS_URL', async () => {
+        vi.stubEnv('VITE_WS_URL', 'ws://localhost:3001');
+        vi.resetModules();
+        const { GAME_SERVER_URL } = await import('./games');
+        expect(GAME_SERVER_URL).toBe('ws://localhost:3001');
+    });
 });
 
 describe('getMyGames', () => {
