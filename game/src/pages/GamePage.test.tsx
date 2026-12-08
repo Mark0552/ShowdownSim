@@ -222,12 +222,12 @@ describe('GamePage series record', () => {
     });
 });
 
-describe('GamePage server errors', () => {
+describe('GamePage server replies', () => {
     it('keeps the board and shows a transient message when the server rejects an action', async () => {
         const { ws } = await mountInGame(gameRow());
         vi.useFakeTimers();
 
-        act(() => ws.receive({ type: 'error', message: 'Not your turn. Waiting for away team.' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Not your turn. Waiting for away team.' }));
 
         expect(screen.getByTestId('board')).toBeTruthy();
         expect(screen.getByText('Not your turn. Waiting for away team.')).toBeTruthy();
@@ -250,6 +250,36 @@ describe('GamePage server errors', () => {
         expect(screen.getByText('Missing gameId, userId, or role')).toBeTruthy();
         expect(screen.getByText('Back to Lobby')).toBeTruthy();
     });
+
+    it('ends the session on an error once the board is up', async () => {
+        const { ws, onBack } = await mountInGame(gameRow());
+
+        act(() => ws.receive({ type: 'error', message: 'That action could not be processed.' }));
+
+        expect(screen.queryByTestId('board')).toBeNull();
+        expect(screen.getByText('That action could not be processed.')).toBeTruthy();
+        expect(ws.readyState).toBe(FakeWebSocket.CLOSED);
+        fireEvent.click(screen.getByText('Back to Lobby'));
+        expect(onBack).toHaveBeenCalled();
+    });
+
+    it('stops reconnecting once another tab has taken the seat', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+
+        act(() => ws.receive({ type: 'error', message: 'This game was opened in another tab or device.' }));
+        expect(screen.getByText('This game was opened in another tab or device.')).toBeTruthy();
+
+        // Neither the socket closing nor the usual recovery triggers bring
+        // this tab back: it would take the seat from the other one.
+        act(() => ws.drop());
+        act(() => { window.dispatchEvent(new Event('online')); });
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+
+        expect(FakeWebSocket.instances).toHaveLength(1);
+        expect(ws.sentOfType('join_game')).toHaveLength(1);
+    });
 });
 
 describe('GamePage action sending', () => {
@@ -269,10 +299,29 @@ describe('GamePage action sending', () => {
         const { ws } = await mountInGame(gameRow());
 
         fireEvent.click(screen.getByText('act'));
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
         fireEvent.click(screen.getByText('act'));
 
         expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+
+    it('holds actions on a new socket until the server has seated it', async () => {
+        // The server answers an action from a socket it has not seated yet
+        // with an error, which ends the session.
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+        act(() => ws.drop());
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        const next = FakeWebSocket.instances[1];
+        act(() => next.open());
+
+        fireEvent.click(screen.getByText('act'));
+        expect(next.sentOfType('action')).toHaveLength(0);
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+
+        act(() => next.receive({ type: 'joined', gameId: 'g1', role: 'home', players: 2 }));
+        fireEvent.click(screen.getByText('act'));
+        expect(next.sentOfType('action')).toHaveLength(1);
     });
 
     it('unlocks on its own when the server never answers', async () => {
@@ -349,12 +398,12 @@ describe('GamePage opponent presence', () => {
         vi.useFakeTimers();
         fireEvent.click(screen.getByText('act'));
 
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
         expect(ws.sentOfType('join_game')).toHaveLength(2);
 
         // A second rejection right away does not start a join loop.
         fireEvent.click(screen.getByText('act'));
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
         expect(ws.sentOfType('join_game')).toHaveLength(2);
     });
 
@@ -362,7 +411,7 @@ describe('GamePage opponent presence', () => {
         const { ws } = await mountInGame(gameRow());
         act(() => ws.receive({ type: 'player_left', userId: 'away-id' }));
 
-        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        act(() => ws.receive({ type: 'action_rejected', message: 'Waiting for opponent to reconnect' }));
 
         expect(ws.sentOfType('join_game')).toHaveLength(1);
     });
