@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
-import Scoreboard, { visibleInnings } from './Scoreboard';
+import Scoreboard, { svgTeamLabel, visibleInnings } from './Scoreboard';
 import { makeTeam } from './panelTestFixtures';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
@@ -24,6 +24,21 @@ describe('visibleInnings', () => {
     it('follows the frozen display inning, not the live inning count', () => {
         // Live state already reached the 10th; the board is still showing the 9th.
         expect(visibleInnings(range(10), 9)).toEqual(range(9));
+    });
+});
+
+describe('team names', () => {
+    it('desktop: cuts a long name with an ellipsis, not mid-word', () => {
+        expect(svgTeamLabel('skipper_joe')).toBe('SKIPPER_J\u2026');
+        expect(svgTeamLabel('the_big_unit_51')).toBe('THE_BIG_U\u2026');
+        expect(svgTeamLabel('Small Ball')).toBe('SMALL BALL');
+    });
+
+    it('mobile: keeps the whole name for CSS to cut, with the full name on hover', () => {
+        const { container } = render(<Scoreboard layout="html" {...extraInningsProps()} awayName="the_big_unit_51" />);
+        const name = container.querySelector('tbody tr td.team-col .gb-m-sb-team');
+        expect(name?.textContent).toBe('THE_BIG_UNIT_51');
+        expect(name?.getAttribute('title')).toBe('the_big_unit_51');
     });
 });
 

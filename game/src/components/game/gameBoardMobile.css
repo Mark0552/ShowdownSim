@@ -532,7 +532,7 @@
 /* Pixel widths: TEAM keeps the most room (long usernames truncate
    with ellipsis), inning columns + R are narrowed to free horizontal
    space for OUTS + menu button on the right of the row. */
-.gb-m-sb-table th.team-col { width: 76px; }
+.gb-m-sb-table th.team-col { width: auto; }
 .gb-m-sb-table th.r-col    { width: 22px; }
 .gb-m-sb-table th:not(.team-col):not(.r-col) { width: 20px; }
 
@@ -572,7 +572,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     line-height: 1.1;
-    max-width: 0; /* needed for ellipsis inside table-layout: fixed */
+}
+/* The team name's width lives on this block span rather than on the cell:
+   the table is width: auto, so table-layout: fixed falls back to the auto
+   algorithm, where a cell's max-width is ignored (Safari) or collapses the
+   column to nothing (Chromium's max-width: 0 shrinks it to one letter). A
+   fixed-width block is the column's min-content width in every engine. */
+.gb-m-sb-team {
+    display: block;
+    width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .gb-m-sb-table th.r-col {
