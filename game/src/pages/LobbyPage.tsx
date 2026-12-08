@@ -44,6 +44,31 @@ function seriesLabel(g: GameRow, seriesById: Record<string, SeriesRow>): string 
     return bestOf ? `Best of ${bestOf}` : 'Series';
 }
 
+const STATUS_LABEL: Record<string, string> = {
+    waiting: 'Waiting for opponent',
+    lineup_select: 'Lineup select',
+    drafting: 'Drafting',
+    setting_lineup: 'Setting lineups',
+    in_progress: 'In progress',
+    finished: 'Final',
+};
+
+/**
+ * One status line for a My Games row. A live game reads from my side —
+ * "Bot 4 · You 2, knuckles 0" — instead of an away-home score I would
+ * have to map myself onto.
+ */
+function gameStatusLine(game: GameRow, role: 'home' | 'away' | null): string {
+    const st = game.state;
+    if (game.status === 'in_progress' && st?.inning && role) {
+        const me = role === 'home' ? st.score?.home : st.score?.away;
+        const them = role === 'home' ? st.score?.away : st.score?.home;
+        const oppName = (role === 'home' ? game.away_username : game.home_username) || 'Opponent';
+        return `${st.halfInning === 'top' ? 'Top' : 'Bot'} ${st.inning} · You ${me ?? 0}, ${oppName} ${them ?? 0}`;
+    }
+    return STATUS_LABEL[game.status] ?? game.status.replace(/_/g, ' ');
+}
+
 export default function LobbyPage({ onBack, onGameStart }: Props) {
     const [openGames, setOpenGames] = useState<GameRow[]>([]);
     const [myGames, setMyGames] = useState<GameRow[]>([]);
@@ -695,14 +720,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                                         : `vs ${game.away_username || 'Away'}`
                                                                 }
                                                             </span>
-                                                            <span className={`game-status status-${game.status}`}>{game.status === 'in_progress' && game.state?.inning
-                                                                ? `${game.state.halfInning === 'top' ? '▲' : '▼'}${game.state.inning} | ${game.state.score?.away ?? 0} - ${game.state.score?.home ?? 0}`
-                                                                : game.status.replace('_', ' ')}</span>
-                                                            {game.status === 'in_progress' && game.state?.score && (
-                                                                <span className="game-role-hint" style={{ fontSize: '11px', color: '#6a8aba' }}>
-                                                                    ({role === 'home' ? 'Home' : 'Away'})
-                                                                </span>
-                                                            )}
+                                                            <span className={`game-status status-${game.status}`}>{gameStatusLine(game, role)}</span>
                                                         </div>
                                                         <div className="game-actions">
                                                             <button className="game-resume" onClick={() => handleResumeGame(game)}>

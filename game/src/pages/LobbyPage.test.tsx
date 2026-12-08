@@ -127,6 +127,21 @@ describe('LobbyPage: choosing a lineup', () => {
     });
 });
 
+describe('LobbyPage: my standalone games', () => {
+    it('reads a live game from my side of the score', async () => {
+        vi.mocked(getMyGames).mockResolvedValue([game({
+            status: 'in_progress',
+            home_user_id: 'host', home_username: 'knuckles',
+            away_user_id: 'me', away_username: 'me',
+            state: { inning: 4, halfInning: 'bottom', score: { away: 2, home: 0 } },
+        })]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+
+        expect(await screen.findByText('Bot 4 · You 2, knuckles 0')).toBeTruthy();
+        expect(screen.queryByText('(Away)')).toBeNull();
+    });
+});
+
 describe('LobbyPage: before a draft', () => {
     it('says who picks first and calls neither player "Selecting"', async () => {
         const joined = game({
