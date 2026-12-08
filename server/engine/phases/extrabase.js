@@ -264,8 +264,10 @@ export function handleExtraBaseThrow(state, action) {
         fieldingTeam = addPitcherStat(fieldingTeam, fieldingTeam.pitcher.cardId, 'r', totalRunsThisPlay);
     }
 
-    // Re-apply updated bases/score/teams
-    newState = { ...newState, bases, score: newScore, [fieldingSide]: fieldingTeam, [battingSide]: battingTeam, gameLog: [...newState.gameLog, ...logs] };
+    // Re-apply updated bases/score/teams. `logs` holds every line of this
+    // play, so rebuild the log from the pre-play state rather than appending
+    // to newState.gameLog, which already has the lines pushed before the loop.
+    newState = { ...newState, bases, score: newScore, [fieldingSide]: fieldingTeam, [battingSide]: battingTeam, gameLog: [...state.gameLog, ...logs] };
 
     if (newScore.home !== state.score.home || newScore.away !== state.score.away) {
         newState = updateWLTracker(newState, state.score.home, state.score.away);
