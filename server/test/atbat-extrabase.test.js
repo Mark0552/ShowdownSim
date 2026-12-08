@@ -20,6 +20,14 @@ function singleWithTwoOn() {
     return { offer, batter, trail, lead };
 }
 
+const onBase = (state) => Object.values(state.bases).filter(Boolean);
+
+test('the trailing runner cannot be sent into a base the lead runner still holds', () => {
+    const { offer, trail } = singleWithTwoOn();
+    const after = act(offer, { type: 'SEND_RUNNERS', runnerIds: [trail.cardId] });
+    assert.equal(after, offer, 'the send is rejected and the offer stays open');
+});
+
 test('the lead runner can be sent alone and the trailing runner stays put', () => {
     const { offer, batter, trail, lead } = singleWithTwoOn();
     let state = act(offer, { type: 'SEND_RUNNERS', runnerIds: [lead.cardId] });
@@ -36,6 +44,22 @@ test('sending both runners moves each one base and loses nobody', () => {
     assert.equal(state.score.away, 1, 'the lead runner scores without a throw');
     assert.deepEqual(state.bases, { first: batter.cardId, second: null, third: trail.cardId });
     assert.equal(state.outs, 0);
+});
+
+test('on a fly-ball tag-up the runner on 2nd cannot go unless the runner on 3rd goes', () => {
+    const start = withRunners(plainGame(), { second: 5, third: 6 });
+    const trail = batterAt(start, 5);
+    const lead = batterAt(start, 6);
+    const offer = playOutcome(start, 'FB');
+    assert.equal(offer.phase, 'extra_base_offer');
+
+    assert.equal(act(offer, { type: 'SEND_RUNNERS', runnerIds: [trail.cardId] }), offer);
+
+    let state = act(offer, { type: 'SEND_RUNNERS', runnerIds: [trail.cardId, lead.cardId] });
+    state = act(state, { type: 'EXTRA_BASE_THROW', runnerId: lead.cardId }, [1]);
+    assert.equal(state.score.away, 1);
+    assert.deepEqual(onBase(state), [trail.cardId]);
+    assert.equal(state.bases.third, trail.cardId);
 });
 
 test('an extra-base throw is logged once', () => {

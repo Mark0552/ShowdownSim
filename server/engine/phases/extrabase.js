@@ -83,6 +83,16 @@ export function handleSendRunners(state, action) {
     const sent = eligible.filter(e => sentIds.includes(e.runnerId));
     if (sent.length === 0) return handleHoldRunners(state);
 
+    // A runner cannot take a base that is still occupied: the runner ahead
+    // of him has to be sent too, otherwise the throw handler would write
+    // him over that runner.
+    const sentRunnerIds = new Set(sent.map(e => e.runnerId));
+    const blocked = sent.some(e => {
+        const occupant = e.toBase === 'home' ? null : state.bases[e.toBase];
+        return occupant && !sentRunnerIds.has(occupant);
+    });
+    if (blocked) return state;
+
     const logs = sent.map(r => `${r.runnerName} sent for ${r.toBase}`);
     return { ...state, phase: 'extra_base', extraBaseEligible: sent, gameLog: [...state.gameLog, ...logs] };
 }
