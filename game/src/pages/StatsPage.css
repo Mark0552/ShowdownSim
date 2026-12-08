@@ -48,7 +48,7 @@
 .stats-tab {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 14px;
     font-weight: 600;
     padding: 10px 20px;
@@ -68,7 +68,7 @@
 }
 
 .stats-loading, .stats-empty {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 14px;
     text-align: center;
     padding: 40px 0;
@@ -182,7 +182,7 @@
 
 .stats-record-pct {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    color: var(--text-muted);
+    color: var(--text-dim);
     margin-left: 4px;
 }
 
@@ -203,7 +203,7 @@
 }
 
 .stats-standalone-date {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     min-width: 90px;
@@ -241,7 +241,7 @@
 .stats-career-tab {
     background: var(--bg-card);
     border: 1px solid var(--border);
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     font-weight: 600;
     padding: 8px 18px;
@@ -323,7 +323,7 @@
 }
 
 .stats-game-modal-date {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     font-weight: 400;
 }
@@ -355,7 +355,7 @@
 .stats-game-modal-tab {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     font-weight: 600;
     padding: 8px 18px;

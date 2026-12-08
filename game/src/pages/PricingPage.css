@@ -69,7 +69,7 @@
 .pricing-tab {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     font-weight: 600;
     padding: 8px 18px;
@@ -97,7 +97,7 @@
 }
 
 .pricing-fit-summary b { color: var(--text); }
-.pricing-fit-note { color: var(--text-muted); font-style: italic; }
+.pricing-fit-note { color: var(--text-dim); font-style: italic; }
 
 .pricing-layout {
     display: grid;
@@ -135,7 +135,7 @@
 
 .pricing-coef-sub {
     margin: 0 0 10px 0;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 11px;
     font-style: italic;
 }
