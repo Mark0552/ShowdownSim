@@ -1,7 +1,7 @@
 import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from 'react';
 import type { Card } from '../types/cards';
 import type { Team } from '../types/team';
-import { REQUIRED_SLOT_KEYS } from '../types/team';
+import { REQUIRED_SLOT_KEYS, STARTER_SLOT_DEFS } from '../types/team';
 import type { TeamStore } from '../store/teamStore';
 import type { DragStore } from '../store/dragStore';
 import { getEligibleSlots } from '../store/dragStore';
@@ -58,6 +58,21 @@ function slotKeyFor(slot: SlotSelection, card: Card): string {
             return 'bench';
     }
 }
+
+/** The slot's name as its card shows it (2B, SP3, Bullpen, Bench), used
+ *  alike by the "Picking for" banner and the toasts. */
+function slotLabelOf(slot: SlotSelection): string {
+    switch (slot.type) {
+        case 'field': return slot.filterPos;
+        case 'starter': return STARTER_SLOT_DEFS.find(d => d.key === slot.slotKey)?.label ?? slot.slotKey;
+        case 'bullpen': return 'Bullpen';
+        case 'bench': return 'Bench';
+    }
+}
+
+/** Phone layout: touch input, so hints say "tap" rather than "click". */
+const isPhoneLayout = () =>
+    typeof window !== 'undefined' && !!window.matchMedia?.('(max-width: 899px)').matches;
 
 /** Everything Save would store, as a string that is equal for the same
  *  roster however it was reached (edits reorder the slots array). */
@@ -177,7 +192,9 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         // instead of silently no-op'ing (the silent no-op was the
         // single biggest "what's happening?" mobile gripe).
         if (!activeSlot) {
-            showToast('Tap a slot first, then pick a card to fill it.', null);
+            showToast(isPhoneLayout()
+                ? 'Tap a slot first, then pick a card to fill it.'
+                : 'Select a slot first, or drag the card onto one.', null);
             return;
         }
         // Snapshot pre-add team for Undo. JSON round-trip is safe — the
@@ -187,11 +204,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
 
         // Build a human-readable slot label up front (activeSlot will be
         // cleared by the end of this function).
-        const slotName =
-            activeSlot.type === 'field' ? activeSlot.filterPos
-            : activeSlot.type === 'starter' ? activeSlot.slotKey.replace('-', ' ')
-            : activeSlot.type === 'bullpen' ? 'Bullpen'
-            : 'Bench';
+        const slotName = slotLabelOf(activeSlot);
 
         // The catalog is filtered to the active slot, but check the placement
         // itself rather than trust whatever was on screen when the tap landed.
@@ -200,9 +213,12 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             showToast(`${card.name} isn't eligible for ${slotName}.`, null);
             return;
         }
+        const displaced = REQUIRED_SLOT_KEYS.includes(slotKey) ? teamStore.slotMap.get(slotKey) : undefined;
         teamStore.addToSlot(card, slotKey);
         setActiveSlot(null);
-        showToast(`Added ${card.name} to ${slotName}`, snapshot);
+        showToast(displaced && displaced.card.id !== card.id
+            ? `${card.name} replaced ${displaced.card.name} at ${slotName}`
+            : `Added ${card.name} to ${slotName}`, snapshot);
     }, [activeSlot, teamStore, showToast]);
 
     // Removing a card (its ✕, or dragging it off the roster) is as easy to
@@ -239,13 +255,14 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         });
     }, []);
 
-    const slotLabel = activeSlot
-        ? pickingFirstBase ? 'Picking for: 1B (any hitter; fielding penalty if not a 1B)'
-        : activeSlot.type === 'field' ? `Picking for: ${activeSlot.filterPos}`
-        : activeSlot.type === 'starter' ? `Picking: ${activeSlot.slotKey.replace('-', ' ')}`
-        : activeSlot.type === 'bullpen' ? 'Picking: Reliever / Closer'
-        : 'Picking: Bench Player'
-        : null;
+    // A filled lineup or rotation slot is being replaced, not filled.
+    const replacing = activeSlot && 'slotKey' in activeSlot ? teamStore.slotMap.get(activeSlot.slotKey) : undefined;
+    const slotLabel = !activeSlot ? null
+        : replacing ? `Replacing ${replacing.card.name} (${slotLabelOf(activeSlot)})`
+        : pickingFirstBase ? 'Picking for 1B (any hitter; fielding penalty if not a 1B)'
+        : activeSlot.type === 'bullpen' ? 'Picking for the bullpen (RP / CL)'
+        : activeSlot.type === 'bench' ? 'Picking for the bench'
+        : `Picking for ${slotLabelOf(activeSlot)}`;
 
     const emptyMessage = !activeSlot ? undefined
         : activeSlot.type === 'field' ? `No ${activeSlot.filterPos} cards match these filters.`

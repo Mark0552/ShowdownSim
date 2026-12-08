@@ -111,6 +111,10 @@
     color: var(--text-dim);
 }
 
+/* Empty-slot hint in the input's own words: click or drag on desktop,
+   tap on the phone (RosterPanel uses the same classes). */
+.fill-hint-touch { display: none; }
+
 /* A legal out-of-position first baseman: a fielding penalty, amber.
    Sits on the image's top corner so it never covers the position label. */
 .lineup-penalty {
@@ -182,6 +186,8 @@
        +40px chrome for label/text. */
     .lineup-card.empty { min-height: calc(var(--card-h) + 50px); padding-bottom: 4px; }
     .lineup-empty { font-size: 12px; }
+    .fill-hint-touch { display: inline; }
+    .fill-hint-mouse { display: none; }
     .lineup-order {
         width: 22px;
         height: 22px;

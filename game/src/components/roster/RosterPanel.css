@@ -88,6 +88,9 @@
     color: var(--text-dim);
 }
 
+/* Empty-slot hint: click/drop on desktop, tap on the phone (as LineupBar). */
+.fill-hint-touch { display: none; }
+
 /* Mobile-only controls — hidden on desktop where drag-and-drop covers
    the same ops. */
 .rp-mobile-ctl { display: none; }
@@ -106,6 +109,8 @@
     .rp-card.empty { min-height: 64px; }
     .rp-h-extra { display: none; }
     .rp-card-empty { font-size: 12px; }
+    .fill-hint-touch { display: inline; }
+    .fill-hint-mouse { display: none; }
 
     /* Rotation cards reserve space at the bottom for the up / down bar
        (LineupBar.css styles the buttons); the bullpen has no arrows. */

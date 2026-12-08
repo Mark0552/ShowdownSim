@@ -221,7 +221,7 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                                     </div>
                                 </>
                             ) : (
-                                <div className="lineup-empty">{isDropTarget ? 'Drop here' : 'Tap\nto fill'}</div>
+                                <div className="lineup-empty">{isDropTarget ? 'Drop here' : <><span className="fill-hint-touch">Tap to fill</span><span className="fill-hint-mouse">Click or drop a card</span></>}</div>
                             )}
                         </div>
                     );

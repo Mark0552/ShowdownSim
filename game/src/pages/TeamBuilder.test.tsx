@@ -199,6 +199,31 @@ describe('header and slot status', () => {
     });
 });
 
+describe('slot wording', () => {
+    test('the banner and the toast name a rotation slot as it is labelled', () => {
+        const { one, all, catalogTile } = renderBuilder();
+        fireEvent.click(all('.rp-card.empty')[2]);
+        expect(one('.tb-slot-banner').textContent).toContain('Picking for SP3');
+        fireEvent.click(catalogTile('Ace'));
+        expect(one('.tb-toast-msg').textContent).toBe('Added Ace to SP3');
+    });
+
+    test('picking a filled slot says who is being replaced, and the toast says it happened', () => {
+        const newShortstop = hitter('New Shortstop', 'SS');
+        const { one, lineupSlot, catalogTile } = renderBuilder([add(SS_A, 'SS')], [SS_A, newShortstop]);
+        fireEvent.click(lineupSlot('SS'));
+        expect(one('.tb-slot-banner').textContent).toContain('Replacing Shortstop A (SS)');
+        fireEvent.click(catalogTile('New Shortstop'));
+        expect(one('.tb-toast-msg').textContent).toBe('New Shortstop replaced Shortstop A at SS');
+    });
+
+    test('a card clicked with no slot selected says how to place it with a mouse', () => {
+        const { one, catalogTile } = renderBuilder();
+        fireEvent.click(catalogTile('Ace'));
+        expect(one('.tb-toast-msg').textContent).toBe('Select a slot first, or drag the card onto one.');
+    });
+});
+
 describe('saving', () => {
     test('a hitter tapped into a filled lineup slot is saved with that batting spot', async () => {
         const newShortstop = hitter('New Shortstop', 'SS');

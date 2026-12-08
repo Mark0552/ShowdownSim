@@ -205,7 +205,7 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                         </div>
                                     </>
                                 ) : (
-                                    <div className="rp-card-empty">{isDropTarget ? 'Drop here' : 'Tap\nto fill'}</div>
+                                    <div className="rp-card-empty">{isDropTarget ? 'Drop here' : <><span className="fill-hint-touch">Tap to fill</span><span className="fill-hint-mouse">Click or drop a card</span></>}</div>
                                 )}
                             </div>
                         );
