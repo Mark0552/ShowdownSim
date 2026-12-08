@@ -71,6 +71,30 @@ test("the offense cannot trigger the defense's RP icon on its own turn", () => {
     assert.equal(act(state, { type: 'USE_ICON', cardId: pitcherOf(state).cardId, icon: 'RP' }), state);
 });
 
+test('RP from the pre-pitch menu still gives the offense its bunt decision', () => {
+    const state = defenseSub({ runners: { first: 5 }, pitcherIcons: ['RP'] });
+    const cardId = pitcherOf(state).cardId;
+    const viaSkip = act(state, { type: 'SKIP_SUB' });
+    assert.equal(viaSkip.phase, 'bunt_decision');
+
+    const viaRp = act(state, { type: 'USE_ICON', cardId, icon: 'RP' });
+    assert.equal(viaRp.phase, 'bunt_decision');
+    assert.equal(viaRp.controlModifier, 3);
+
+    // The bonus is still there for the pitch once the offense declines to bunt.
+    const pitch = act(act(viaRp, { type: 'SKIP_BUNT' }), { type: 'ROLL_PITCH' }, [10]);
+    assert.equal(pitch.lastPitchTotal, 10 + pitcherOf(state).control + 3 - pitch.fatiguePenalty);
+});
+
+test('RP goes straight to the pitch when no bunt is possible, and stays there if already pitching', () => {
+    const state = defenseSub({ pitcherIcons: ['RP'] });
+    const cardId = pitcherOf(state).cardId;
+    assert.equal(act(state, { type: 'USE_ICON', cardId, icon: 'RP' }).phase, 'pitch');
+
+    const pitching = skipToPitch(defenseSub({ runners: { first: 5 }, pitcherIcons: ['RP'] }));
+    assert.equal(act(pitching, { type: 'USE_ICON', cardId, icon: 'RP' }).phase, 'pitch');
+});
+
 // ---------------------------------------------------------------------------
 // SB icon
 // ---------------------------------------------------------------------------

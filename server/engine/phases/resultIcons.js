@@ -4,7 +4,7 @@
 
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { applyResult } from './baserunning.js';
-import { enterPreAtBat } from './substitutions.js';
+import { enterPreAtBat, handleSkipSub } from './substitutions.js';
 import { addBatterStat } from '../stats.js';
 
 /** Bump iconChangeSequence so the client briefly freezes the lineup highlight
@@ -193,13 +193,16 @@ function useRpIcon(state, cardId) {
     if (!playerHasIcon(pitcher, 'RP') || !canUseIcon(state[fieldingSide], pitcher.cardId, 'RP')) return state;
 
     const team = recordIconUse(state[fieldingSide], pitcher.cardId, 'RP');
-    return {
+    const activated = {
         ...state, [fieldingSide]: team,
         controlModifier: (state.controlModifier || 0) + 3,
         rpActiveInning: state.inning,
         rpActiveTeam: state.halfInning === 'top' ? 'home' : 'away',
         rpActivePitcherId: pitcher.cardId,
         gameLog: [...state.gameLog, `RP icon: +3 control for this inning`],
-        phase: 'pitch', subPhaseStep: null,
     };
+    // From the defense's pre-pitch menu the icon ends that menu the way
+    // SKIP_SUB does, so the offense still gets its bunt decision. Used in
+    // the pitch phase it changes nothing but the control.
+    return state.phase === 'defense_sub' ? handleSkipSub(activated) : activated;
 }
