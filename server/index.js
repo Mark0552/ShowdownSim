@@ -743,35 +743,6 @@ function settingLineupView(state, role) {
     return view;
 }
 
-/**
- * Rebuild a validated lineup submission from server data. The submission
- * decides only what the set-lineup screen lets a player change: fielding
- * positions, batting order and rotation order. Every card comes from the
- * card pool and the starter/bench split from the draft, so a modified client
- * can neither alter a card's stats nor start a hitter it drafted to the
- * bench at a fifth of the cost.
- */
-function canonicalDraftLineup(submitted, current, draftTeam, cards) {
-    const byId = new Map(cards.map(card => [card.id, card]));
-    const benchIds = new Set(draftTeam.benchHitters);
-    const slots = submitted.slots.map((slot) => {
-        const card = byId.get(slot.card.id);
-        const onBench = slot.assignedPosition === 'bench';
-        if (card.type === 'hitter' && onBench !== benchIds.has(card.id)) {
-            throw new Error(onBench
-                ? `${card.name} was drafted as a starter and cannot be moved to the bench`
-                : `${card.name} was drafted to the bench and cannot start`);
-        }
-        return {
-            card,
-            assignedPosition: slot.assignedPosition,
-            battingOrder: slot.battingOrder ?? null,
-            isBackup: onBench,
-        };
-    });
-    return { ...current, slots };
-}
-
 function fetchGameRow(gameId) {
     return dbRead(`game ${gameId}`, () => supabase
         .from('games')
@@ -961,12 +932,12 @@ function handleDraftAction(ws, action, userId, room) {
             rejectAction(ws, 'Lineup already submitted');
             return;
         }
-        const cards = getAllCards();
-        const draftTeam = room.state.draft[role];
+        // The validator returns the lineup rebuilt from the server's own
+        // data: cards from the pool, starter or bench from the draft. Only
+        // positions, batting order and rotation order are the submission's.
         let lineup;
         try {
-            const validated = validateSubmittedLineup(action.lineup, draftTeam, cards);
-            lineup = canonicalDraftLineup(validated, room.state[lineupKey], draftTeam, cards);
+            lineup = validateSubmittedLineup(action.lineup, room.state.draft[role], getAllCards());
         } catch (e) {
             send(ws, { type: 'error', message: e.message });
             return;
