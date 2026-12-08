@@ -432,7 +432,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const pickNumber = draftState.pickIndex + 1;
 
     return (
-        <div className="draft-page">
+        <div className="draft-page picking">
             <div className="draft-header">
                 <button className="draft-back" onClick={onBack}>&larr; Leave Draft</button>
                 <div className="draft-pick-indicator">
@@ -458,6 +458,13 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 
             <div className="draft-body">
                 <div className="draft-pool">
+                    {/* Phones: the header scrolls away with the page, so whose
+                        pick it is and my budget stay pinned above the filters. */}
+                    <div className={`draft-pool-status ${isMyTurn ? 'my-turn' : 'opp-turn'}`} aria-hidden="true">
+                        <strong>{isMyTurn ? 'Your pick' : "Opponent's pick"}</strong>
+                        <span>Pick {Math.min(pickNumber, totalPicks)}/{totalPicks}</span>
+                        <span>{myTeam!.pointsRemaining.toLocaleString()} pts left</span>
+                    </div>
                     <FilterBar
                         filters={filters}
                         options={filterOptions}

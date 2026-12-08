@@ -145,9 +145,30 @@
 .draft-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    align-content: start;
     gap: 8px;
     overflow-y: auto;
     padding-right: 4px;
+}
+
+/* Phone-only status strip (see the mobile block). */
+.draft-pool-status { display: none; }
+
+/* Desktop picking screen: one viewport tall, so the header (turn, budgets)
+   and the filter bar stay put while the pool grid and the sidebar scroll
+   on their own. */
+@media (min-width: 900px) {
+    .draft-page.picking {
+        height: 100vh;
+        padding-bottom: 16px;
+    }
+    .draft-page.picking .draft-body {
+        overflow: hidden;
+        grid-template-rows: minmax(0, 1fr);
+    }
+    .draft-page.picking .draft-grid { flex: 1; min-height: 0; }
+    .draft-page.picking .draft-sidebar { min-height: 0; }
+    .draft-page.picking .draft-history { flex: none; }
 }
 .draft-card {
     background: var(--bg-card);
@@ -626,6 +647,29 @@
     .draft-roster-mini.mine { order: 1; }
     .draft-pool { order: 2; }
     .draft-roster-mini.opp { order: 3; }
+
+    /* Turn + budget pinned above the (already sticky) filter bar while the
+       pool scrolls. 32px tall; the filter bar sticks right under it. */
+    .draft-pool-status {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        height: 32px;
+        margin-bottom: -12px; /* the pool's gap; the filter bar sits flush */
+        padding: 0 10px;
+        background: var(--bg-primary);
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--text-dim);
+    }
+    .draft-pool-status strong { text-transform: uppercase; letter-spacing: 0.5px; }
+    .draft-pool-status.my-turn strong { color: #4ade80; }
+    .draft-pool-status.opp-turn strong { color: #e94560; }
+    .draft-pool-status span:last-child { margin-left: auto; color: var(--text); font-weight: 600; }
+    .draft-pool .filter-bar { top: 32px; }
     .draft-history { order: 4; max-height: 220px; }
 
     /* Roster mini: names as wrapping chips, so a part-filled roster is a
