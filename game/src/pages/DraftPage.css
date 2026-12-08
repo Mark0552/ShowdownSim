@@ -747,21 +747,40 @@
     }
 
     /* ---------- Set Lineup Screen ----------
-     * The 3 drag-drop rows already use overflow-x: auto so cards scroll
-     * horizontally on narrow viewports — works fine. Slot cards just
-     * need a touch more padding and the section sizing tightens. */
+     * Each row wraps into a grid (9 slots = 5 + 4, like AlignmentEditor's
+     * field grid; the rotation is 4 across) instead of scrolling sideways,
+     * so a picked card and every place it can go are on screen together. */
     .setlineup-body { padding: 6px 2px 12px; gap: 14px; }
-    .setlineup-section { padding: 12px 14px; }
+    .setlineup-section { padding: 12px 10px; }
     .setlineup-section h3 { font-size: 12px; margin-bottom: 10px; }
 
-    .setlineup-drag-row { gap: 8px; padding-bottom: 6px; }
-    .setlineup-slot {
-        flex: 0 0 96px;
-        padding: 5px;
+    .setlineup-drag-row {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 6px;
+        overflow: visible;
+        padding-bottom: 0;
     }
-    .setlineup-slot-label { font-size: 11px; }
-    .setlineup-slot-card img { width: 80px; }
-    .setlineup-slot-name { max-width: 80px; font-size: 10px; }
+    .setlineup-drag-row.rot { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .setlineup-slot {
+        flex: none;
+        min-width: 0;
+        padding: 4px 3px;
+    }
+    .setlineup-slot-label { font-size: 10px; }
+    .setlineup-slot-card { width: 100%; }
+    .setlineup-slot-card img { width: 100%; }
+    /* Names get two lines rather than an ellipsis at this width. */
+    .setlineup-slot-name {
+        max-width: 100%;
+        font-size: 10px;
+        line-height: 1.15;
+        white-space: normal;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        min-height: 2.3em;
+    }
     .setlineup-slot-empty { padding: 32px 0; font-size: 10px; }
 
     .setlineup-thumb { width: 30px; height: 42px; }

@@ -1054,6 +1054,7 @@ function SetLineupScreen({
 
                 <DragRow
                     title="Starting Rotation"
+                    className="rot"
                     subtitle="Tap a starter to pick, then tap another slot to swap. Drag also works on desktop."
                 >
                     {rotationOrdered.map(s => (
@@ -1119,12 +1120,14 @@ function SetLineupScreen({
     );
 }
 
-function DragRow({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
+function DragRow({ title, subtitle, className, children }: {
+    title: string; subtitle?: string; className?: string; children: React.ReactNode;
+}) {
     return (
         <section className="setlineup-section">
             <h3>{title}</h3>
             {subtitle && <p className="setlineup-subtitle">{subtitle}</p>}
-            <div className="setlineup-drag-row">{children}</div>
+            <div className={`setlineup-drag-row ${className ?? ''}`}>{children}</div>
         </section>
     );
 }
