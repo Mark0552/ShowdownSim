@@ -161,3 +161,48 @@ test('keys beyond the nine slots are ignored', () => {
     assert.ok(!after.homeTeam.lineup.some(p => p.cardId === out.cardId));
     assert.deepEqual(after.homeTeam.lineup.map(p => p.assignedPosition).sort(), [...FIELD_SLOTS].sort());
 });
+
+// ---------------------------------------------------------------------------
+// Where substitutes bat
+// ---------------------------------------------------------------------------
+
+/** Home bats DH first and 1B last, so batting order and slot order disagree. */
+const DH_LEADS_OFF = ['DH', 'C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', '1B'];
+
+test('two substitutes each bat where the player they replaced did', () => {
+    const scene = defenseScene({ order: DH_LEADS_OFF });
+    const [newDh, newFirst] = scene.homeTeam.bench;
+    const oldDh = bySlot(scene.homeTeam, 'DH');
+    const oldFirst = bySlot(scene.homeTeam, '1B');
+    assert.equal(battingIndex(scene.homeTeam, oldDh.cardId), 0);
+    assert.equal(battingIndex(scene.homeTeam, oldFirst.cardId), 8);
+
+    const alignment = { ...alignmentOf(scene.homeTeam), DH: newDh.cardId, '1B': newFirst.cardId };
+    const after = act(scene, { type: 'DEFENSE_SETUP_COMMIT', alignment });
+
+    assert.equal(battingIndex(after.homeTeam, newDh.cardId), 0, 'the new DH leads off like the old one');
+    assert.equal(battingIndex(after.homeTeam, newFirst.cardId), 8, 'the new first baseman bats last');
+});
+
+test('a substitute who takes a moved player\'s position bats for the player who left', () => {
+    // The catcher and the DH leave. The new catcher replaces the catcher; the
+    // other substitute goes to 1B while the first baseman moves to DH, so he
+    // is in for the DH and bats in the DH's spot.
+    const catcher = findCard(nativeAt('C'), 'hitter');
+    const utility = findCard(c => c.type === 'hitter' && c.id !== catcher.id && c.name !== catcher.name, 'hitter');
+    const scene = defenseScene({ order: DH_LEADS_OFF, bench: [catcher, utility] });
+    const home = scene.homeTeam;
+    const newCatcher = home.bench.find(p => p.cardId === catcher.id);
+    const other = home.bench.find(p => p.cardId === utility.id);
+    const oldCatcher = bySlot(home, 'C');
+    const oldDh = bySlot(home, 'DH');
+    const first = bySlot(home, '1B');
+
+    const alignment = { ...alignmentOf(home), C: newCatcher.cardId, '1B': other.cardId, DH: first.cardId };
+    const after = act(scene, { type: 'DEFENSE_SETUP_COMMIT', alignment });
+
+    assert.equal(battingIndex(after.homeTeam, newCatcher.cardId), battingIndex(home, oldCatcher.cardId));
+    assert.equal(battingIndex(after.homeTeam, other.cardId), battingIndex(home, oldDh.cardId));
+    assert.equal(battingIndex(after.homeTeam, first.cardId), battingIndex(home, first.cardId), 'the mover keeps his spot');
+    assert.equal(after.homeTeam.currentBatterIndex, home.currentBatterIndex);
+});

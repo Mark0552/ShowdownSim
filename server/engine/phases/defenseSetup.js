@@ -142,16 +142,11 @@ export function handleDefenseSetupCommit(state, action) {
         }
     }
 
-    // Build the new lineup PRESERVING batting order. The old lineup array is
-    // ordered by batting slot; we walk it in order and produce a 9-element
-    // array where index = batting position. Players who survive keep their
-    // batting position (with updated field assignment). Subbed-out players
-    // hand their batting position to the subbed-in players in canonical
-    // slot order (the order alignment lists them).
-    //
-    // BUG WAS: iterating ALL_SLOTS produced an array whose index meant
-    // field-slot rather than batting-position, so state.currentBatterIndex
-    // ended up pointing at the wrong player after a defensive sub.
+    // Build the new lineup PRESERVING batting order. The lineup array is
+    // ordered by batting spot (index = batting position, which is what
+    // currentBatterIndex points into), so we walk the old one in order.
+    // Players who stay keep their spot, with the new field assignment. A
+    // player who leaves hands his spot to the substitute who is in for him.
     const applySlot = (card, slotKey) => {
         const updated = { ...card };
         updated.assignedPosition = slotKey;
@@ -162,19 +157,36 @@ export function handleDefenseSetupCommit(state, action) {
         updated.arm = isCatcher ? raw : 0;
         return updated;
     };
-    // Subbed-in players in canonical alignment order — used to fill the
-    // batting slots vacated by subbed-out players, in the order they appear.
     const subbedIn = ALL_SLOTS
         .map(s => alignment[s])
-        .filter(cardId => cardId && !oldLineupIds.has(cardId));
-    let subInIdx = 0;
+        .filter(cardId => !oldLineupIds.has(cardId));
+    // Who each substitute is in for. Start from the position he takes and
+    // follow it back through anyone who only moved: he took the first
+    // baseman's position, the first baseman took the DH's, the DH left the
+    // game, so he is in for the DH. Pairing by position keeps a multi-player
+    // change from quietly swapping batting spots (a double switch).
+    const oldCardAt = new Map(oldLineup.map(p => [p.assignedPosition, p.cardId]));
+    const subFor = new Map();
+    // Substitutes that cannot be traced to a departing player. That needs an
+    // old lineup whose slots do not line up one to one; they take whatever
+    // spots are left, in slot order.
+    const untraced = [];
+    for (const cardId of subbedIn) {
+        let replaced = oldCardAt.get(slotOfCard.get(cardId));
+        for (let hops = 0; slotOfCard.has(replaced) && hops < ALL_SLOTS.length; hops++) {
+            replaced = oldCardAt.get(slotOfCard.get(replaced));
+        }
+        const left = replaced !== undefined && !slotOfCard.has(replaced);
+        if (left && !subFor.has(replaced)) subFor.set(replaced, cardId);
+        else untraced.push(cardId);
+    }
     const newLineup = oldLineup.map(oldPlayer => {
         if (slotOfCard.has(oldPlayer.cardId)) {
             // Same player keeps their batting slot, possibly at a new position.
             return applySlot(oldPlayer, slotOfCard.get(oldPlayer.cardId));
         }
-        // Subbed out — next subbed-in card takes this batting slot.
-        const newCardId = subbedIn[subInIdx++];
+        const newCardId = subFor.get(oldPlayer.cardId) ?? untraced.shift();
+        subFor.delete(oldPlayer.cardId); // each substitute enters once
         return applySlot(byId.get(newCardId), slotOfCard.get(newCardId));
     });
 
