@@ -13,7 +13,7 @@
 
 import assert from 'node:assert/strict';
 import { processAction, initializeGame, allCards, HOME, AWAY } from './helpers.js';
-import { legalActions, checkInvariants, mulberry32, randomLineup, STEAL_STRICT } from './atbat-fuzz.js';
+import { legalActions, checkInvariants, newTracker, mulberry32, randomLineup, STEAL_STRICT } from './atbat-fuzz.js';
 import { __setRollQueue, __rollQueueLength } from '../engine/dice.js';
 import { validPossible, cardCanPlaySlotNatively } from '../engine/defense.js';
 import { computeFieldingTotals, getFieldingFromSlot } from '../engine/fielding.js';
@@ -203,13 +203,7 @@ export function playGameWithSubs(seed, options = {}) {
     let state = initializeGame(lineupWithBench(rand), lineupWithBench(rand), HOME, AWAY);
     const initialHitters = {};
     for (const key of ['homeTeam', 'awayTeam']) initialHitters[key] = state[key].lineup.length + state[key].bench.length;
-    // The shape checkInvariants keeps its running totals in (see newTracker
-    // in atbat-fuzz.js, which is not exported).
-    const tracker = {
-        orderOffset: { homeTeam: 0, awayTeam: 0 },
-        outsInField: { homeTeam: 0, awayTeam: 0 },
-        responsible: {},
-    };
+    const tracker = newTracker();
     let actions = 0;
 
     try {

@@ -265,7 +265,8 @@ const mod9 = (n) => ((n % 9) + 9) % 9;
 /** Phases in which the batter's plate appearance is recorded but the order has not moved on yet. */
 const BETWEEN_PA_AND_ADVANCE = new Set(['extra_base_offer', 'extra_base']);
 
-function newTracker() {
+/** The running totals checkInvariants keeps across one game. */
+export function newTracker() {
     return {
         // (batting-order index − plate appearances) mod 9 per team; stays 0
         // as long as the order moves exactly one spot per plate appearance.
