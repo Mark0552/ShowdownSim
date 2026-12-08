@@ -159,6 +159,24 @@ describe.each(LAYOUTS)('extra-base throw G buttons (%s)', (layout) => {
     });
 });
 
+describe.each(LAYOUTS)('result icon prompt (%s)', (layout) => {
+    const prompt = makeState({
+        phase: 'result_icons', lastOutcome: 'S',
+        iconPrompt: { team: 'home', availableIcons: [{ cardId: 'hP', icon: 'K', description: 'K: Override to Strikeout' }] },
+    });
+
+    it('names the icon and says what it does', () => {
+        const { texts, find, onAction } = renderActions(prompt, layout, 'home');
+        expect(texts).toEqual(['USE K ICON | Override to Strikeout', 'DECLINE | Keep S']);
+        const useK = find('USE K ICON')!.el;
+        // Icons are blue on both boards.
+        if (layout === 'svg') expect(useK.querySelector('rect')?.getAttribute('fill')).toBe('#60a5fa');
+        else expect(useK.classList.contains('gb-m-act-btn-blue')).toBe(true);
+        useK.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'USE_ICON', cardId: 'hP', icon: 'K' });
+    });
+});
+
 describe('button colours mean the same on both boards', () => {
     // red rolls dice, green is an offensive choice, purple a defensive one,
     // blue uses an icon, gold opens a substitution picker, gray skips.

@@ -155,6 +155,17 @@ function stackedRows(gRows: number) {
     return { labelY: mainY - 6, mainY, gY, gPitch, gH: gPitch - 4 };
 }
 
+/** Button text for a result-icon choice. The server describes each icon as
+ *  "K: Override to Strikeout"; the button names the icon and keeps the
+ *  explanation as its sub-line, where a bare "K" said nothing. */
+export function iconChoiceText(icon: string, description: string): { label: string; sub: string } {
+    const colon = description.indexOf(':');
+    return {
+        label: `USE ${icon} ICON`,
+        sub: colon >= 0 ? description.slice(colon + 1).trim() : description,
+    };
+}
+
 /** One compact blue "USE G" button (desktop) — blue like every icon. The math line is dropped when
  *  the row has been tightened below two lines' height. */
 function GSubButton({ x, y, w, h, title, math, onClick }: {
@@ -373,17 +384,22 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
             case 'result_icons': {
                 if (!state.iconPrompt) return null;
                 const icons = state.iconPrompt.availableIcons;
+                const outcomeName = state.lastOutcome ? (outcomeNames[state.lastOutcome] || state.lastOutcome) : null;
                 return (
                     <div className="gb-m-actions">
                         <div className="gb-m-actions-label">
-                            {state.lastOutcome ? `Result: ${outcomeNames[state.lastOutcome] || state.lastOutcome}` : 'Icon Decision'}
+                            {outcomeName ? `Result: ${outcomeName}` : 'Icon Decision'}
                         </div>
                         <MainGrid>
-                            {icons.map((ic, i) => (
-                                <MobileBtn key={`ic-${i}`} label={ic.description.split(':')[0]} color="blue"
-                                    onClick={() => onAction({ type: 'USE_ICON', cardId: ic.cardId, icon: ic.icon })}/>
-                            ))}
-                            <MobileBtn label="DECLINE" color="gray" onClick={() => onAction({ type: 'SKIP_ICONS' })}/>
+                            {icons.map((ic, i) => {
+                                const text = iconChoiceText(ic.icon, ic.description);
+                                return (
+                                    <MobileBtn key={`ic-${i}`} label={text.label} sub={text.sub} color="blue"
+                                        onClick={() => onAction({ type: 'USE_ICON', cardId: ic.cardId, icon: ic.icon })}/>
+                                );
+                            })}
+                            <MobileBtn label="DECLINE" sub={outcomeName ? `Keep ${outcomeName}` : undefined} color="gray"
+                                onClick={() => onAction({ type: 'SKIP_ICONS' })}/>
                         </MainGrid>
                     </div>
                 );
@@ -908,40 +924,40 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 </g>
             )}
 
-            {/* Result icons phase: show icon buttons */}
-            {!state.isOver && isMyTurn && state.phase === 'result_icons' && state.iconPrompt && (
-                <g>
-                    <text x={CX} y={LABEL_Y} textAnchor="middle" fontSize="14" fill="#d4a018" fontWeight="normal" fontFamily="Arial">
-                        {state.lastOutcome ? `Result: ${outcomeNames[state.lastOutcome] || state.lastOutcome}` : 'Icon Decision'}
-                    </text>
-                    {(() => {
-                        const icons = state.iconPrompt.availableIcons;
-                        const btnW = 220;
-                        const skipW = 160;
-                        const gap = 12;
-                        const totalW = icons.length * btnW + skipW + icons.length * gap;
-                        let bx = CX - totalW / 2;
-                        return (
-                            <>
-                                {icons.map((ic, i) => {
-                                    const x = bx;
-                                    bx += btnW + gap;
-                                    return (
-                                        <g key={`icon-${i}`} className="roll-button" onClick={() => onAction({ type: 'USE_ICON', cardId: ic.cardId, icon: ic.icon })} cursor="pointer">
-                                            <rect x={x} y={ROW1} width={btnW} height={ROW1_H} rx="6" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
-                                            <text x={x + btnW / 2} y={ROW1 + 46} textAnchor="middle" fontSize="20" fill="#002" fontWeight="normal" fontFamily="Arial">{ic.description.split(':')[0]}</text>
-                                        </g>
-                                    );
-                                })}
-                                <g className="roll-button" onClick={() => onAction({ type: 'SKIP_ICONS' })} cursor="pointer">
-                                    <rect x={bx} y={ROW1} width={skipW} height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
-                                    <text x={bx + skipW / 2} y={ROW1 + 46} textAnchor="middle" fontSize="20" fill="#ccc" fontWeight="normal" fontFamily="Arial">DECLINE</text>
+            {/* Result icons phase: show icon buttons (blue, like every icon) */}
+            {!state.isOver && isMyTurn && state.phase === 'result_icons' && state.iconPrompt && (() => {
+                const outcomeName = state.lastOutcome ? (outcomeNames[state.lastOutcome] || state.lastOutcome) : null;
+                const icons = state.iconPrompt.availableIcons;
+                const btnW = 220;
+                const skipW = 180;
+                const gap = 12;
+                const totalW = icons.length * btnW + skipW + icons.length * gap;
+                let bx = CX - totalW / 2;
+                return (
+                    <g>
+                        <text x={CX} y={LABEL_Y} textAnchor="middle" fontSize="14" fill="#d4a018" fontWeight="normal" fontFamily="Arial">
+                            {outcomeName ? `Result: ${outcomeName}` : 'Icon Decision'}
+                        </text>
+                        {icons.map((ic, i) => {
+                            const x = bx;
+                            bx += btnW + gap;
+                            const text = iconChoiceText(ic.icon, ic.description);
+                            return (
+                                <g key={`icon-${i}`} className="roll-button" onClick={() => onAction({ type: 'USE_ICON', cardId: ic.cardId, icon: ic.icon })} cursor="pointer">
+                                    <rect x={x} y={ROW1} width={btnW} height={ROW1_H} rx="6" fill="#60a5fa" stroke="#93c5fd" strokeWidth="1.5"/>
+                                    <text x={x + btnW / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#002" fontWeight="normal" fontFamily="Impact">{text.label}</text>
+                                    <text x={x + btnW / 2} y={ROW1 + 58} textAnchor="middle" fontSize="14" fill="rgba(0,0,0,0.75)" fontFamily="Arial">{text.sub}</text>
                                 </g>
-                            </>
-                        );
-                    })()}
-                </g>
-            )}
+                            );
+                        })}
+                        <g className="roll-button" onClick={() => onAction({ type: 'SKIP_ICONS' })} cursor="pointer">
+                            <rect x={bx} y={ROW1} width={skipW} height={ROW1_H} rx="6" fill="#334155" stroke="#64748b" strokeWidth="1.5"/>
+                            <text x={bx + skipW / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="#ccc" fontWeight="normal" fontFamily="Impact">DECLINE</text>
+                            {outcomeName && <text x={bx + skipW / 2} y={ROW1 + 58} textAnchor="middle" fontSize="14" fill="rgba(255,255,255,0.7)" fontFamily="Arial">Keep {outcomeName}</text>}
+                        </g>
+                    </g>
+                );
+            })()}
 
             {/* Extra base offer phase: offense decides whether to send runners */}
             {!state.isOver && isMyTurn && state.phase === 'extra_base_offer' && state.extraBaseEligible && (
