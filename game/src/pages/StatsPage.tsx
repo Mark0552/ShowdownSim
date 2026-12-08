@@ -35,7 +35,10 @@ export default function StatsPage({ onBack }: Props) {
     // Card lookup for hover tooltip — cached load
     const [cardsList, setCardsList] = useState<Card[]>([]);
     const [hoveredCard, setHoveredCard] = useState<Card | null>(null);
-    useEffect(() => { loadCards().then(({ all }) => setCardsList(all)); }, []);
+    useEffect(() => {
+        // The pool only feeds the hover tooltips; without it the stats still show.
+        loadCards().then(({ all }) => setCardsList(all)).catch(() => {});
+    }, []);
     const cardsMap = useMemo(() => {
         const m = new Map<string, Card>();
         for (const c of cardsList) m.set(c.id, c);

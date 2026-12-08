@@ -22,6 +22,7 @@ vi.mock('../lib/stats', async (importOriginal) => ({
 import StatsPage from './StatsPage';
 import { getGame } from '../lib/games';
 import { getGameHistory, toHistoryGame } from '../lib/stats';
+import { loadCards } from '../data/cardData';
 
 /** A history row as getGameHistory returns it: summary state only. */
 const historyGame = toHistoryGame({
@@ -60,6 +61,13 @@ describe('StatsPage game history', () => {
 
         expect((await screen.findByTestId('box-score')).textContent).toBe('9 hitters');
         expect(getGame).toHaveBeenCalledWith('g1');
+    });
+
+    it('still lists the games when the card pool for its tooltips will not load', async () => {
+        vi.mocked(loadCards).mockRejectedValueOnce(new Error('Could not load hitters.json (HTTP 404)'));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        expect(await screen.findByText('W 5-2')).toBeTruthy();
     });
 
     it('says so when the full game cannot be loaded', async () => {

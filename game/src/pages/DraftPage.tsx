@@ -71,6 +71,9 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         loadCards().then(({ all }) => {
             setAllCards(all);
             setCardsLoaded(true);
+        }).catch((err) => {
+            console.error('Failed to load card data', err);
+            setError('Could not load the card data. Check your connection and try again.');
         });
     }, []);
 

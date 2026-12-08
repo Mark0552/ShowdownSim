@@ -14,6 +14,7 @@ import type { DraftState } from '../types/draft';
 import type { Team, RosterSlot } from '../types/team';
 import { buildSnakeOrder, emptyDraftTeam } from '../types/draft';
 import { getUser } from '../lib/auth';
+import { loadCards } from '../data/cardData';
 import DraftPage from './DraftPage';
 
 // ---------------------------------------------------------------------------
@@ -718,6 +719,17 @@ describe('connection', () => {
 
         fireEvent.click(screen.getByRole('button', { name: /Leave/ }));
         expect(onBack).toHaveBeenCalled();
+    });
+
+    test('a card pool that will not load is an error with a way back, not an endless wait', async () => {
+        vi.mocked(loadCards).mockRejectedValueOnce(new Error('Could not load hitters.json (HTTP 404)'));
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        render(<DraftPage gameId="game-1" onBack={onBack} onPlayStart={onPlayStart} />);
+
+        expect(await screen.findByText(/Could not load the card data/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Back to Lobby' }));
+        expect(onBack).toHaveBeenCalled();
+        logged.mockRestore();
     });
 
     test('failing to enter the draft at all shows the error with a way back', async () => {
