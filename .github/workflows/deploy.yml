@@ -18,7 +18,72 @@ env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
+  # Gate for the deploy: nothing is built or published unless the type check
+  # and every test suite pass.
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The client is built from simulation/*.json but the server validates
+      # draft picks against its own copy in server/data/. A card edited in only
+      # one place makes picks of that card fail server validation.
+      - name: Check card data copies match
+        run: |
+          status=0
+          for f in hitters.json pitchers.json; do
+            if ! cmp -s "simulation/$f" "server/data/$f"; then
+              echo "::error file=server/data/$f::server/data/$f differs from simulation/$f - copy simulation/$f over it"
+              status=1
+            fi
+          done
+          exit $status
+
+      - name: Install game dependencies
+        working-directory: game
+        run: npm ci
+
+      - name: Typecheck game
+        working-directory: game
+        run: npx tsc -p . --noEmit
+
+      - name: Test game
+        working-directory: game
+        run: npm run test:run
+
+      # Reported but not enforced: GameBoard.tsx calls hooks after an early
+      # return, so a blocking lint step would stop every deploy. Drop
+      # continue-on-error once `npm run lint` exits clean.
+      - name: Lint game
+        working-directory: game
+        continue-on-error: true
+        run: npm run lint
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Test server
+        working-directory: server
+        run: npm test
+
+      - name: Install simulation dependencies
+        working-directory: simulation
+        env:
+          # The tests never launch a browser; skip the ~170 MB Chromium download.
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+        run: npm ci
+
+      - name: Test simulation
+        working-directory: simulation
+        run: npm test
+
   build:
+    needs: verify
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
