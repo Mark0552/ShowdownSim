@@ -647,6 +647,32 @@ describe('mobile outcome line after a ground ball', () => {
     });
 });
 
+describe('mobile outcome line after an intentional walk', () => {
+    // Away bats in the top of the 1st; the previous batter doubled.
+    const outcomeLine = (c: HTMLElement) => c.querySelector('.gb-m-sb-result .outcome');
+    const doubled = makeState({
+        phase: 'defense_sub', lastRoll: 18, lastRollType: 'swing', lastPitchRoll: 3, lastPitchTotal: 7,
+        lastSwingRoll: 18, lastOutcome: 'DB', rollSequence: 2, bases: { first: null, second: 'a1', third: null },
+        awayTeam: team('a', { currentBatterIndex: 1 }),
+    });
+    const walked = (batter: number) => makeState({
+        phase: 'defense_sub', lastRoll: null, lastRollType: null, lastOutcome: 'IBB', rollSequence: 2,
+        bases: { first: `a${batter}`, second: 'a1', third: null },
+        awayTeam: team('a', { currentBatterIndex: batter }),
+    });
+
+    it.each([['away', 'good'], ['home', 'bad']] as const)('replaces the previous play for the %s player', (myRole, tint) => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(doubled, { myRole })} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(outcomeLine(container)?.textContent).toBe('DOUBLE');
+
+        rerender(<GameBoard {...boardProps(walked(2), { myRole })} />);
+        expect(outcomeLine(container)?.textContent).toBe('INTENTIONAL WALK');
+        expect(outcomeLine(container)?.classList.contains(tint)).toBe(true);
+    });
+});
+
 describe('card popup on a narrow screen', () => {
     // There the popup brings a full-screen backdrop, which lands under a
     // mouse pointer that is still on the card.

@@ -849,6 +849,18 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         if (result) setPersistedResult(result);
     }, [unrolledGbChoice]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // An intentional walk rolls nothing either (the server clears lastRoll),
+    // so without this the line kept the previous batter's result. Keyed on
+    // the batter it put on base, so back-to-back walks each count.
+    const ibbKey = state.lastOutcome === 'IBB' && state.lastRoll == null
+        ? `${state.halfInning}-${state.inning}-${battingTeam.currentBatterIndex}`
+        : null;
+    useEffect(() => {
+        if (!ibbKey) return;
+        const iWasBatting = (prevHalfInningRef.current === 'top') === (myRole === 'away');
+        setPersistedResult({ text: OUTCOME_NAMES.IBB, goodForMe: iWasBatting });
+    }, [ibbKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
     // prevHalfInningRef has to follow EVERY half change, not only the ones
     // that arrive with a roll: a K icon or a declined icon prompt can make
     // the third out with no new roll, and the next half's first pitch would
