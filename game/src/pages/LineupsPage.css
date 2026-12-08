@@ -84,6 +84,12 @@
 
 .lineup-item:hover { border-color: var(--accent-dim); }
 
+/* Left edge says the status at a glance: green ready, amber unfinished,
+   red for a lineup with something that has to change. */
+.lineup-item.status-ready { border-left: 4px solid var(--success); }
+.lineup-item.status-incomplete { border-left: 4px solid var(--warning); }
+.lineup-item.status-illegal { border-left: 4px solid var(--error); }
+
 .lineup-item-info {
     flex: 1;
     min-width: 0;
@@ -92,7 +98,41 @@
 .lineup-item-info h3 {
     font-size: 18px;
     margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 10px;
 }
+
+.lineup-item-name { min-width: 0; overflow-wrap: anywhere; }
+
+.lineup-status {
+    flex-shrink: 0;
+    padding: 2px 8px;
+    border: 1px solid currentColor;
+    border-radius: 10px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.lineup-status-ready { color: var(--success); }
+.lineup-status-incomplete { color: var(--warning); }
+.lineup-status-illegal { color: var(--error); }
+
+.lineup-item-issues {
+    list-style: none;
+    margin: 0 0 8px;
+    padding: 0;
+    color: var(--error);
+    font-size: 13px;
+    line-height: 1.4;
+}
+
+.lineup-item.status-incomplete .lineup-item-issues { color: var(--warning); }
+.lineup-item-issues-more { color: var(--text-dim); }
 
 .lineup-item-meta {
     display: flex;
@@ -197,15 +237,18 @@
         flex-direction: column;
         align-items: stretch;
         padding: 14px;
-        gap: 12px;
+        gap: 8px;
     }
     .lineup-item-info h3 { font-size: 16px; }
+    /* Players and points share a line; the date takes the next. */
     .lineup-item-meta {
-        flex-direction: column;
-        gap: 2px;
+        flex-wrap: wrap;
+        gap: 2px 12px;
         font-size: 12px;
         margin-bottom: 6px;
     }
+    .lineup-item-date { flex-basis: 100%; }
+    .lineup-item-issues { font-size: 12px; }
     .lineup-item-actions { gap: 10px; }
     .lineup-edit-btn,
     .lineup-copy-btn,

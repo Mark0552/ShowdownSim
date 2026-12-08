@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import type { HitterCard, PitcherCard, FieldPosition, PitcherRole } from '../types/cards';
 import type { RosterSlot, Team } from '../types/team';
-import { validateTeam } from './teamRules';
+import { validateTeam, lineupStatus } from './teamRules';
 
 function hitter(id: string, position: FieldPosition): HitterCard {
     return {
@@ -54,24 +54,54 @@ test('a complete, legal team is valid', () => {
     expect(validateTeam(validTeam())).toMatchObject({ valid: true, errors: [], playerCount: 20 });
 });
 
-test('each empty required slot is named the way the builder labels it', () => {
+test('the empty required slots are one issue, each named the way the builder labels it', () => {
     const team = validTeam();
     const without = (ids: string[]): Team => ({ ...team, slots: team.slots.filter(s => !ids.includes(s.card.id)) });
     expect(validateTeam(without(['sp-3', 'h-LF-RF-2', 'h-C'])).errors).toEqual([
         'Need exactly 20 players (have 17)',
+        'Empty slots: C, LF-RF, SP3',
+    ]);
+    expect(validateTeam(without(['h-C'])).errors).toEqual([
+        'Need exactly 20 players (have 19)',
         'Empty slot: C',
-        'Empty slot: LF-RF',
-        'Empty slot: SP3',
     ]);
 });
 
-test('two empty slots with the same label are one issue, not the same line twice', () => {
+test('two empty slots with the same label are counted, not named twice', () => {
     const team = validTeam();
     const slots = team.slots.filter(s => !['h-LF-RF-1', 'h-LF-RF-2'].includes(s.card.id));
     expect(validateTeam({ ...team, slots }).errors).toEqual([
         'Need exactly 20 players (have 18)',
-        'Empty slot: LF-RF (2)',
+        'Empty slots: LF-RF (2)',
     ]);
+});
+
+test('over the point cap says by how much', () => {
+    const team = validTeam();
+    // The team costs 1,680; a 4,310-point catcher instead of a 100-point one puts it 890 over.
+    const pricey = withSlot(team, 'h-C', { card: { ...team.slots.find(s => s.card.id === 'h-C')!.card, points: 4310 } });
+    expect(validateTeam(pricey).totalPoints).toBe(5890);
+    expect(validateTeam(pricey).errors).toEqual(['890 pts over the 5,000 cap']);
+});
+
+describe('lineup status', () => {
+    const team = validTeam();
+    const without = (ids: string[]): Team => ({ ...team, slots: team.slots.filter(s => !ids.includes(s.card.id)) });
+
+    test('a playable lineup is ready', () => {
+        expect(lineupStatus(team)).toBe('ready');
+    });
+
+    test('a roster that is only short of players is incomplete', () => {
+        expect(lineupStatus(without(['sp-3', 'h-C', 'bench-1']))).toBe('incomplete');
+        expect(lineupStatus({ ...team, slots: [] })).toBe('incomplete');
+    });
+
+    test('anything that adding players cannot fix makes it illegal, even while short', () => {
+        expect(lineupStatus(withSlot(team, 'rp-1', { assignedPosition: 'bench' }))).toBe('illegal');
+        const shortAndMisplaced = withSlot(without(['h-C']), 'rp-1', { assignedPosition: 'bench' });
+        expect(lineupStatus(shortAndMisplaced)).toBe('illegal');
+    });
 });
 
 describe('batting order', () => {

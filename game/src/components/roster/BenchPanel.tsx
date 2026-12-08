@@ -12,15 +12,22 @@ interface Props {
     dragStore: DragStore;
     activeSlot: SlotSelection | null;
     onSlotClick: (slot: SlotSelection | null) => void;
+    /** Removes a card from the ✕ button. The builder passes one that offers
+     *  Undo; without it the card is simply removed. */
+    onRemoveCard?: (cardId: string) => void;
 }
 
-export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotClick }: Props) {
+export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotClick, onRemoveCard }: Props) {
     const { benchSlots, bullpenSlots, removeCard, addToSlot } = teamStore;
+    const removeFromButton = onRemoveCard ?? removeCard;
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const remaining = 7 - bullpenSlots.length - benchSlots.length;
 
+    // The hover tooltip opens for a mouse pointer only (see onPointerEnter
+    // below). A tap on a phone also "hovers", and the tooltip it opened sat
+    // over the screen with no way to close it.
     const handleMouseEnter = (slot: RosterSlot) => {
         if (draggedCard) return;
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -81,24 +88,24 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
                         draggable
                         onDragStart={(e) => handleBenchDragStart(e, slot)}
                         onDragEnd={endDrag}
-                        onMouseEnter={() => handleMouseEnter(slot)}
-                        onMouseLeave={handleMouseLeave}
+                        onPointerEnter={(e) => e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                        onPointerLeave={handleMouseLeave}
                     >
-                        <img src={slot.card.imagePath} alt="" className="bench-img" draggable={false} />
-                        <span className="bench-name">{slot.card.name}</span>
-                        <span className="bench-pts">{getEffectivePoints(slot)}pt (1/5)</span>
-                        {/* Mobile-only ✕ remove. Bench has no slot identity so no
-                            reorder/replace controls. */}
-                        <div className="bench-mobile-ctl">
+                        <div className="bench-img-wrap">
+                            <img src={slot.card.imagePath} alt="" className="bench-img" draggable={false} />
+                            {/* Mobile-only remove, on the image's corner. Bench has no
+                                slot identity so no reorder/replace controls. */}
                             <button
                                 className="mobile-ctl-x"
                                 onClick={(e) => {
                                     e.stopPropagation();
-                                    removeCard(slot.card.id);
+                                    removeFromButton(slot.card.id);
                                 }}
                                 aria-label="Remove from bench"
                             >✕</button>
                         </div>
+                        <span className="bench-name">{slot.card.name}</span>
+                        <span className="bench-pts">{getEffectivePoints(slot)}pt (1/5)</span>
                     </div>
                 ))}
                 {remaining > 0 && (

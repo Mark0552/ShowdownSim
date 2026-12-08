@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, fireEvent, waitFor } from '@testing-library/react';
+import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
+import { render, fireEvent, waitFor, act } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from '../types/cards';
 import type { RosterSlot } from '../types/team';
 import { useTeamStore, type TeamAction } from '../store/teamStore';
@@ -138,18 +138,17 @@ describe('lineup status', () => {
     test('an unfinished roster shows how many issues block play, and lists them on request', () => {
         const { one, all, container } = renderBuilder([add(SS_A, 'SS')]);
         const badge = one('.tb-issues-btn');
-        // 19 players short, plus the 12 required slots still empty; the two
-        // LF-RF slots share a label and a line.
-        expect(badge.textContent).toBe('12 issues');
+        // 19 players short, and the 12 required slots still empty on one
+        // line; the two LF-RF slots share a label and are counted.
+        expect(badge.textContent).toBe('2 issues');
         expect(container.querySelector('.tb-issues')).toBeNull();
 
         fireEvent.click(badge);
         const issues = all('.tb-issues li').map(li => li.textContent);
-        expect(issues).toHaveLength(12);
-        expect(issues).toContain('Need exactly 20 players (have 1)');
-        expect(issues).toContain('Empty slot: C');
-        expect(issues).toContain('Empty slot: LF-RF (2)');
-        expect(issues).not.toContain('Empty slot: SS');
+        expect(issues).toEqual([
+            'Need exactly 20 players (have 1)',
+            'Empty slots: C, 1B, 2B, 3B, LF-RF (2), CF, DH, SP1, SP2, SP3, SP4',
+        ]);
 
         fireEvent.click(badge);
         expect(container.querySelector('.tb-issues')).toBeNull();
@@ -172,6 +171,55 @@ describe('lineup status', () => {
         const { one, rosterCell } = renderBuilder(legalRoster());
         fireEvent.click(rosterCell('Backup 1').querySelector('.mobile-ctl-x')!);
         expect(one('.tb-issues-btn').textContent).toBe('1 issue');
+    });
+});
+
+describe('header and slot status', () => {
+    test('an unfinished roster count is amber, not an error', () => {
+        const { all } = renderBuilder([add(SS_A, 'SS')]);
+        const [players] = all('.header-stat');
+        expect(players.textContent).toBe('1 / 20 players');
+        expect(players.className).toContain('incomplete');
+        expect(players.className).not.toContain('over-cap');
+    });
+
+    test('over the cap, the points say by how much', () => {
+        const { all } = renderBuilder([add(hitter('Big Contract', 'SS', 5120), 'SS')]);
+        const points = all('.header-stat')[1];
+        expect(points.className).toContain('over-cap');
+        expect(points.textContent).toBe('5,120 / 5,000 pts (120 over)');
+    });
+
+    test('a hitter who cannot play the slot is marked illegal, not as a penalty', () => {
+        const { lineupSlot } = renderBuilder([add(hitter('Catcher Only', 'C'), 'SS')]);
+        const badge = lineupSlot('SS').querySelector('.lineup-penalty')!;
+        expect(badge.textContent).toBe('ILLEGAL');
+        expect(badge.className).toContain('illegal');
+    });
+});
+
+describe('slot wording', () => {
+    test('the banner and the toast name a rotation slot as it is labelled', () => {
+        const { one, all, catalogTile } = renderBuilder();
+        fireEvent.click(all('.rp-card.empty')[2]);
+        expect(one('.tb-slot-banner').textContent).toContain('Picking for SP3');
+        fireEvent.click(catalogTile('Ace'));
+        expect(one('.tb-toast-msg').textContent).toBe('Added Ace to SP3');
+    });
+
+    test('picking a filled slot says who is being replaced, and the toast says it happened', () => {
+        const newShortstop = hitter('New Shortstop', 'SS');
+        const { one, lineupSlot, catalogTile } = renderBuilder([add(SS_A, 'SS')], [SS_A, newShortstop]);
+        fireEvent.click(lineupSlot('SS'));
+        expect(one('.tb-slot-banner').textContent).toContain('Replacing Shortstop A (SS)');
+        fireEvent.click(catalogTile('New Shortstop'));
+        expect(one('.tb-toast-msg').textContent).toBe('New Shortstop replaced Shortstop A at SS');
+    });
+
+    test('a card clicked with no slot selected says how to place it with a mouse', () => {
+        const { one, catalogTile } = renderBuilder();
+        fireEvent.click(catalogTile('Ace'));
+        expect(one('.tb-toast-msg').textContent).toBe('Select a slot first, or drag the card onto one.');
     });
 });
 
@@ -218,6 +266,48 @@ describe('saving', () => {
             .map(s => s.assignedPosition);
         expect(byOrder).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'DH', 'CF']);
         expect(saved.lineupOrder).toEqual(byOrder);
+    });
+});
+
+describe('saving problems are shown in place', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    test('Save with no name asks for one in the name field', () => {
+        const prompt = vi.fn();
+        vi.stubGlobal('prompt', prompt);
+        vi.mocked(createLineup).mockClear();
+        const { one } = renderBuilder([add(SS_A, 'SS')]);
+        fireEvent.click(one('.save-btn'));
+        const input = one('.lineup-name-input') as HTMLInputElement;
+        expect(prompt).not.toHaveBeenCalled();
+        expect(createLineup).not.toHaveBeenCalled();
+        expect(input.className).toContain('missing');
+        expect(input.placeholder).toBe('Add a name to save');
+        expect(document.activeElement).toBe(input);
+
+        fireEvent.change(input, { target: { value: 'Opening Day' } });
+        expect(input.className).not.toContain('missing');
+    });
+
+    test('a failed save is reported under the header, not in an alert', async () => {
+        const alert = vi.fn();
+        vi.stubGlobal('alert', alert);
+        vi.mocked(createLineup).mockRejectedValueOnce(new Error('network down'));
+        const onBack = vi.fn();
+        const { one } = renderBuilder([add(SS_A, 'SS')], POOL, onBack);
+        fireEvent.change(one('.lineup-name-input'), { target: { value: 'Opening Day' } });
+        fireEvent.click(one('.save-btn'));
+        await waitFor(() => expect(one('.tb-save-error').textContent).toContain('Save failed: network down'));
+        expect(alert).not.toHaveBeenCalled();
+        expect(onBack).not.toHaveBeenCalled();
+    });
+
+    test('Save carries an unsaved-changes mark only after a change', () => {
+        const { one, catalogTile } = renderBuilder();
+        expect(one('.save-btn').className).not.toContain('unsaved');
+        fireEvent.click(one('.bench-card.empty'));
+        fireEvent.click(catalogTile('Bench Bat'));
+        expect(one('.save-btn').className).toContain('unsaved');
     });
 });
 
@@ -353,6 +443,75 @@ describe('catalog search', () => {
     });
 });
 
+describe('catalog scroll', () => {
+    // jsdom has no layout: place the card list 300px down the phone's
+    // scrolling catalog column, under a 50px slot banner.
+    const rect = (top: number, height = 0) =>
+        ({ top, height, bottom: top + height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    beforeEach(() => {
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+            const column = this.closest('.tb-catalog') as HTMLElement | null;
+            if (this.classList.contains('card-catalog')) return rect(300 - (column?.scrollTop ?? 0));
+            if (this.classList.contains('tb-slot-banner')) return rect(0, 50);
+            return rect(0);
+        });
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    test('picking a slot scrolls the column back up to the first result', () => {
+        const { one, lineupSlot } = renderBuilder();
+        const column = one('.tb-catalog');
+        column.scrollTop = 900;
+        fireEvent.click(lineupSlot('SS'));
+        expect(column.scrollTop).toBe(250);
+    });
+
+    test('a column scrolled only into the filters keeps its place', () => {
+        const { one } = renderBuilder();
+        const column = one('.tb-catalog');
+        column.scrollTop = 120;
+        fireEvent.change(one('.filter-search'), { target: { value: 'ace' } });
+        expect(column.scrollTop).toBe(120);
+    });
+});
+
+describe('no matching cards', () => {
+    test('an empty list says so and offers a reset', () => {
+        const { one, catalog, container } = renderBuilder();
+        fireEvent.change(one('.filter-search'), { target: { value: 'nobody by this name' } });
+        expect(catalog()).toEqual([]);
+        expect(one('.catalog-empty').textContent).toContain('No cards match these filters.');
+        fireEvent.click(one('.catalog-empty-reset'));
+        expect(catalog()).toHaveLength(POOL.length);
+        expect(container.querySelector('.catalog-empty')).toBeNull();
+    });
+
+    test('while filling a slot it names the slot, and the reset keeps the slot', () => {
+        const { one, catalog, lineupSlot, container } = renderBuilder();
+        fireEvent.click(lineupSlot('SS'));
+        fireEvent.change(one('.filter-search'), { target: { value: 'nobody by this name' } });
+        expect(one('.catalog-empty').textContent).toContain('No SS cards match these filters.');
+        fireEvent.click(one('.catalog-empty-reset'));
+        expect(container.querySelector('.tb-slot-banner')).not.toBeNull();
+        expect(catalog()).toEqual(['Shortstop A']);
+    });
+});
+
+describe('position filter while filling a slot', () => {
+    test('is locked for a field, rotation or bullpen slot and free for the bench', () => {
+        const { one, lineupSlot, all } = renderBuilder();
+        const position = () => one('.filter-bar select') as HTMLSelectElement;
+        expect(position().disabled).toBe(false);
+        fireEvent.click(lineupSlot('SS'));
+        expect(position().disabled).toBe(true);
+        expect(position().value).toBe('SS');
+        fireEvent.click(all('.rp-card.empty')[0]);
+        expect(position().disabled).toBe(true);
+        fireEvent.click(one('.bench-card.empty'));
+        expect(position().disabled).toBe(false);
+    });
+});
+
 describe('filling first base', () => {
     const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
     const SLUGGER = hitter('DH Slugger', 'DH', 400);
@@ -459,6 +618,51 @@ describe('dropping a card on a filled slot', () => {
         dropOn(lineupSlot('SS'), catalogTile('New Shortstop'));
         expect(roster().lineup).toEqual(['New Shortstop']);
         expect(container.querySelector('.tb-toast')).toBeNull();
+    });
+});
+
+describe('roster card tooltips', () => {
+    const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];
+    afterEach(() => { vi.useRealTimers(); });
+
+    test.each(['Shortstop A', 'Bench Bat', 'Ace', 'Setup Man'])('%s shows its tooltip to a mouse, not to a tap', (name) => {
+        vi.useFakeTimers();
+        const { rosterCell, container } = renderBuilder(setup);
+        fireEvent.pointerEnter(rosterCell(name), { pointerType: 'touch' });
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(container.querySelector('.card-tooltip')).toBeNull();
+
+        fireEvent.pointerEnter(rosterCell(name), { pointerType: 'mouse' });
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(container.querySelector('.card-tooltip')).not.toBeNull();
+        fireEvent.pointerLeave(rosterCell(name), { pointerType: 'mouse' });
+        expect(container.querySelector('.card-tooltip')).toBeNull();
+    });
+});
+
+describe('removing a card', () => {
+    const setup = [add(SS_A, 'SS'), add(BENCH_BAT, 'bench'), add(ACE, 'Starter-1'), add(SETUP_MAN, 'Reliever')];
+
+    test.each(['Shortstop A', 'Bench Bat', 'Ace', 'Setup Man'])('the ✕ on %s offers Undo', (name) => {
+        const { one, roster, rosterCell } = renderBuilder(setup);
+        const before = roster();
+        fireEvent.click(rosterCell(name).querySelector('.mobile-ctl-x')!);
+        expect(Object.values(roster()).flat()).not.toContain(name);
+        expect(one('.tb-toast-msg').textContent).toBe(`Removed ${name}`);
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster()).toEqual(before);
+    });
+
+    test('a card dragged off the roster can be put back', () => {
+        const { one, roster, rosterCell } = renderBuilder(setup);
+        const before = roster();
+        const dataTransfer = fakeDataTransfer();
+        fireEvent.dragStart(rosterCell('Ace'), { dataTransfer });
+        fireEvent.dragOver(one('.card-catalog'), { dataTransfer });
+        fireEvent.drop(one('.card-catalog'), { dataTransfer });
+        expect(roster().pitchers).toEqual(['Setup Man']);
+        fireEvent.click(one('.tb-toast-undo'));
+        expect(roster()).toEqual(before);
     });
 });
 

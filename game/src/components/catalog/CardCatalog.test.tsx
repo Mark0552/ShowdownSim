@@ -117,4 +117,18 @@ describe('catalog tiles', () => {
         expect(onAddCard).not.toHaveBeenCalled();
         expect(tile(container, 'A').getAttribute('draggable')).toBe('false');
     });
+
+    test('a new list starts at the top; a roster change keeps the scroll', () => {
+        const cards: Card[] = [hitter('A'), hitter('B')];
+        const roster = new Set<string>();
+        const { container, rerender } = render(
+            <CardCatalog cards={cards} rosterCardIds={roster} onAddCard={() => {}} dragStore={newDragStore()} />,
+        );
+        const list = container.querySelector<HTMLElement>('.card-catalog')!;
+        list.scrollTop = 300;
+        rerender(<CardCatalog cards={cards} rosterCardIds={new Set(['A'])} onAddCard={() => {}} dragStore={newDragStore()} />);
+        expect(list.scrollTop).toBe(300);
+        rerender(<CardCatalog cards={[cards[1]]} rosterCardIds={new Set(['A'])} onAddCard={() => {}} dragStore={newDragStore()} />);
+        expect(list.scrollTop).toBe(0);
+    });
 });

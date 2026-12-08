@@ -37,15 +37,20 @@
     transition: border-color 0.15s, opacity 0.15s;
 }
 
+/* Empty slots are drawn as a dashed outline at full strength. They used to
+   be the whole card at 30% opacity, which made "C / Tap to fill" nearly
+   unreadable and a new lineup look like blank panels; the hover that
+   restored them never happens on a phone. */
 .lineup-card.empty {
-    opacity: 0.3;
     min-height: calc(var(--card-h) + 40px);
     justify-content: center;
+    background: transparent;
+    border: 2px dashed var(--border);
 }
 
-.lineup-card.empty:hover { opacity: 1; border-color: var(--accent); }
-.lineup-card.active { border-color: var(--accent); background: var(--bg-hover); opacity: 1; }
-.lineup-card.drop-target { border-color: var(--success); opacity: 1; background: rgba(74, 222, 128, 0.1); }
+.lineup-card.empty:hover { border-color: var(--accent); }
+.lineup-card.active { border-color: var(--accent); border-style: solid; background: var(--bg-hover); opacity: 1; }
+.lineup-card.drop-target { border-color: var(--success); border-style: solid; opacity: 1; background: rgba(74, 222, 128, 0.1); }
 .lineup-card.filled:hover { border-color: var(--accent-dim); }
 .lineup-card.filled { cursor: grab; }
 .lineup-card.dragging { opacity: 0.3; }
@@ -68,9 +73,15 @@
 }
 
 .lineup-pos {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--accent);
+}
+
+/* Holds the image and, on the phone, the remove button on its corner. */
+.lineup-img-wrap {
+    position: relative;
+    line-height: 0;
 }
 
 .lineup-img {
@@ -81,7 +92,7 @@
 }
 
 .lineup-name {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -91,22 +102,27 @@
 }
 
 .lineup-pts {
-    font-size: 9px;
+    font-size: 11px;
     color: var(--text-dim);
 }
 
 .lineup-empty {
-    font-size: 10px;
-    color: var(--text-muted);
-    font-style: italic;
+    font-size: 12px;
+    color: var(--text-dim);
 }
 
+/* Empty-slot hint in the input's own words: click or drag on desktop,
+   tap on the phone (RosterPanel uses the same classes). */
+.fill-hint-touch { display: none; }
+
+/* A legal out-of-position first baseman: a fielding penalty, amber.
+   Sits on the image's top corner so it never covers the position label. */
 .lineup-penalty {
     position: absolute;
-    top: 4px;
-    right: 4px;
-    background: #dc2626;
-    color: white;
+    top: 24px;
+    right: 7px;
+    background: var(--warning);
+    color: #1a1a1a;
     padding: 2px 5px;
     border-radius: 3px;
     font-size: 9px;
@@ -115,10 +131,18 @@
     z-index: 1;
 }
 
-/* Mobile-only controls (←/→ reorder arrows + ✕ remove). Hidden on
+/* A hitter who may not play the slot at all: the lineup is not legal. */
+.lineup-penalty.illegal {
+    background: #dc2626;
+    color: white;
+}
+
+/* Mobile-only controls (←/→ reorder arrows, ✕ remove; the rotation,
+   bullpen and bench cards use the same button classes). Hidden on
    desktop where drag-and-drop covers the same operations. The TSX
    always renders these buttons; CSS controls visibility. */
-.lineup-mobile-ctl { display: none; }
+.lineup-mobile-ctl,
+.mobile-ctl-x { display: none; }
 
 /* Mobile (iOS Home Screen, portrait). */
 @media (max-width: 899px) {
@@ -153,7 +177,7 @@
        is implicit. Keeps the row visually tidy. */
     .lineup-slots::-webkit-scrollbar { display: none; }
 
-    .lineup-card { padding: 4px; padding-bottom: 36px; }
+    .lineup-card { padding: 4px; padding-bottom: 44px; }
     .lineup-pos { font-size: 11px; }
     .lineup-name { font-size: 11px; line-height: 1.25; }
     .lineup-pts { font-size: 10px; }
@@ -161,38 +185,39 @@
        reliably; --card-h on mobile is ~125px which is fine, but keep the
        +40px chrome for label/text. */
     .lineup-card.empty { min-height: calc(var(--card-h) + 50px); padding-bottom: 4px; }
-    .lineup-empty { font-size: 11px; }
+    .lineup-empty { font-size: 12px; }
+    .fill-hint-touch { display: inline; }
+    .fill-hint-mouse { display: none; }
     .lineup-order {
         width: 22px;
         height: 22px;
         font-size: 11px;
     }
 
-    /* Mobile controls bar at the bottom of each filled card: ←/→ reorder
-       buttons on the left, ✕ remove on the right. Inline-flex so they
-       sit in a row; absolute-positioned to the bottom so the card image
-       above isn't squeezed. */
+    /* Reorder bar at the bottom of each filled card: two arrows sharing
+       the card width (~40x36 each), absolute so the image isn't squeezed.
+       The remove button used to share this bar, 4px from an arrow at
+       ~19x26 per button; it now sits on the image's corner. */
     .lineup-card.filled .lineup-mobile-ctl {
         display: flex;
         position: absolute;
         left: 4px;
         right: 4px;
         bottom: 4px;
-        gap: 4px;
+        gap: 6px;
         z-index: 2;
     }
-    .mobile-ctl-arrow,
-    .mobile-ctl-x {
+    .mobile-ctl-arrow {
         flex: 1;
         background: rgba(0, 0, 0, 0.55);
         border: 1px solid var(--border);
         color: var(--text);
-        font-size: 14px;
+        font-size: 16px;
         font-weight: 700;
         padding: 0;
-        border-radius: 3px;
+        border-radius: 4px;
         cursor: pointer;
-        height: 28px;
+        height: 36px;
         line-height: 1;
         display: flex;
         align-items: center;
@@ -203,13 +228,29 @@
         opacity: 0.3;
         cursor: not-allowed;
     }
+    /* Remove: a ~30px dark disc with a red ring on the bottom-right corner
+       of the card image, inside a 40px tap area. */
     .mobile-ctl-x {
-        flex: 0 0 32px;
+        display: flex;
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        background: radial-gradient(circle, rgba(15, 25, 35, 0.88) 0 14px, rgba(248, 113, 113, 0.75) 14px 15.5px, transparent 16px);
         color: var(--error);
-        border-color: rgba(248, 113, 113, 0.5);
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        z-index: 2;
     }
     .mobile-ctl-x:active {
-        background: rgba(248, 113, 113, 0.25);
+        background: radial-gradient(circle, rgba(248, 113, 113, 0.5) 0 15.5px, transparent 16px);
     }
 }
 

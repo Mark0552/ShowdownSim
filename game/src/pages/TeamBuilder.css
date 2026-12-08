@@ -16,6 +16,10 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
+    /* The visible height where supported: in an iOS Safari tab 100vh is
+       the height with the browser bars hidden, so the bottom of the
+       lineup row sat under the toolbar. */
+    height: 100dvh;
     overflow: hidden;
 }
 
@@ -35,7 +39,17 @@
     gap: 8px;
 }
 
-.back-btn { font-size: 18px; padding: 4px 10px; }
+/* Same dark bordered look as the Lineups page "Back"; with no colours
+   set it was the browser's light-grey default, the only light control
+   in the UI. */
+.back-btn {
+    font-size: 18px;
+    padding: 4px 10px;
+    background: var(--bg-card);
+    color: var(--text-dim);
+}
+
+.back-btn:hover { border-color: var(--accent); color: var(--text); }
 
 .lineup-name-input {
     background: var(--bg-card);
@@ -51,6 +65,9 @@
 
 .lineup-name-input:focus { border-color: var(--accent); }
 .lineup-name-input::placeholder { color: var(--text-muted); font-weight: 400; }
+/* Save was pressed with no name: the field asks for one. */
+.lineup-name-input.missing { border-color: var(--warning); }
+.lineup-name-input.missing::placeholder { color: var(--warning); }
 
 .tb-header-stats {
     display: flex;
@@ -67,6 +84,7 @@
 }
 
 .header-stat.over-cap { color: var(--error); }
+.header-stat.incomplete { color: var(--warning); }
 .tb-header-stats .divider { color: var(--text-muted); }
 
 .header-btn {
@@ -85,6 +103,45 @@
 }
 
 .save-btn:hover { background: var(--accent-dim); }
+
+/* Unsaved changes: a dot on the Save button's corner (no width change,
+   the phone header row has no room to spare). */
+.save-btn { position: relative; }
+.save-btn.unsaved::after {
+    content: '';
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--warning);
+    border: 2px solid var(--bg-secondary);
+}
+
+.tb-save-error {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 20px;
+    background: rgba(248, 113, 113, 0.12);
+    border-bottom: 1px solid var(--error);
+    color: var(--error);
+    font-size: 13px;
+}
+
+.tb-save-error button {
+    background: none;
+    border: none;
+    color: var(--error);
+    font-size: 18px;
+    line-height: 1;
+    min-width: 32px;
+    min-height: 32px;
+    cursor: pointer;
+}
 
 .clear-btn {
     background: var(--bg-card);
@@ -191,16 +248,19 @@
 .tb-slot-banner button:hover { background: rgba(255,255,255,0.3); }
 
 /* ===== Toast =====
-   Floats above the builder UI, regardless of which region the user is
-   in (catalog / sidebar / lineup bar). Used to confirm an add with an
-   Undo escape hatch, and to hint when a user taps a catalog card with
-   no active slot. Fixed-position so it doesn't reflow the layout —
-   important on mobile where every pixel of vertical space matters. */
+   Confirms an add with an Undo escape hatch, and hints when a user taps a
+   catalog card with no active slot. It is a grid item placed in the
+   catalog's cell and aligned to its bottom edge, so on both layouts it
+   sits just above the lineup bar: as a fixed overlay it landed on the
+   lineup cards themselves, over the slot that had just been filled.
+   Overlapping the cell keeps it out of the layout flow. */
 .tb-toast {
-    position: fixed;
-    left: 50%;
-    bottom: 24px;
-    transform: translateX(-50%);
+    grid-column: 1;
+    grid-row: 1;
+    align-self: end;
+    justify-self: center;
+    position: relative;
+    margin: 0 8px 10px;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -212,14 +272,15 @@
     border-radius: 6px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
     font-size: 14px;
-    max-width: calc(100vw - 32px);
-    z-index: 1000;
+    max-width: calc(100% - 16px);
+    min-width: 0;
+    z-index: 20;
     animation: tb-toast-in 0.2s ease-out;
 }
 
 @keyframes tb-toast-in {
-    from { opacity: 0; transform: translate(-50%, 12px); }
-    to   { opacity: 1; transform: translate(-50%, 0); }
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: none; }
 }
 
 .tb-toast-msg {
@@ -305,7 +366,10 @@
     .header-btn { padding: 8px 12px; font-size: 13px; min-height: 40px; }
     /* The stats row is already full at phone widths; a longer Save label
        would push Clear onto a second line. */
-    .save-draft-word { display: none; }
+    .save-draft-word,
+    .tb-clear-word { display: none; }
+    /* Same reason: the issue list says by how much. */
+    .tb-over-amount { display: none; }
     .tb-issues { padding: 8px 12px 8px 30px; font-size: 12px; }
 
     /* Body: 2-column / 2-row grid identical in shape to desktop, just
@@ -324,11 +388,21 @@
         flex: 1;
         overflow: hidden;
     }
+    /* The catalog column scrolls as one: slot banner (sticky), filters,
+       then the cards. With the filter bar pinned and the cards scrolling
+       on their own, an opened "More filters" left no room for a single
+       result and pushed its own rules under the lineup bar out of reach.
+       Now the filters scroll away with the list and back with it. */
     .tb-catalog {
         grid-column: 1;
         grid-row: 1;
         border-right: 1px solid var(--border);
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
     }
+    .tb-catalog .filter-bar { position: static; }
+    .tb-catalog .card-catalog { flex: none; overflow: visible; }
     .tb-sidebar {
         grid-column: 2;
         grid-row: 1 / 3;
@@ -345,6 +419,27 @@
         overflow: hidden;
     }
 
+    /* While a slot is being filled the card list is what matters, and the
+       full-size lineup row took ~260px of a ~660px screen, leaving room
+       for one candidate. The row shrinks to position / name / points
+       (still tappable to switch slots) and comes back after the pick. */
+    .team-builder.picking .lineup-img-wrap,
+    .team-builder.picking .lineup-card .lineup-mobile-ctl { display: none; }
+    .team-builder.picking .lineup-card,
+    .team-builder.picking .lineup-card.empty {
+        min-height: 0;
+        padding-bottom: 4px;
+    }
+    /* Without the image the name sits right under the position label;
+       a smaller order badge tucked in the corner keeps clear of both. */
+    .team-builder.picking .lineup-order {
+        top: 2px;
+        left: 2px;
+        width: 16px;
+        height: 16px;
+        font-size: 9px;
+    }
+
     /* Slot banner sticks to the top of the catalog view so the user
        always sees what they're picking for as they scroll the card list. */
     .tb-slot-banner {
@@ -357,25 +452,34 @@
     }
     .tb-slot-banner button { padding: 6px 14px; min-height: 32px; font-size: 12px; }
 
-    /* Toast sits above the bottom lineup bar (which is roughly card-h +
-       padding ≈ 145px) so it doesn't obscure the slot row that the user
-       might be reading after an add. Tighter padding + smaller font
-       keep it readable but unobtrusive on a phone. */
+    /* Tighter padding + smaller font keep the toast readable but
+       unobtrusive on a phone; its buttons stay thumb-sized. */
     .tb-toast {
-        bottom: calc(var(--card-h) + 24px);
         font-size: 13px;
-        padding: 10px 12px;
-        gap: 8px;
-        max-width: calc(100vw - 20px);
+        padding: 6px 6px 6px 12px;
+        gap: 6px;
+        margin: 0 6px 8px;
+        max-width: calc(100% - 12px);
+    }
+    /* The catalog column is ~270px wide here: let the message take two
+       lines rather than cut "Added Jack Wilson to 2B" before the slot. */
+    .tb-toast-msg {
+        white-space: normal;
+        line-height: 1.25;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
     }
     .tb-toast-undo {
         padding: 6px 12px;
         font-size: 13px;
-        min-height: 32px;
+        min-height: 40px;
     }
     .tb-toast-dismiss {
         font-size: 20px;
         padding: 4px 8px;
-        min-height: 32px;
+        min-width: 40px;
+        min-height: 40px;
     }
 }

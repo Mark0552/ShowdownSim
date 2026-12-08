@@ -9,6 +9,10 @@ interface Props {
     rosterCardIds: Set<string>;
     onAddCard: (card: Card) => void;
     dragStore: DragStore;
+    /** What an empty list says, e.g. naming the slot being filled. */
+    emptyMessage?: string;
+    /** When given, an empty list offers a "Reset filters" button. */
+    onResetFilters?: () => void;
 }
 
 interface TileProps {
@@ -75,45 +79,45 @@ const CatalogTile = memo(function CatalogTile({ card, onRoster, onAdd, onDragSta
                         {card.icons.length > 0 && <span>{card.icons.join(' ')}</span>}
                     </div>
                 )}
-                {/* Chart table — sits inside the right info column, pushed
-                    to the bottom via margin-top: auto so it aligns with
-                    the bottom of the image and removes the dead space. */}
-                <div className="catalog-card-chart">
-                    {card.type === 'hitter' ? (
-                        <table>
-                            <thead>
-                                <tr>
-                                    {['SO','GB','FB','W','S','S+','DB','TR','HR'].map(l => <th key={l}>{l}</th>)}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    {[(card as HitterCard).chart.SO, (card as HitterCard).chart.GB, (card as HitterCard).chart.FB, (card as HitterCard).chart.W, (card as HitterCard).chart.S, (card as HitterCard).chart.SPlus, (card as HitterCard).chart.DB, (card as HitterCard).chart.TR, (card as HitterCard).chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)}
-                                </tr>
-                            </tbody>
-                        </table>
-                    ) : (
-                        <table>
-                            <thead>
-                                <tr>
-                                    {['PU','SO','GB','FB','W','S','DB','HR'].map(l => <th key={l}>{l}</th>)}
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr>
-                                    {[(card as PitcherCard).chart.PU, (card as PitcherCard).chart.SO, (card as PitcherCard).chart.GB, (card as PitcherCard).chart.FB, (card as PitcherCard).chart.W, (card as PitcherCard).chart.S, (card as PitcherCard).chart.DB, (card as PitcherCard).chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)}
-                                </tr>
-                            </tbody>
-                        </table>
-                    )}
-                </div>
                 {onRoster && <div className="on-roster-badge">On Roster</div>}
+            </div>
+            {/* Chart table: its own grid area. Beside the image under the
+                info on desktop; the full tile width on a phone, where the
+                info column is too narrow for nine ranges. */}
+            <div className="catalog-card-chart">
+                {card.type === 'hitter' ? (
+                    <table>
+                        <thead>
+                            <tr>
+                                {['SO','GB','FB','W','S','S+','DB','TR','HR'].map(l => <th key={l}>{l}</th>)}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                {[(card as HitterCard).chart.SO, (card as HitterCard).chart.GB, (card as HitterCard).chart.FB, (card as HitterCard).chart.W, (card as HitterCard).chart.S, (card as HitterCard).chart.SPlus, (card as HitterCard).chart.DB, (card as HitterCard).chart.TR, (card as HitterCard).chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)}
+                            </tr>
+                        </tbody>
+                    </table>
+                ) : (
+                    <table>
+                        <thead>
+                            <tr>
+                                {['PU','SO','GB','FB','W','S','DB','HR'].map(l => <th key={l}>{l}</th>)}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                {[(card as PitcherCard).chart.PU, (card as PitcherCard).chart.SO, (card as PitcherCard).chart.GB, (card as PitcherCard).chart.FB, (card as PitcherCard).chart.W, (card as PitcherCard).chart.S, (card as PitcherCard).chart.DB, (card as PitcherCard).chart.HR].map((v, i) => <td key={i}>{v || '-'}</td>)}
+                            </tr>
+                        </tbody>
+                    </table>
+                )}
             </div>
         </div>
     );
 });
 
-export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore }: Props) {
+export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore, emptyMessage, onResetFilters }: Props) {
     const { startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -172,6 +176,13 @@ export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore
         }
     }, [cards]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // A new list (filters, search, the slot being filled) starts at its top:
+    // keeping the old offset left the first matches scrolled out of sight.
+    const rootRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (rootRef.current) rootRef.current.scrollTop = 0;
+    }, [cards]);
+
     // Rebuilt only when the list or the roster changes, so a re-render for
     // any other reason (tooltip, drag state, the parent's own state) hands
     // React the same elements and skips the grid entirely.
@@ -189,8 +200,20 @@ export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore
     )), [cards, rosterCardIds, handleAdd, handleDragStart, endDrag, handleMouseEnter, handleMouseLeave]);
 
     return (
-        <div className="card-catalog">
+        <div className="card-catalog" ref={rootRef}>
             <div className="catalog-grid">{tiles}</div>
+            {/* Without this a filter that matches nothing left the area
+                blank, with only a small "0 / 1196" to say why. */}
+            {cards.length === 0 && (
+                <div className="catalog-empty">
+                    <p>{emptyMessage ?? 'No cards match these filters.'}</p>
+                    {onResetFilters && (
+                        <button type="button" className="catalog-empty-reset" onClick={onResetFilters}>
+                            Reset filters
+                        </button>
+                    )}
+                </div>
+            )}
 
             {hoverCard && !isMobile && <CardTooltip card={hoverCard} />}
         </div>

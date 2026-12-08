@@ -11,11 +11,14 @@ interface Props {
     onClear: () => void;
     resultCount: number;
     totalCount: number;
+    /** The position/type select is decided elsewhere (the builder's slot
+     *  being filled): shown, but disabled, as changing it would do nothing. */
+    positionLocked?: boolean;
 }
 
 const RANGE_LABEL = Object.fromEntries(RANGE_FIELDS.map(f => [f.field, f.label])) as Record<RangeField, string>;
 
-export default function FilterBar({ filters, options, onChange, onRulesChange, onClear, resultCount, totalCount }: Props) {
+export default function FilterBar({ filters, options, onChange, onRulesChange, onClear, resultCount, totalCount, positionLocked = false }: Props) {
     // Combined position/type value
     const posValue = filters.position || (filters.type === 'hitter' ? 'AllHitters' : filters.type === 'pitcher' ? 'AllPitchers' : '');
 
@@ -25,14 +28,11 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
     // common filters. Desktop ignores this state — both rows render via CSS.
     const [moreOpen, setMoreOpen] = useState(false);
 
-    // Count of "active" non-default narrowing filters, displayed on the
-    // mobile toggle chip. Sort/sortDir are excluded — they reorder rather
-    // than narrow. Position is excluded only when it equals 'AllHitters'
-    // (the umbrella selection that doesn't actually narrow). Team / year /
-    // set / edition all count when non-empty.
+    // Count shown on the mobile "More filters" chip: the narrowing filters
+    // the collapse hides (year / set / edition / rules). Position and team
+    // sit in the always-visible row, so counting them made the chip claim
+    // hidden filters when there were none. Sort only reorders.
     const activeCount = [
-        filters.position && filters.position !== 'AllHitters' ? 1 : 0,
-        filters.team ? 1 : 0,
         filters.year ? 1 : 0,
         filters.expansion ? 1 : 0,
         filters.edition ? 1 : 0,
@@ -93,7 +93,13 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     value={filters.search}
                     onChange={e => onChange('search', e.target.value)}
                 />
-                <select value={posValue} onChange={e => handlePosChange(e.target.value)}>
+                <select
+                    value={posValue}
+                    onChange={e => handlePosChange(e.target.value)}
+                    disabled={positionLocked}
+                    aria-label="Position or card type"
+                    title={positionLocked ? 'Set by the slot being filled' : undefined}
+                >
                     <option value="">All Cards</option>
                     <optgroup label="Hitters">
                         <option value="AllHitters">All Hitters</option>
@@ -131,7 +137,7 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     <span>{moreOpen ? 'Hide filters' : 'More filters'}</span>
                     {activeCount > 0 && <span className="filter-more-count">{activeCount}</span>}
                 </button>
-                <span className="result-count">{resultCount} / {totalCount}</span>
+                <span className={`result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
             <div className="filter-row filter-row-more">
                 <select value={filters.year} onChange={e => onChange('year', e.target.value)}>
@@ -146,27 +152,68 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                     <option value="">All Editions</option>
                     {options.editions.map(e => <option key={e} value={e}>{e}</option>)}
                 </select>
-                <select value={filters.sortBy} onChange={e => onChange('sortBy', e.target.value)}>
-                    <option value="points">Sort: Points</option>
-                    <option value="name">Sort: Name</option>
-                    <option value="team">Sort: Team</option>
-                    <option value="onBase">Sort: OB/Ctrl</option>
-                    <option value="speed">Sort: Speed</option>
-                </select>
-                <button
-                    className="sort-dir-btn"
-                    onClick={() => onChange('sortDir', filters.sortDir === 'asc' ? 'desc' : 'asc')}
+                {/* Kept together so the direction never wraps away from the
+                    select it modifies. */}
+                <div className="filter-sort-group">
+                    <select value={filters.sortBy} onChange={e => onChange('sortBy', e.target.value)} aria-label="Sort by">
+                        <option value="points">Sort: Points</option>
+                        <option value="name">Sort: Name</option>
+                        <option value="team">Sort: Team</option>
+                        <option value="onBase">Sort: OB/Ctrl</option>
+                        <option value="speed">Sort: Speed</option>
+                    </select>
+                    <button
+                        type="button"
+                        className="sort-dir-btn"
+                        onClick={() => onChange('sortDir', filters.sortDir === 'asc' ? 'desc' : 'asc')}
+                        aria-label={filters.sortDir === 'asc' ? 'Ascending: reverse the sort' : 'Descending: reverse the sort'}
+                        title={filters.sortDir === 'asc' ? 'Ascending (click to reverse)' : 'Descending (click to reverse)'}
+                    >
+                        {filters.sortDir === 'asc' ? '↑' : '↓'}
+                    </button>
+                </div>
+                <button type="button" className="filter-reset-btn" onClick={onClear}>Reset filters</button>
+                {/* Opens the rule builder. It lives in this row so that,
+                    with no rules yet, it does not take a row of its own. */}
+                <select
+                    className="filter-rule-add"
+                    value=""
+                    onChange={e => addRule(e.target.value)}
                 >
-                    {filters.sortDir === 'asc' ? '↑' : '↓'}
-                </button>
-                <button className="clear-btn" onClick={onClear}>Clear</button>
-                <span className="result-count filter-row-result-count">{resultCount} / {totalCount}</span>
+                    <option value="">+ Add filter…</option>
+                    <optgroup label="Stat range">
+                        {RANGE_FIELDS.map(f => (
+                            <option
+                                key={f.field}
+                                value={`range:${f.field}`}
+                                disabled={filters.rules.some(r => r.kind === 'range' && r.field === f.field)}
+                            >
+                                {f.label}{f.type === 'hitter' ? ' (hitter)' : f.type === 'pitcher' ? ' (pitcher)' : ''}
+                            </option>
+                        ))}
+                    </optgroup>
+                    {options.icons.length > 0 && (
+                        <optgroup label="Has icon">
+                            {options.icons.map(ic => (
+                                <option
+                                    key={ic}
+                                    value={`icon:${ic}`}
+                                    disabled={filters.rules.some(r => r.kind === 'icon' && r.icon === ic)}
+                                >
+                                    {ic}
+                                </option>
+                            ))}
+                        </optgroup>
+                    )}
+                </select>
+                <span className={`result-count filter-row-result-count${resultCount === 0 ? ' none' : ''}`}>{resultCount} / {totalCount}</span>
             </div>
             {/* Rule builder — stat-range + icon filters, ANDed. Shared by the
                 lineup creator and the draft page. On mobile it folds into the
                 "More filters" collapse (see FilterBar.css); the active-rule
-                count is included in the toggle chip above. */}
-            <div className="filter-rules-row">
+                count is included in the toggle chip above. The row exists
+                only while it holds rules ("+ Add filter" is in the row above). */}
+            {filters.rules.length > 0 && <div className="filter-rules-row">
                 {filters.rules.map((rule, idx) => (
                     <div key={idx} className="filter-rule">
                         {rule.kind === 'range' ? (
@@ -201,38 +248,7 @@ export default function FilterBar({ filters, options, onChange, onRulesChange, o
                         >×</button>
                     </div>
                 ))}
-                <select
-                    className="filter-rule-add"
-                    value=""
-                    onChange={e => addRule(e.target.value)}
-                >
-                    <option value="">+ Add filter…</option>
-                    <optgroup label="Stat range">
-                        {RANGE_FIELDS.map(f => (
-                            <option
-                                key={f.field}
-                                value={`range:${f.field}`}
-                                disabled={filters.rules.some(r => r.kind === 'range' && r.field === f.field)}
-                            >
-                                {f.label}{f.type === 'hitter' ? ' (hitter)' : f.type === 'pitcher' ? ' (pitcher)' : ''}
-                            </option>
-                        ))}
-                    </optgroup>
-                    {options.icons.length > 0 && (
-                        <optgroup label="Has icon">
-                            {options.icons.map(ic => (
-                                <option
-                                    key={ic}
-                                    value={`icon:${ic}`}
-                                    disabled={filters.rules.some(r => r.kind === 'icon' && r.icon === ic)}
-                                >
-                                    {ic}
-                                </option>
-                            ))}
-                        </optgroup>
-                    )}
-                </select>
-            </div>
+            </div>}
         </div>
     );
 }

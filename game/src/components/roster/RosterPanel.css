@@ -35,23 +35,31 @@
     transition: border-color 0.15s;
 }
 
+/* Empty slots: a dashed outline at full strength (see LineupBar.css). */
 .rp-card.empty {
-    opacity: 0.3;
     min-height: calc(var(--card-h) + 40px);
     justify-content: center;
+    background: transparent;
+    border: 2px dashed var(--border);
 }
 
-.rp-card.empty:hover { opacity: 1; border-color: var(--accent); }
-.rp-card.active { border-color: var(--accent); opacity: 1; background: var(--bg-hover); }
-.rp-card.drop-target { border-color: var(--success); opacity: 1; background: rgba(74, 222, 128, 0.1); }
+.rp-card.empty:hover { border-color: var(--accent); }
+.rp-card.active { border-color: var(--accent); border-style: solid; opacity: 1; background: var(--bg-hover); }
+.rp-card.drop-target { border-color: var(--success); border-style: solid; opacity: 1; background: rgba(74, 222, 128, 0.1); }
 .rp-card.filled:hover { border-color: var(--accent-dim); }
 .rp-card.filled { cursor: grab; }
 .rp-card.dragging { opacity: 0.3; }
 
 .rp-card-label {
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 700;
     color: var(--accent);
+}
+
+/* Holds the image and, on the phone, the remove button on its corner. */
+.rp-card-img-wrap {
+    position: relative;
+    line-height: 0;
 }
 
 .rp-card-img {
@@ -62,7 +70,7 @@
 }
 
 .rp-card-name {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     overflow: hidden;
@@ -71,15 +79,17 @@
 }
 
 .rp-card-sub {
-    font-size: 9px;
+    font-size: 11px;
     color: var(--text-dim);
 }
 
 .rp-card-empty {
-    font-size: 10px;
-    color: var(--text-muted);
-    font-style: italic;
+    font-size: 12px;
+    color: var(--text-dim);
 }
+
+/* Empty-slot hint: click/drop on desktop, tap on the phone (as LineupBar). */
+.fill-hint-touch { display: none; }
 
 /* Mobile-only controls — hidden on desktop where drag-and-drop covers
    the same ops. */
@@ -93,21 +103,26 @@
     .rp-card-label { font-size: 11px; }
     .rp-card-name { font-size: 11px; }
     .rp-card-sub { font-size: 10px; }
-    .rp-card.empty { min-height: calc(var(--card-h) + 50px); }
-    .rp-card-empty { font-size: 11px; }
+    /* Empty slots only need to be a tap target here. At card height
+       (~180px) a new lineup showed SP1-SP3 and hid SP4, the bullpen and
+       the bench below the fold with nothing hinting they exist. */
+    .rp-card.empty { min-height: 64px; }
+    .rp-h-extra { display: none; }
+    .rp-card-empty { font-size: 12px; }
+    .fill-hint-touch { display: inline; }
+    .fill-hint-mouse { display: none; }
 
-    /* Filled cards reserve space at the bottom for the mobile control bar. */
-    .rp-card.filled { padding-bottom: 36px; }
+    /* Rotation cards reserve space at the bottom for the up / down bar
+       (LineupBar.css styles the buttons); the bullpen has no arrows. */
+    .rp-card.filled.reorderable { padding-bottom: 44px; }
     .rp-card.filled .rp-mobile-ctl {
         display: flex;
         position: absolute;
         left: 4px;
         right: 4px;
         bottom: 4px;
-        gap: 4px;
+        gap: 6px;
         z-index: 2;
     }
-    /* Bullpen variant has only the ✕, so let it span full width. */
-    .rp-mobile-ctl-xonly .mobile-ctl-x { flex: 1; }
 }
 

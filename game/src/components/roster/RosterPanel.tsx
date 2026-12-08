@@ -5,6 +5,7 @@ import type { DragStore } from '../../store/dragStore';
 import type { RosterSlot } from '../../types/team';
 import { STARTER_SLOT_DEFS } from '../../types/team';
 import CardTooltip from '../cards/CardTooltip';
+import { useKeepCardInPlace } from './keepCardInPlace';
 import './RosterPanel.css';
 
 export type SlotSelection =
@@ -18,15 +19,29 @@ interface Props {
     dragStore: DragStore;
     activeSlot: SlotSelection | null;
     onSlotClick: (slot: SlotSelection | null) => void;
+    /** Removes a card from the ✕ button. The builder passes one that offers
+     *  Undo; without it the card is simply removed. */
+    onRemoveCard?: (cardId: string) => void;
 }
 
-export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotClick }: Props) {
+export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotClick, onRemoveCard }: Props) {
     const { slotMap, starterSlots, bullpenSlots, benchSlots,
             removeCard, swapSlots, addToSlot } = teamStore;
+    const removeFromButton = onRemoveCard ?? removeCard;
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [dragIdx, setDragIdx] = useState<number | null>(null);
+    const { rootRef, remember } = useKeepCardInPlace();
+
+    /** Swap the starter at `idx` with the slot above (-1) or below (+1). */
+    const moveInRotation = (e: React.MouseEvent, idx: number, dir: -1 | 1, cardId: string) => {
+        e.stopPropagation();
+        const to = STARTER_SLOT_DEFS[idx + dir];
+        if (!to) return;
+        remember(cardId, (e.currentTarget as HTMLElement).closest('.rp-card'));
+        swapSlots(STARTER_SLOT_DEFS[idx].key, to.key);
+    };
 
     const isActive = (slot: SlotSelection) => {
         if (!activeSlot) return false;
@@ -35,6 +50,9 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
         return true;
     };
 
+    // The hover tooltip opens for a mouse pointer only (see onPointerEnter
+    // below). A tap on a phone also "hovers", and the tooltip it opened sat
+    // over the screen with no way to close it.
     const handleMouseEnter = (slot: RosterSlot) => {
         if (draggedCard) return;
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -128,10 +146,12 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
     };
 
     return (
-        <div className="roster-panel">
+        <div className="roster-panel" ref={rootRef}>
             {/* Starting Rotation */}
             <div className="rp-section">
-                <h3>Starting Rotation</h3>
+                {/* "Starting" is dropped on a phone, where the narrow sidebar
+                    wrapped the heading onto two lines. */}
+                <h3><span className="rp-h-extra">Starting </span>Rotation</h3>
                 <div className="rp-card-grid">
                     {STARTER_SLOT_DEFS.map((def, idx) => {
                         const slot = slotMap.get(def.key);
@@ -139,56 +159,53 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                         return (
                             <div
                                 key={def.key}
-                                className={`rp-card ${slot ? 'filled' : 'empty'} ${isActive({ type: 'starter', slotKey: def.key }) ? 'active' : ''} ${dragIdx === idx ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''}`}
+                                data-card-id={slot?.card.id}
+                                className={`rp-card ${slot ? 'filled reorderable' : 'empty'} ${isActive({ type: 'starter', slotKey: def.key }) ? 'active' : ''} ${dragIdx === idx ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''}`}
                                 onClick={() => onSlotClick({ type: 'starter', slotKey: def.key })}
                                 draggable={!!slot}
                                 onDragStart={(e) => slot && handleStarterDragStart(e, idx, slot)}
                                 onDragOver={(e) => handleStarterDragOver(e, def.key)}
                                 onDragEnd={handleStarterDragEnd}
                                 onDrop={(e) => handleStarterDrop(e, def.key)}
-                                onMouseEnter={() => slot && handleMouseEnter(slot)}
-                                onMouseLeave={handleMouseLeave}
+                                onPointerEnter={(e) => slot && e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                                onPointerLeave={handleMouseLeave}
                             >
                                 <span className="rp-card-label">{def.label}</span>
                                 {slot ? (
                                     <>
-                                        <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
-                                        <span className="rp-card-name">{slot.card.name}</span>
-                                        <span className="rp-card-sub">{slot.card.points}pt</span>
-                                        {/* Mobile-only controls: ←/→ reorder rotation, ✕ remove. */}
-                                        <div className="rp-mobile-ctl">
-                                            <button
-                                                className="mobile-ctl-arrow"
-                                                disabled={idx === 0}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (idx === 0) return;
-                                                    swapSlots(def.key, STARTER_SLOT_DEFS[idx - 1].key);
-                                                }}
-                                                aria-label="Move up in rotation"
-                                            >&lt;</button>
-                                            <button
-                                                className="mobile-ctl-arrow"
-                                                disabled={idx === STARTER_SLOT_DEFS.length - 1}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (idx === STARTER_SLOT_DEFS.length - 1) return;
-                                                    swapSlots(def.key, STARTER_SLOT_DEFS[idx + 1].key);
-                                                }}
-                                                aria-label="Move down in rotation"
-                                            >&gt;</button>
+                                        <div className="rp-card-img-wrap">
+                                            <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
+                                            {/* Mobile-only (CSS): remove, on the image's corner. */}
                                             <button
                                                 className="mobile-ctl-x"
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    removeCard(slot.card.id);
+                                                    removeFromButton(slot.card.id);
                                                 }}
                                                 aria-label="Remove from rotation"
                                             >✕</button>
                                         </div>
+                                        <span className="rp-card-name">{slot.card.name}</span>
+                                        <span className="rp-card-sub">{slot.card.points}pt</span>
+                                        {/* Mobile-only: reorder the rotation. Up / down, as the
+                                            rotation is a column there. */}
+                                        <div className="rp-mobile-ctl">
+                                            <button
+                                                className="mobile-ctl-arrow"
+                                                disabled={idx === 0}
+                                                onClick={(e) => moveInRotation(e, idx, -1, slot.card.id)}
+                                                aria-label="Move up in rotation"
+                                            >&uarr;</button>
+                                            <button
+                                                className="mobile-ctl-arrow"
+                                                disabled={idx === STARTER_SLOT_DEFS.length - 1}
+                                                onClick={(e) => moveInRotation(e, idx, 1, slot.card.id)}
+                                                aria-label="Move down in rotation"
+                                            >&darr;</button>
+                                        </div>
                                     </>
                                 ) : (
-                                    <div className="rp-card-empty">{isDropTarget ? 'Drop here' : 'Tap\nto fill'}</div>
+                                    <div className="rp-card-empty">{isDropTarget ? 'Drop here' : <><span className="fill-hint-touch">Tap to fill</span><span className="fill-hint-mouse">Click or drop a card</span></>}</div>
                                 )}
                             </div>
                         );
@@ -207,25 +224,25 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                             draggable
                             onDragStart={(e) => handleBullpenDragStart(e, slot)}
                             onDragEnd={endDrag}
-                            onMouseEnter={() => handleMouseEnter(slot)}
-                            onMouseLeave={handleMouseLeave}
+                            onPointerEnter={(e) => e.pointerType === 'mouse' && handleMouseEnter(slot)}
+                            onPointerLeave={handleMouseLeave}
                         >
                             <span className="rp-card-label">{slot.assignedPosition === 'Closer' ? 'CL' : 'RP'}</span>
-                            <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
-                            <span className="rp-card-name">{slot.card.name}</span>
-                            <span className="rp-card-sub">{slot.card.points}pt</span>
-                            {/* Mobile-only ✕ remove. Bullpen has no fixed slot positions
-                                so reorder arrows don't apply here. */}
-                            <div className="rp-mobile-ctl rp-mobile-ctl-xonly">
+                            <div className="rp-card-img-wrap">
+                                <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
+                                {/* Mobile-only remove. The bullpen has no fixed slot
+                                    positions, so there are no reorder arrows. */}
                                 <button
                                     className="mobile-ctl-x"
                                     onClick={(e) => {
                                         e.stopPropagation();
-                                        removeCard(slot.card.id);
+                                        removeFromButton(slot.card.id);
                                     }}
                                     aria-label="Remove from bullpen"
                                 >✕</button>
                             </div>
+                            <span className="rp-card-name">{slot.card.name}</span>
+                            <span className="rp-card-sub">{slot.card.points}pt</span>
                         </div>
                     ))}
                     {bullpenSlots.length + benchSlots.length < 7 && (
