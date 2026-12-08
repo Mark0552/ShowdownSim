@@ -47,16 +47,16 @@ describe('LoginPage password reset', () => {
             .mockRejectedValueOnce(new Error('New password should be different from the old password.'))
             .mockResolvedValue(undefined);
 
-        type('Verification code', '123456');
+        type('6-digit verification code', '123456');
         type('New password (min 8 characters)', 'oldpassword');
         type('Confirm new password', 'oldpassword');
-        submit('Verification code');
+        submit('6-digit verification code');
         expect(await screen.findByText(/should be different from the old password/)).toBeTruthy();
         expect(onLogin).not.toHaveBeenCalled();
 
         type('New password (min 8 characters)', 'brandnewpass');
         type('Confirm new password', 'brandnewpass');
-        submit('Verification code');
+        submit('6-digit verification code');
 
         await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
         // The single-use code was verified once; the retry did not spend it again.
@@ -72,14 +72,14 @@ describe('LoginPage password reset', () => {
             .mockResolvedValue({} as any);
         vi.mocked(updatePassword).mockResolvedValue(undefined);
 
-        type('Verification code', '111111');
+        type('6-digit verification code', '111111');
         type('New password (min 8 characters)', 'brandnewpass');
         type('Confirm new password', 'brandnewpass');
-        submit('Verification code');
+        submit('6-digit verification code');
         expect(await screen.findByText(/wrong or has expired/)).toBeTruthy();
 
-        type('Verification code', '123456');
-        submit('Verification code');
+        type('6-digit verification code', '123456');
+        submit('6-digit verification code');
 
         await waitFor(() => expect(onLogin).toHaveBeenCalledTimes(1));
         expect(verifyRecoveryOtp).toHaveBeenCalledTimes(2);
@@ -101,10 +101,10 @@ describe('LoginPage password reset', () => {
         vi.mocked(verifyRecoveryOtp).mockResolvedValue({} as any);
         vi.mocked(updatePassword).mockRejectedValue(new Error('New password should be different from the old password.'));
 
-        type('Verification code', '123456');
+        type('6-digit verification code', '123456');
         type('New password (min 8 characters)', 'oldpassword');
         type('Confirm new password', 'oldpassword');
-        submit('Verification code');
+        submit('6-digit verification code');
         await screen.findByText(/should be different from the old password/);
 
         expect(screen.queryByText('Resend code')).toBeNull();
@@ -157,8 +157,8 @@ describe('LoginPage messages that accompany a view change', () => {
         submit('Username (3-20 characters)');
         await screen.findByText(/Account created/);
 
-        type('Verification code', '111111');
-        submit('Verification code');
+        type('6-digit verification code', '111111');
+        submit('6-digit verification code');
 
         expect(await screen.findByRole('alert')).toBeTruthy();
         expect(screen.queryByText(/Account created/)).toBeNull();
@@ -226,7 +226,7 @@ describe('LoginPage validation', () => {
     it('reports a half-typed code in the page, not in a browser bubble', async () => {
         localStorage.setItem('showdown_pending_verify_email', 'a@b.co');
         render(<LoginPage onLogin={vi.fn()} />);
-        type('Verification code', '123');
+        type('6-digit verification code', '123');
 
         press('Verify & Sign In');
 

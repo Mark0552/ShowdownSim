@@ -51,6 +51,20 @@
 }
 .login-card input[aria-invalid="true"] { border-color: var(--error); }
 .login-card input[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.3); }
+
+/* The e-mailed code: large, spaced digits so a half-typed code is
+   obviously short. The placeholder keeps normal text spacing. */
+.login-card input.login-code-input {
+    text-align: center;
+    font-size: 20px;
+    letter-spacing: 0.3em;
+    font-variant-numeric: tabular-nums;
+}
+.login-card input.login-code-input::placeholder {
+    font-size: 14px;
+    letter-spacing: normal;
+    font-variant-numeric: normal;
+}
 /* Placeholders are the only field names on screen, so they need to be
    readable: --text-dim is ~4.6:1 on the input, --text-muted was ~2.3:1. */
 .login-card input::placeholder { color: var(--text-dim); }
@@ -188,6 +202,7 @@
     /* iOS auto-zooms <16px inputs on focus. Bumping to 16px keeps the
        page from jumping when the user taps Username / Password. */
     .login-card input { padding: 14px 14px; font-size: 16px; }
+    .login-card input.login-code-input::placeholder { font-size: 16px; }
     .login-btn { padding: 14px; font-size: 16px; min-height: 48px; }
     .login-toggle { padding: 12px 0; font-size: 14px; min-height: 44px; }
     /* The "code sent" card took a third of the screen and pushed the

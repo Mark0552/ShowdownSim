@@ -374,7 +374,8 @@ export default function LoginPage({ onLogin }: Props) {
                             type="text"
                             inputMode="numeric"
                             pattern="\d{6,10}"
-                            placeholder="Verification code"
+                            className="login-code-input"
+                            placeholder="6-digit verification code"
                             aria-label="Verification code"
                             aria-invalid={invalid('code')}
                             value={otpCode}
@@ -438,7 +439,8 @@ export default function LoginPage({ onLogin }: Props) {
                             type="text"
                             inputMode="numeric"
                             pattern="\d{6,10}"
-                            placeholder="Verification code"
+                            className="login-code-input"
+                            placeholder="6-digit verification code"
                             aria-label="Verification code"
                             aria-invalid={invalid('code')}
                             value={otpCode}
