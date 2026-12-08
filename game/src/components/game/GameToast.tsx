@@ -109,24 +109,18 @@ export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
         result: '#e94560',
     };
 
+    // Placement and size live in GameBoard.css (.game-toasts): below the
+    // scoreboard rather than over it, and phone-sized on a phone.
     return (
-        <div style={{
-            position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)',
-            zIndex: 1500, display: 'flex', flexDirection: 'column', alignItems: 'center',
-            gap: 8, pointerEvents: 'none', paddingTop: 4,
-        }}>
+        <div className="game-toasts">
             {toasts.map(toast => (
-                <div key={toast.id} style={{
-                    background: 'rgba(4,12,26,0.95)',
-                    border: `3px solid ${typeColors[toast.type] || '#d4a018'}`,
-                    borderRadius: 10, padding: '14px 50px',
-                    color: typeColors[toast.type] || '#d4a018',
-                    fontSize: 28, fontFamily: 'Impact, sans-serif',
-                    letterSpacing: 2, textAlign: 'center',
-                    boxShadow: '0 8px 32px rgba(0,0,0,0.8)',
-                    animation: 'toastSlideDown 0.3s ease-out',
-                    minWidth: 380,
-                }}>
+                <div key={toast.id} className="game-toast"
+                    style={{
+                        '--toast-color': typeColors[toast.type] || '#d4a018',
+                        // Inline, as it always was: screenshot tooling finds
+                        // a toast on screen by this style.
+                        animation: 'toastSlideDown 0.3s ease-out',
+                    } as React.CSSProperties}>
                     {toast.message}
                 </div>
             ))}

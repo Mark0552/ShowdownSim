@@ -17,9 +17,9 @@ import SubstitutionModal from './SubstitutionModal';
 import DefenseSetupModal from './DefenseSetupModal';
 import BoxScore from './BoxScore';
 import ActionButtons from './ActionButtons';
-import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms } from './DiceSpinner';
+import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms, pitchVsLabel } from './DiceSpinner';
 import Scoreboard from './Scoreboard';
-import LineupPanel, { buildIconItems } from './LineupPanel';
+import LineupPanel, { buildIconItems, surname } from './LineupPanel';
 import TopBarControls from './TopBarControls';
 import GameLogFooter from './GameLogFooter';
 import Diamond, { BASE_COORDS } from './Diamond';
@@ -74,6 +74,31 @@ interface Props {
  *  first-to-third run has finished) would keep playing the old path. */
 const runnerAnimKey = (anim: RunnerMovement) => `ra-${anim.cardId}-${anim.fromBase}-${anim.toBase}`;
 
+/** Where a runner card sits `elapsedMs` into its animation along
+ *  `positions` (one waypoint per base, at least two). Each segment eases in
+ *  and out on its own.
+ *
+ *  `elapsedMs` can be negative: the first requestAnimationFrame timestamp
+ *  is the frame's start time, which may predate the performance.now() taken
+ *  when the animation began. That has to read as "not started yet" — an
+ *  unclamped negative progress indexes positions[-1] and throws, which kills
+ *  the animation loop and leaves the card frozen at its first base. */
+export function runnerPathPoint(
+    positions: { x: number; y: number }[], elapsedMs: number, totalMs: number,
+): { point: { x: number; y: number }; progress: number } {
+    const totalSegs = positions.length - 1;
+    const progress = Math.min(Math.max(elapsedMs / totalMs, 0), 1);
+    const segFloat = progress * totalSegs;
+    const segIdx = Math.min(Math.floor(segFloat), totalSegs - 1);
+    const segProgress = segFloat - segIdx;
+    const eased = segProgress < 0.5
+        ? 2 * segProgress * segProgress
+        : 1 - Math.pow(-2 * segProgress + 2, 2) / 2;
+    const p0 = positions[segIdx];
+    const p1 = positions[segIdx + 1];
+    return { point: { x: p0.x + (p1.x - p0.x) * eased, y: p0.y + (p1.y - p0.y) * eased }, progress };
+}
+
 /** Animated runner card — pure SVG with requestAnimationFrame interpolation */
 function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
     anim: RunnerMovement; baseCoords: Record<string, { x: number; y: number }>; baseAnimMs: number;
@@ -113,22 +138,8 @@ function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
         let raf: number;
 
         const tick = (now: number) => {
-            const elapsed = now - startTime;
-            const progress = Math.min(elapsed / totalDur, 1);
-
-            // Find which segment we're in and how far along it
-            const segFloat = progress * totalSegs;
-            const segIdx = Math.min(Math.floor(segFloat), totalSegs - 1);
-            const segProgress = segFloat - segIdx;
-
-            // Ease in-out per segment
-            const eased = segProgress < 0.5
-                ? 2 * segProgress * segProgress
-                : 1 - Math.pow(-2 * segProgress + 2, 2) / 2;
-
-            const p0 = positions[segIdx];
-            const p1 = positions[segIdx + 1];
-            setPos({ x: p0.x + (p1.x - p0.x) * eased, y: p0.y + (p1.y - p0.y) * eased });
+            const { point, progress } = runnerPathPoint(positions, now - startTime, totalDur);
+            setPos(point);
 
             // Out animations fade out on last 30% (visual feedback for the throw).
             // Scoring runners disappear instantly when they touch home — no fade.
@@ -172,7 +183,7 @@ function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
  *    big roll number (the d20 result)
  *    breakdown.equation     (e.g. "+ 6(C) − 1(F) + 3(20)")  ← only when breakdown present
  *    big total              (= breakdown.total)             ← only when breakdown present
- *    breakdown.vs           (e.g. "vs OB 11")               ← optional sub-line
+ *    breakdown.vs           (e.g. "≤ OB 11", "vs SPD 15")   ← optional sub-line
  *  Swing rolls intentionally omit `breakdown` — there's no math, just the number.
  *  Bunt is treated the same way (a single chart roll with no modifier). */
 interface SideRoll {
@@ -294,12 +305,13 @@ export function describeRoll(
             const parts = [`+ ${fieldingTeam.pitcher.control || 0}(C)`];
             if (fatigue > 0) parts.push(`− ${fatigue}(F)`);
             parts.push(...pitchIconTerms(state.lastPitchControlMod || 0, state.controlModifier || 0));
+            const total = state.lastPitchTotal || state.lastRoll;
             return {
                 side: fieldingSide, label: 'PITCH', color: 'red', result: null,
                 breakdown: {
                     equation: parts.join(' '),
-                    total: state.lastPitchTotal || state.lastRoll,
-                    vs: batter ? `vs OB ${batter.onBase}` : undefined,
+                    total,
+                    vs: batter ? pitchVsLabel(total, batter.onBase) : undefined,
                 },
             };
         }
@@ -479,17 +491,19 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     onLeave: () => void;
 }) {
     const pitcher = team.pitcher;
-    const { effectiveIp: effIp, inningsPitching: curInn } = getPitcherFatigue(team, displayInning);
+    const { effectiveIp: effIp, inningsPitching: curInn, penalty } = getPitcherFatigue(team, displayInning);
     const icons = buildIconItems(pitcher, team, isFielding, displayIcon20Used);
-    const shortName = pitcher.name.includes(' ')
-        ? pitcher.name.slice(pitcher.name.lastIndexOf(' ') + 1)
-        : pitcher.name;
+    const shortName = surname(pitcher.name);
     return (
         <div className={`gb-m-sb-pitcher${isFielding ? ' active' : ''}`}
             onMouseEnter={(e) => onHover(pitcher, e)} onMouseLeave={onLeave}>
             {pitcher.imagePath && <img src={pitcher.imagePath} alt=""/>}
             <div className="name">{shortName}</div>
-            <div className="ip">IP {curInn}/{effIp}</div>
+            {/* The control penalty, in red, once he is past his IP — the
+                diamond's mound tag says the same but is ~4px tall here. */}
+            <div className={`ip${penalty > 0 ? ' fatigued' : ''}`}>
+                IP {curInn}/{effIp}{penalty > 0 ? ` \u2212${penalty}` : ''}
+            </div>
             {icons.length > 0 && (
                 <div className="icons">
                     {icons.map((item, idx) => (
@@ -761,8 +775,13 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     // swing in the opponent's sidebar box on every 3rd-out strikeout.
     const prevHalfInningRef = useRef(state.halfInning);
 
-    // Route the latest roll into the per-side sidebar boxes (mobile only;
-    // SVG layout doesn't read these). describeRoll decides the side, the
+    // The latest roll's math (d20 + IF + G vs SPD, ...), kept with the roll
+    // it belongs to. The desktop dice panel draws it under a throw's die;
+    // the mobile boxes get it through oppRoll / myRoll.
+    const [rollBreakdown, setRollBreakdown] = useState<{ key: string; breakdown?: SideRoll['breakdown'] } | null>(null);
+
+    // Route the latest roll into the per-side sidebar boxes (mobile) and
+    // the breakdown above (desktop). describeRoll decides the side, the
     // box contents and the outcome line for every roll type.
     useEffect(() => {
         if (state.lastRoll == null || !state.lastRollType) return;
@@ -785,6 +804,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         };
         if (readout.side === myRole) setMyRoll(next);
         else setOppRoll(next);
+        setRollBreakdown({ key: rollKey, breakdown: readout.breakdown });
         if (state.lastRollType === 'pitch') {
             // Pitch landed: flip the advantage indicator from AWAITING PITCH
             // to PITCHER/BATTER ADV (gated on pitchThisAtBat below), and clear
@@ -833,6 +853,18 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         const result = describeUnrolledGroundBall(state.pendingDpResult, iWasBatting);
         if (result) setPersistedResult(result);
     }, [unrolledGbChoice]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // An intentional walk rolls nothing either (the server clears lastRoll),
+    // so without this the line kept the previous batter's result. Keyed on
+    // the batter it put on base, so back-to-back walks each count.
+    const ibbKey = state.lastOutcome === 'IBB' && state.lastRoll == null
+        ? `${state.halfInning}-${state.inning}-${battingTeam.currentBatterIndex}`
+        : null;
+    useEffect(() => {
+        if (!ibbKey) return;
+        const iWasBatting = (prevHalfInningRef.current === 'top') === (myRole === 'away');
+        setPersistedResult({ text: OUTCOME_NAMES.IBB, goodForMe: iWasBatting });
+    }, [ibbKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // prevHalfInningRef has to follow EVERY half change, not only the ones
     // that arrive with a roll: a K icon or a declined icon prompt can make
@@ -1187,15 +1219,11 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         </svg>
                     </div>
                     <aside className="gb-m-side">
-                        {/* Top row: opp roll on the left, opp pitcher column
-                            (BENCH/PEN button + opp pitcher card) on the right. */}
+                        {/* Top row: opp roll on the left, opp pitcher card on
+                            the right. */}
                         <div className="gb-m-side-top">
                             <MobileRollBox roll={oppRoll} onSpinComplete={handleDiceComplete}/>
                             <div className="gb-m-side-pcol">
-                                <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowAwayBullpen(!showAwayBullpen) : setShowHomeBullpen(!showHomeBullpen)}>
-                                    <span>BENCH</span>
-                                    <span>PEN</span>
-                                </button>
                                 <SidebarPitcher
                                     team={myRole === 'home' ? displayAwayTeam : displayHomeTeam}
                                     isFielding={myRole === 'home' ? displayHalfInning === 'bottom' : displayHalfInning === 'top'}
@@ -1206,7 +1234,13 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                 />
                             </div>
                         </div>
-                        {/* Middle row spans both columns — two stacked
+                        {/* Middle row: the result box under the roll boxes,
+                            and the two BENCH / PEN toggles under the pitcher
+                            column, each next to its own team's pitcher. The
+                            toggles used to sit above / below the pitcher
+                            cards, which left the result box ~25px for its
+                            two lines.
+                            Result box — two stacked
                             lines. Top: pitch advantage indicator (gated on
                             displayPitchThisAtBat, the dice-settle-deferred
                             mirror of pitchThisAtBat; reset on at-bat
@@ -1230,15 +1264,29 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                 advKind = (pitcherAdv === !iAmBattingOnDisplay) ? 'good' : 'bad';
                             }
                             return (
-                                <MobileResultBox
-                                    advLabel={advLabel}
-                                    advKind={advKind}
-                                    result={displayPersistedResult}
-                                />
+                                <div className="gb-m-side-mid">
+                                    <MobileResultBox
+                                        advLabel={advLabel}
+                                        advKind={advKind}
+                                        result={displayPersistedResult}
+                                    />
+                                    <div className="gb-m-side-pens">
+                                        <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowAwayBullpen(!showAwayBullpen) : setShowHomeBullpen(!showHomeBullpen)}>
+                                            <span className="whose">OPP</span>
+                                            <span>BENCH</span>
+                                            <span>PEN</span>
+                                        </button>
+                                        <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowHomeBullpen(!showHomeBullpen) : setShowAwayBullpen(!showAwayBullpen)}>
+                                            <span className="whose">MY</span>
+                                            <span>BENCH</span>
+                                            <span>PEN</span>
+                                        </button>
+                                    </div>
+                                </div>
                             );
                         })()}
-                        {/* Bottom row: my roll on the left, my pitcher column
-                            (my pitcher card + BENCH/PEN button) on the right. */}
+                        {/* Bottom row: my roll on the left, my pitcher card on
+                            the right. */}
                         <div className="gb-m-side-bot">
                             <MobileRollBox roll={myRoll} onSpinComplete={handleDiceComplete}/>
                             <div className="gb-m-side-pcol">
@@ -1250,10 +1298,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                                     onHover={handlePlayerHover}
                                     onLeave={handlePlayerLeave}
                                 />
-                                <button className="gb-m-sb-btn" onClick={() => myRole === 'home' ? setShowHomeBullpen(!showHomeBullpen) : setShowAwayBullpen(!showAwayBullpen)}>
-                                    <span>BENCH</span>
-                                    <span>PEN</span>
-                                </button>
                             </div>
                         </div>
                     </aside>
@@ -1299,6 +1343,10 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             myReadyForNext={myReadyForNext}
                             oppReadyForNext={oppReadyForNext}
                             onToggleReadyForNext={onToggleReadyForNext}
+                            oppName={myRole === 'home' ? awayName : homeName}
+                            onExit={onExit}
+                            onShowBoxScore={() => setShowStats(true)}
+                            recentLog={displayedGameLog.slice(-3)}
                         />
                     </div>
                 </div>
@@ -1476,6 +1524,8 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     myReadyForNext={myReadyForNext}
                     oppReadyForNext={oppReadyForNext}
                     onToggleReadyForNext={onToggleReadyForNext}
+                    oppName={myRole === 'home' ? awayName : homeName}
+                    onExit={onExit}
                 />
 
                 {/* DICE SECTION (26%: x=820..1180) — spinner + settled display */}
@@ -1496,6 +1546,8 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         usedPitcherChart={state.usedPitcherChart}
                         swingRoll={state.lastSwingRoll}
                         iAmBatting={dicePitch.iAmBatting}
+                        breakdown={rollBreakdown?.key === rollKey ? rollBreakdown.breakdown : undefined}
+                        outcome={displayPersistedResult}
                     />
                 )}
 

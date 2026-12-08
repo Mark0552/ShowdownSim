@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import type { DpResult, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
+import GameBoard, { describeRoll, resolveRollType, runnerPathPoint } from './GameBoard';
 import { playSound } from '../../lib/sounds';
 import { BASE_COORDS } from './Diamond';
 
@@ -237,7 +237,7 @@ describe('pitch readout after an inning-ending swing', () => {
 
         const texts = Array.from(container.querySelectorAll('svg.game-board-svg text')).map(t => t.textContent);
         expect(texts).toContain('12 + 5(C) = 17');
-        expect(texts).toContain('vs OB 10');
+        expect(texts).toContain('> OB 10');
         // Pitcher's advantage against me: red, as it was when the pitch landed.
         expect(texts).toContain('PITCHER ADVANTAGE');
         expect(container.querySelector('rect[width="356"]')?.getAttribute('fill')).toBe(RED);
@@ -356,6 +356,68 @@ describe('inning-ending defensive plays on mobile', () => {
     });
 });
 
+describe('desktop dice panel says what the play came to', () => {
+    const svgTexts = (c: HTMLElement) => Array.from(c.querySelectorAll('svg.game-board-svg text')).map(t => t.textContent);
+
+    it('shows a double play\'s math and result once the die settles', () => {
+        const before = makeState({
+            outs: 0, phase: 'gb_decision', lastRoll: 4, lastRollType: 'swing', lastSwingRoll: 4, lastOutcome: 'GB',
+            rollSequence: 1, bases: { first: 'a1', second: null, third: null },
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(before)} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+
+        const doublePlay = makeState({
+            outs: 2, phase: 'pre_atbat', lastRoll: 11, lastRollType: 'fielding', lastOutcome: 'GB', rollSequence: 2,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+            pendingDpResult: { roll: 11, defenseTotal: 19, offenseSpeed: 15, isDP: true, goldGloveUsed: false, choice: 'dp' },
+        });
+        rerender(<GameBoard {...boardProps(doublePlay)} />);
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(svgTexts(container)).not.toContain('DOUBLE PLAY');
+
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(svgTexts(container)).toEqual(expect.arrayContaining(['11 + 8(IF) = 19', 'vs SPD 15', 'DOUBLE PLAY']));
+        // Good for me: I field (home) in the top half.
+        expect(container.querySelector('rect[width="356"]')?.getAttribute('fill')).toBe('#4ade80');
+    });
+
+    it('tints a ground ball still to be fielded for the fielding side', () => {
+        // Bottom half: home bats, I (away) field.
+        const pitch = makeState({
+            halfInning: 'bottom', phase: 'swing', lastRoll: 19, lastRollType: 'pitch', lastPitchRoll: 19,
+            lastPitchTotal: 24, usedPitcherChart: true, rollSequence: 1,
+        });
+        const groundBall = makeState({
+            halfInning: 'bottom', phase: 'gb_decision', lastRoll: 13, lastRollType: 'swing', lastPitchRoll: 19,
+            lastPitchTotal: 24, lastSwingRoll: 13, lastOutcome: 'GB', usedPitcherChart: true, rollSequence: 2,
+            bases: { first: 'h1', second: null, third: null },
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        rerender(<GameBoard {...boardProps(groundBall, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        const gb = Array.from(container.querySelectorAll('svg.game-board-svg text')).find(t => t.textContent === 'GROUND BALL');
+        expect(gb?.getAttribute('fill')).toBe('#4ade80');
+    });
+
+    it('puts the swing\'s outcome under its die', () => {
+        const pitch = makeState({ phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1 });
+        const homeRun = makeState({
+            phase: 'pitch', lastRoll: 20, lastRollType: 'swing', lastPitchRoll: 2, lastPitchTotal: 6, lastSwingRoll: 20,
+            lastOutcome: 'HR', rollSequence: 2, score: { home: 0, away: 1 },
+            awayTeam: team('a', { currentBatterIndex: 1, runsPerInning: [1] }),
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        rerender(<GameBoard {...boardProps(homeRun, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        const hr = Array.from(container.querySelectorAll('svg.game-board-svg text')).find(t => t.textContent === 'HOME RUN!');
+        expect(hr?.getAttribute('fill')).toBe('#4ade80');
+        expect(svgTexts(container)).toContain('HITTER ADVANTAGE');
+    });
+});
+
 describe('scoreboard during a scoring roll', () => {
     const pitch = makeState({
         phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1,
@@ -417,6 +479,22 @@ describe('log overlays during a roll', () => {
     );
 });
 
+describe('runnerPathPoint', () => {
+    const path = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+
+    it('holds the first base for a frame stamped before the animation began', () => {
+        // The first requestAnimationFrame timestamp can predate the
+        // performance.now() taken when the animation started.
+        expect(runnerPathPoint(path, -8, 1000)).toEqual({ point: { x: 0, y: 0 }, progress: 0 });
+    });
+
+    it('walks the waypoints and stops on the last one', () => {
+        expect(runnerPathPoint(path, 500, 1000).point).toEqual({ x: 100, y: 0 });
+        expect(runnerPathPoint(path, 1000, 1000)).toEqual({ point: { x: 100, y: 100 }, progress: 1 });
+        expect(runnerPathPoint(path, 1400, 1000).point).toEqual({ x: 100, y: 100 });
+    });
+});
+
 describe('runner animation overlay', () => {
     const overlayCard = (c: HTMLElement) => c.querySelector('rect[width="70"][height="100"]');
     const move = (fromBase: string, toBase: string, segments: number) =>
@@ -450,8 +528,18 @@ describe('pitcher IP readouts', () => {
             homeTeam: team('h', { pitcher: pitcher('hP', { ip: 2, ipPenalty: 1, role: 'Reliever' }), pitcherEntryInning: 8 }),
         });
         const { container } = render(<GameBoard {...boardProps(state)} />);
-        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip')?.textContent).toBe('IP 2/1');
+        const ip = container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip');
+        expect(ip?.textContent).toBe('IP 2/1 \u22121');
+        expect(ip?.classList.contains('fatigued')).toBe(true);
         expect(container.querySelector('.gb-m-diamond-svg')?.textContent).toContain('IP: 2/1 (-1)');
+    });
+
+    it('mobile: a pitcher within his IP shows no penalty', () => {
+        setViewport(true);
+        const { container } = render(<GameBoard {...boardProps(makeState({ inning: 3 }))} />);
+        const ip = container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip');
+        expect(ip?.textContent).toBe('IP 3/7');
+        expect(ip?.classList.contains('fatigued')).toBe(false);
     });
 });
 
@@ -492,7 +580,7 @@ describe('mobile sidebar after an icon decides the play', () => {
         const oppBox = container.querySelector('.gb-m-side-top .gb-m-sb-roll');
         expect(oppBox?.querySelector('.label')?.textContent).toBe('PITCH');
         expect(oppBox?.querySelector('.eq')?.textContent).toBe('+ 6(C)');
-        expect(oppBox?.querySelector('.vs')?.textContent).toBe('vs OB 12');
+        expect(oppBox?.querySelector('.vs')?.textContent).toBe('> OB 12');
         expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll')?.classList.contains('empty')).toBe(true);
     });
 
@@ -621,6 +709,32 @@ describe('mobile outcome line after a ground ball', () => {
     });
 });
 
+describe('mobile outcome line after an intentional walk', () => {
+    // Away bats in the top of the 1st; the previous batter doubled.
+    const outcomeLine = (c: HTMLElement) => c.querySelector('.gb-m-sb-result .outcome');
+    const doubled = makeState({
+        phase: 'defense_sub', lastRoll: 18, lastRollType: 'swing', lastPitchRoll: 3, lastPitchTotal: 7,
+        lastSwingRoll: 18, lastOutcome: 'DB', rollSequence: 2, bases: { first: null, second: 'a1', third: null },
+        awayTeam: team('a', { currentBatterIndex: 1 }),
+    });
+    const walked = (batter: number) => makeState({
+        phase: 'defense_sub', lastRoll: null, lastRollType: null, lastOutcome: 'IBB', rollSequence: 2,
+        bases: { first: `a${batter}`, second: 'a1', third: null },
+        awayTeam: team('a', { currentBatterIndex: batter }),
+    });
+
+    it.each([['away', 'good'], ['home', 'bad']] as const)('replaces the previous play for the %s player', (myRole, tint) => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(doubled, { myRole })} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(outcomeLine(container)?.textContent).toBe('DOUBLE');
+
+        rerender(<GameBoard {...boardProps(walked(2), { myRole })} />);
+        expect(outcomeLine(container)?.textContent).toBe('INTENTIONAL WALK');
+        expect(outcomeLine(container)?.classList.contains(tint)).toBe(true);
+    });
+});
+
 describe('card popup on a narrow screen', () => {
     // There the popup brings a full-screen backdrop, which lands under a
     // mouse pointer that is still on the card.
@@ -670,8 +784,15 @@ describe('describeRoll', () => {
         });
         expect(describeRoll(state, 'top', 'home')).toEqual({
             side: 'home', label: 'PITCH', color: 'red', result: null,
-            breakdown: { equation: '+ 4(C) − 1(F) + 3(20)', total: 18, vs: 'vs OB 10' },
+            breakdown: { equation: '+ 4(C) − 1(F) + 3(20)', total: 18, vs: '> OB 10' },
         });
+    });
+
+    it('shows that a pitch tying On-Base goes to the batter', () => {
+        // The pitch has to beat On-Base; 11 vs OB 11 is the batter's chart.
+        const state = makeState({ lastRoll: 7, lastRollType: 'pitch', lastPitchRoll: 7, lastPitchTotal: 11 });
+        const onBase11 = { ...state, awayTeam: team('a', { lineup: SLOTS.map((slot, i) => hitter(`a${i + 1}`, slot, { onBase: 11 })) }) };
+        expect(describeRoll(onBase11, 'top', 'home')?.breakdown?.vs).toBe('\u2264 OB 11');
     });
 
     it('names an RP bonus as RP, not as the 20 icon', () => {

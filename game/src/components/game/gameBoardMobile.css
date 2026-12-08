@@ -53,8 +53,14 @@
 /* ---------- Action bar (HTML mode) ----------
  * Bottom bar at the bottom of the mobile board. Dice + advantage
  * indicator moved out into the sidebar's per-side roll boxes; this
- * bar is now action buttons only, big tap targets, fixed height so
- * the layout doesn't jitter between phases. */
+ * bar is now action buttons only, big tap targets.
+ *
+ * Everything above it has a fixed or width-driven height (~545px on a
+ * 390px-wide phone), so the bar takes whatever the screen has left:
+ * ~120px in a Safari tab with its toolbars showing, ~250px installed to
+ * the Home Screen. A fixed 150px was cut off at the bottom in the tab and
+ * left a dead band under it when installed. The height depends on the
+ * screen only, never on the phase, so nothing shifts between phases. */
 
 .gb-m-action-bar {
     display: flex;
@@ -64,9 +70,11 @@
     border-top: 1.5px solid #d4a018;
     width: 100%;
     box-sizing: border-box;
-    flex-shrink: 0;
-    flex-grow: 0;
-    height: 150px;
+    flex: 1 1 150px;
+    min-height: 110px;
+    /* Clear the home indicator when the page runs edge to edge (only
+       non-zero with viewport-fit=cover). */
+    padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .gb-m-action-bar-actions {
@@ -101,8 +109,39 @@
     border-top: none;
     padding: 16px 12px;
 }
+
+/* Opponent's turn: the last few log lines above the waiting message, so
+   the bar says what just happened instead of holding one italic line. */
+.gb-m-action-bar-actions .gb-m-actions-waiting {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    height: 100%;
+    padding: 6px 12px;
+    box-sizing: border-box;
+    overflow: hidden;
+}
+.gb-m-actions-waiting .gb-m-actions-wait {
+    padding: 4px 0 0;
+}
+.gb-m-actions-log {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font: 11px/1.35 'Consolas', 'Courier New', monospace;
+    color: #6a8aba;
+}
+.gb-m-actions-log li {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.gb-m-actions-log li:last-child { color: #c8d8f8; }
 .gb-m-action-bar-actions .gb-m-actions-gameover {
     border-top: none;
+    height: 100%;
+    justify-content: center;
 }
 
 /* ---------- Sidebar roll boxes + result indicator ----------
@@ -187,18 +226,37 @@
     50%      { box-shadow: 0 0 6px currentColor; }
 }
 
+/* Middle band of the sidebar, between the two pitcher rows: the result
+   box under the roll-box column, the two BENCH / PEN toggles under the
+   pitcher column. Grows to absorb the space the top and bottom rows leave
+   (their height is the pitcher card's, or the roll box's 90px minimum),
+   which is ~80px on a 390px-wide phone — room for both result lines. */
+.gb-m-side-mid {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+}
+
+/* The two toggles, stacked: the opponent's under the opponent's pitcher
+   card, mine above my own. One strip-cell wide, like the pitcher column. */
+.gb-m-side-pens {
+    flex: 0 0 calc((100vw - 12px) / 9);
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
 .gb-m-sb-result {
-    /* Grows to absorb the gap between the top and bottom pcol stacks.
-       Top + bottom rows are content-sized (with min-height locking the
-       dice boxes to a constant 90px), so this row's height is the
-       leftover vertical space in the sidebar — predictable since the
-       dice rows can't shift any more. Two stacked lines (advantage
-       indicator + persisted-result outcome) centered vertically.
+    /* Fills the middle band beside the BENCH / PEN toggles. Two stacked
+       lines (advantage indicator + persisted-result outcome) centered
+       vertically; a long outcome wraps onto a second line.
        Border tint comes from the most-recent meaningful thing —
        result.goodForMe when set, else advantage's good/bad, else
        awaiting (neutral). Margin matches the dice boxes' 2px so the
-       result is flush with them horizontally and fills the full
-       available width. */
+       result is flush with them horizontally. */
     flex: 1 1 0;
     min-height: 0;
     min-width: 0;
@@ -209,7 +267,7 @@
     text-align: center;
     gap: 4px;
     margin: 2px;
-    padding: 6px 8px;
+    padding: 4px;
     border: 1px solid #1f4068;
     border-radius: 4px;
     background: #0a1628;
@@ -220,7 +278,7 @@
    border (which is driven by the result when one is set). */
 .gb-m-sb-result .adv {
     font: 700 10px/1 Impact, sans-serif;
-    letter-spacing: 1.5px;
+    letter-spacing: 1px;
     color: #c8d8f8;
 }
 .gb-m-sb-result .adv.awaiting { color: #5b7194; }
@@ -231,7 +289,7 @@
    batter's result while the next batter steps up. */
 .gb-m-sb-result .outcome {
     font: 700 14px/1.1 Impact, sans-serif;
-    letter-spacing: 1.5px;
+    letter-spacing: 1px;
     color: #c8d8f8;
 }
 .gb-m-sb-result .outcome.good { color: #4ade80; }
@@ -305,7 +363,8 @@
    tiny buttons floating in a half-empty bar. */
 .gb-m-actions-main {
     flex: 1 1 0;
-    min-height: 0;
+    /* Main choices keep a thumb-sized row even in the shortest bar. */
+    min-height: 40px;
     display: grid;
     gap: 6px;
     /* Default fallback for 7+ buttons: 3 columns, auto rows, scrollable
@@ -352,24 +411,29 @@
    Content-sized so it doesn't steal vertical space from the main grid;
    subdued styling so it visually defers to the main choices above. */
 .gb-m-actions-sub {
-    flex: 0 0 auto;
+    /* Up to ~45% of the bar; further options scroll, the next one peeking
+       in under the last full one. In a short bar (Safari tab) it is what
+       gives way, down to one option, before the main buttons do. */
+    flex: 0 1 auto;
+    min-height: 38px;
+    max-height: 45%;
     display: grid;
     grid-template-columns: 1fr;
     gap: 4px;
-    max-height: 60px;
     overflow-y: auto;
 }
 .gb-m-actions-sub .gb-m-act-btn {
     width: 100%;
     min-width: 0;
-    padding: 4px 8px;
+    min-height: 38px;
+    padding: 3px 8px;
     margin: 0;
 }
 .gb-m-actions-sub .gb-m-act-btn-label {
-    font-size: 11px;
+    font-size: 12px;
 }
 .gb-m-actions-sub .gb-m-act-btn-sub {
-    font-size: 8px;
+    font-size: 9px;
     margin-top: 1px;
 }
 
@@ -420,7 +484,9 @@
 
 .gb-m-act-btn-sub {
     font: 9px/1.2 'Consolas', 'Courier New', monospace;
-    opacity: 0.85;
+    /* Full strength: at 0.85 the white math on the red and purple buttons
+       fell to ~3:1. */
+    opacity: 1;
     margin-top: 2px;
 }
 
@@ -440,7 +506,7 @@
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    padding: 10px;
+    padding: 8px;
     background: rgba(0, 0, 0, 0.9);
     border-top: 2px solid;
     flex-shrink: 0;
@@ -450,6 +516,14 @@
 .gb-m-actions-gameover.win { border-color: #4ade80; }
 .gb-m-actions-gameover.lose { border-color: #e94560; }
 
+/* Title row: YOU WIN! / YOU LOSE!, with the SERIES OVER tag beside it
+   when the series has been decided. */
+.gb-m-go-head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
 .gb-m-go-title {
     font: 22px/1 Impact, sans-serif;
     letter-spacing: 2px;
@@ -458,9 +532,41 @@
 .gb-m-actions-gameover.lose .gb-m-go-title { color: #e94560; }
 
 .gb-m-go-score {
-    font: 16px/1 Impact, sans-serif;
+    /* line-height leaves room for the underscores in usernames, which
+       overflow: hidden would otherwise cut off. */
+    font: 16px/1.3 Impact, sans-serif;
     letter-spacing: 2px;
     color: #fff;
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* Nothing in the card gives up its height (the score line, being
+   overflow: hidden, would otherwise collapse first). */
+.gb-m-actions-gameover > * { flex-shrink: 0; }
+
+/* READY UP with the opponent's status beside it, on one row, so the card
+   fits the bar in a Safari tab as well. */
+.gb-m-go-ready-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+}
+
+/* BOX SCORE / EXIT TO LOBBY under the score when there is no next game
+   to ready up for. */
+.gb-m-go-leave {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    width: 100%;
+    margin-top: 4px;
+}
+.gb-m-go-leave .gb-m-act-btn {
+    min-height: 44px;
+    margin: 0;
 }
 
 .gb-m-go-ready {
@@ -485,14 +591,13 @@
 .gb-m-go-opp.on { color: #4ade80; }
 
 .gb-m-go-complete {
-    font: 18px/1 Impact, sans-serif;
+    font: 13px/1 Impact, sans-serif;
     letter-spacing: 2px;
     color: #d4a018;
-    padding: 6px 16px;
+    padding: 4px 8px;
     border: 2px solid #d4a018;
-    border-radius: 8px;
+    border-radius: 6px;
     background: rgba(212, 160, 24, 0.15);
-    margin-top: 4px;
 }
 
 /* ---------- Scoreboard ---------- */
@@ -532,7 +637,7 @@
 /* Pixel widths: TEAM keeps the most room (long usernames truncate
    with ellipsis), inning columns + R are narrowed to free horizontal
    space for OUTS + menu button on the right of the row. */
-.gb-m-sb-table th.team-col { width: 76px; }
+.gb-m-sb-table th.team-col { width: auto; }
 .gb-m-sb-table th.r-col    { width: 22px; }
 .gb-m-sb-table th:not(.team-col):not(.r-col) { width: 20px; }
 
@@ -572,7 +677,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     line-height: 1.1;
-    max-width: 0; /* needed for ellipsis inside table-layout: fixed */
+}
+/* The team name's width lives on this block span rather than on the cell:
+   the table is width: auto, so table-layout: fixed falls back to the auto
+   algorithm, where a cell's max-width is ignored (Safari) or collapses the
+   column to nothing (Chromium's max-width: 0 shrinks it to one letter). A
+   fixed-width block is the column's min-content width in every engine. */
+.gb-m-sb-team {
+    display: block;
+    width: 64px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .gb-m-sb-table th.r-col {
@@ -616,8 +732,8 @@
    EXIT / LOG / ROLLS / BOX. Opens .gb-m-menu-overlay. */
 .gb-m-sb-menu-btn {
     flex-shrink: 0;
-    width: 32px;
-    height: 32px;
+    width: 40px;
+    height: 40px;
     background: #0a1428;
     border: 1px solid #d4a018;
     border-radius: 4px;
@@ -767,13 +883,15 @@
     font-family: Arial, sans-serif;
 }
 
-.gb-m-strip-cell.at-bat .gb-m-strip-name { color: #fff; font-weight: 600; }
+/* White, not bold: the red ring already marks the batter, and bold cost
+   the name its last letters ("Marti…" for "Martin…"). */
+.gb-m-strip-cell.at-bat .gb-m-strip-name { color: #fff; }
 
 .gb-m-strip-icons {
     font-size: 8px;
     color: #d4a018;
     line-height: 1.1;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -782,8 +900,15 @@
     font-family: Arial, sans-serif;
 }
 
+/* A gap between icons, not between letters: "V V G SB S" instead of
+   "VVGSBS", where SB and S run together. */
+.gb-m-strip-icons span + span,
+.gb-m-sb-pitcher .icons span + span { margin-left: 1px; }
+
+/* Used icons: struck through in slate, still legible on the navy cell
+   (the old #4a3030 was ~1.5:1 and read as nothing at all). */
 .gb-m-strip-icons .used {
-    color: #4a3030;
+    color: #64748b;
     text-decoration: line-through;
 }
 
@@ -844,8 +969,8 @@
 
 /* Top + bottom rows are flex rows split into roll (left) + pitcher
    column (right). flex: 0 0 auto so each row is exactly as tall as
-   the pitcher-column stack (BENCH/PEN button + pitcher card). The
-   result row in between gets flex: 1 1 0 and absorbs the leftover
+   its taller cell (the pitcher card, or the roll box's min-height).
+   The middle band in between gets flex: 1 1 0 and absorbs the leftover
    vertical space between them. align-items: stretch is what makes
    the dice box on the left match the pcol's natural height. */
 .gb-m-side-top, .gb-m-side-bot {
@@ -857,9 +982,9 @@
     align-items: stretch;
 }
 
-/* Right half of top + bot rows: BENCH/PEN button + pitcher card stacked
-   vertically. Width matches a hitter strip cell so the pitcher card
-   image ends up the same size as a hitter card image. */
+/* Right half of top + bot rows: the pitcher card. Width matches a hitter
+   strip cell so the pitcher card image ends up the same size as a hitter
+   card image. */
 .gb-m-side-pcol {
     flex: 0 0 calc((100vw - 12px) / 9);
     min-width: 0;
@@ -867,12 +992,12 @@
     flex-direction: column;
 }
 
-/* Compact bench/pen toggle — text stacks BENCH / PEN on two lines
-   so the sidebar can drop to 46px (the width that makes the sidebar
-   pitcher card image equal to a strip hitter card image). The two
-   <span>s inside auto-stack via flex-direction: column. */
+/* Bench / pen toggle, one strip-cell wide: OPP|MY / BENCH / PEN stacked
+   on three lines via flex-direction: column. The two share the middle
+   band's height (~38px each on a 390px-wide phone). */
 .gb-m-sb-btn {
-    flex: 0 0 26px;
+    flex: 1 1 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -880,12 +1005,13 @@
     background: #0a1830;
     border: 1px solid #d4a018;
     color: #d4a018;
-    font: 700 8px/1.05 Arial, sans-serif;
-    padding: 2px 0;
-    margin: 3px 2px;
+    font: 700 9px/1.1 Arial, sans-serif;
+    padding: 1px 0;
+    margin: 2px;
     border-radius: 4px;
     cursor: pointer;
 }
+.gb-m-sb-btn .whose { color: #fff; }
 
 .gb-m-sb-pitcher {
     flex: 0 0 auto;
@@ -942,12 +1068,17 @@
 .gb-m-sb-pitcher .ip {
     font: 9px/1.1 Arial, sans-serif;
     color: #d4a018;
+    white-space: nowrap;
+}
+.gb-m-sb-pitcher .ip.fatigued {
+    color: #ff6060;
+    font-weight: 700;
 }
 
 .gb-m-sb-pitcher .icons {
     font: 8px/1.1 Arial, sans-serif;
     color: #d4a018;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -956,6 +1087,6 @@
 }
 
 .gb-m-sb-pitcher .icons .used {
-    color: #4a3030;
+    color: #64748b;
     text-decoration: line-through;
 }

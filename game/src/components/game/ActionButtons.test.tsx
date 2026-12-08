@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import type { GameAction, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import ActionButtons from './ActionButtons';
+import ActionButtons, { finalScoreLine } from './ActionButtons';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -159,6 +159,71 @@ describe.each(LAYOUTS)('extra-base throw G buttons (%s)', (layout) => {
     });
 });
 
+describe.each(LAYOUTS)('result icon prompt (%s)', (layout) => {
+    const prompt = makeState({
+        phase: 'result_icons', lastOutcome: 'S',
+        iconPrompt: { team: 'home', availableIcons: [{ cardId: 'hP', icon: 'K', description: 'K: Override to Strikeout' }] },
+    });
+
+    it('names the icon and says what it does', () => {
+        const { texts, find, onAction } = renderActions(prompt, layout, 'home');
+        expect(texts).toEqual(['USE K ICON | Override to Strikeout', 'DECLINE | Keep S']);
+        const useK = find('USE K ICON')!.el;
+        // Icons are blue on both boards.
+        if (layout === 'svg') expect(useK.querySelector('rect')?.getAttribute('fill')).toBe('#60a5fa');
+        else expect(useK.classList.contains('gb-m-act-btn-blue')).toBe(true);
+        useK.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'USE_ICON', cardId: 'hP', icon: 'K' });
+    });
+});
+
+describe('button colours mean the same on both boards', () => {
+    // red rolls dice, green is an offensive choice, purple a defensive one,
+    // blue uses an icon, gold opens a substitution picker, gray skips.
+    const SVG_FILL: Record<string, string[]> = {
+        red: ['#e94560'], green: ['#22c55e', '#4ade80'], purple: ['#8b5cf6'],
+        blue: ['#60a5fa'], gold: ['#d4a018'], gray: ['#334155'],
+    };
+    const colourOf = (layout: Layout, el: Element) => {
+        if (layout === 'html') return /gb-m-act-btn-(\w+)/.exec(el.className)![1];
+        const fill = el.querySelector('rect')!.getAttribute('fill')!;
+        return Object.keys(SVG_FILL).find(c => SVG_FILL[c].includes(fill));
+    };
+    const twentyOnMound = team('h', { pitcher: pitcher('hP', { icons: ['20'] }) });
+    const cases: [string, GameState, 'home' | 'away', Record<string, string>][] = [
+        ['sp_roll', makeState({ phase: 'sp_roll' }), 'home', { 'ROLL FOR PITCHERS': 'red' }],
+        ['swing', makeState({ phase: 'swing' }), 'away', { 'ROLL SWING': 'red' }],
+        ['defense_sub (bunt possible)', makeState({ phase: 'defense_sub', bases: { first: 'a1', second: null, third: null } }), 'home',
+            { 'DEFENSIVE SUB': 'gold', 'INTENTIONAL WALK': 'purple', 'READY TO PITCH': 'gray' }],
+        ['defense_sub', makeState({ phase: 'defense_sub', homeTeam: twentyOnMound }), 'home',
+            { 'ROLL PITCH': 'red', 'USE 20 ICON': 'blue' }],
+        ['bunt_decision', makeState({ phase: 'bunt_decision', bases: { first: 'a1', second: null, third: null } }), 'away',
+            { 'SAC BUNT': 'green', 'NO BUNT': 'gray' }],
+        ['gb_decision', makeState({
+            phase: 'gb_decision', bases: { first: 'a1', second: null, third: 'a3' },
+            gbOptions: { canDP: true, canForceHome: true, canHoldRunners: true, canAdvanceRunners: true, gPlayers: [{ cardId: 'h3', name: 'Glove', position: '2B' }] },
+        } as Partial<GameState>), 'home',
+            { 'DOUBLE PLAY': 'red', 'FORCE HOME': 'purple', 'HOLD RUNNERS': 'red', 'LET ADVANCE': 'gray', 'USE G': 'blue' }],
+        ['steal_sb', makeState({
+            phase: 'steal_sb', bases: { first: 'a1', second: null, third: null },
+            pendingSteal: { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'first', toBase: 'second', catcherArm: 3 } as GameState['pendingSteal'],
+        }), 'away', { 'USE SB': 'blue', 'NORMAL STEAL': 'gray' }],
+        ['steal_resolve', makeState({
+            phase: 'steal_resolve', bases: { first: 'a1', second: null, third: null },
+            pendingSteal: { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'first', toBase: 'second', catcherArm: 3 } as GameState['pendingSteal'],
+        }), 'home', { 'THROW TO SECOND': 'red' }],
+    ];
+
+    it.each(LAYOUTS.flatMap(layout => cases.map(c => [layout, ...c] as const)))(
+        '%s: %s', (layout, _phase, state, myRole, expected) => {
+            const { find } = renderActions(state, layout, myRole);
+            for (const [label, colour] of Object.entries(expected)) {
+                expect([label, colourOf(layout, find(label)!.el)]).toEqual([label, colour]);
+            }
+        },
+    );
+});
+
 describe.each(LAYOUTS)('steal decisions (%s)', (layout) => {
     const lead = { runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 18, fromBase: 'second', toBase: 'third', throwBonus: 5 };
     const trailing = { runnerId: 'a2', runnerName: 'Hitter a2', runnerSpeed: 14, fromBase: 'first', toBase: 'second', throwBonus: 0 };
@@ -312,6 +377,45 @@ describe('desktop G-icon rows stay on the board', () => {
         expect(gButton?.el.querySelector('rect')?.getAttribute('height')).toBe('28');
         expect(gButton?.text).toBe('USE G: Glove 1 (1B) | d20+IF(8+10) vs Spd 15');
     });
+
+    it('extra-base offer: wrapped onto two rows, the question stays above them', () => {
+        // Runners on third and first after a single, both with open bases
+        // ahead: two SEND buttons + SEND ALL + HOLD are too wide for one row.
+        const state = makeState({
+            phase: 'extra_base_offer', lastOutcome: 'S', bases: { first: 'a2', second: null, third: 'a1' },
+            extraBaseEligible: [
+                { runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 },
+                { runnerId: 'a2', runnerName: 'Hitter a2', fromBase: 'first', toBase: 'second', runnerSpeed: 15, targetWithBonuses: 15 },
+            ],
+        });
+        const { container, texts } = renderActions(state, 'svg', 'away');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a1', 'SEND: Hitter a2', 'SEND ALL', 'HOLD RUNNERS']);
+        expectOnBoard(container);
+    });
+
+    it('pre-at-bat: pinch-hit, pinch-run, SB icon and steal wrap instead of running off the left edge', () => {
+        const state = makeState({
+            phase: 'pre_atbat', bases: { first: 'a1', second: null, third: null },
+            awayTeam: team('a', {
+                lineup: SLOTS.map((slot, i) => hitter(`a${i + 1}`, slot, i === 0 ? { icons: ['SB'] } : {})),
+                bench: [hitter('aB', 'bench')],
+            }),
+        });
+        const { container, texts } = renderActions(state, 'svg', 'away');
+        expect(texts.map(t => t.split(' | ')[0])).toEqual(['PINCH HIT', 'PINCH RUN', 'SB: Hitter a1', 'STEAL 2ND', 'NO ACTION']);
+        const rects = Array.from(container.querySelectorAll('g.roll-button > rect')).map(r => ({
+            x: Number(r.getAttribute('x')), w: Number(r.getAttribute('width')),
+            y: Number(r.getAttribute('y')), h: Number(r.getAttribute('height')),
+        }));
+        for (const r of rects) {
+            expect(r.x).toBeGreaterThanOrEqual(0);
+            expect(r.x + r.w).toBeLessThanOrEqual(820);
+            expect(r.y).toBeGreaterThanOrEqual(BAR_TOP);
+            expect(r.y + r.h).toBeLessThanOrEqual(BAR_BOTTOM);
+        }
+        // Substitutions on the first row, the steal choices on the second.
+        expect(new Set(rects.map(r => r.y)).size).toBe(2);
+    });
 });
 
 describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
@@ -320,6 +424,9 @@ describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
     // on first.
     const lead = { runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 };
     const trailing = { runnerId: 'a2', runnerName: 'Hitter a2', fromBase: 'second', toBase: 'third', runnerSpeed: 15, targetWithBonuses: 15 };
+    // The phone names the runner by surname ("SEND: Castillo", where the
+    // full name was cut: "SEND: Luis Castil…"); the desktop has room for it.
+    const send = (name: string) => `SEND: ${layout === 'html' ? name.split(' ').pop() : name}`;
 
     it('does not offer the trailing runner alone while the lead runner holds the base ahead', () => {
         const state = makeState({
@@ -328,7 +435,7 @@ describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
             extraBaseEligible: [lead, trailing],
         });
         const { texts, find, onAction } = renderActions(state, layout, 'away');
-        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a1', 'SEND ALL', 'HOLD RUNNERS']);
+        expect(texts.map(t => t.split(' | ')[0])).toEqual([send('Hitter a1'), 'SEND ALL', 'HOLD RUNNERS']);
 
         find('SEND ALL')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(onAction).toHaveBeenCalledWith({ type: 'SEND_RUNNERS', runnerIds: ['a1', 'a2'] });
@@ -341,9 +448,9 @@ describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
             extraBaseEligible: [trailing],
         });
         const { texts, find, onAction } = renderActions(state, layout, 'away');
-        expect(texts.map(t => t.split(' | ')[0])).toEqual(['SEND: Hitter a2', 'HOLD RUNNERS']);
+        expect(texts.map(t => t.split(' | ')[0])).toEqual([send('Hitter a2'), 'HOLD RUNNERS']);
 
-        find('SEND: Hitter a2')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        find(send('Hitter a2'))!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(onAction).toHaveBeenCalledWith({ type: 'SEND_RUNNERS', runnerIds: ['a2'] });
     });
 });
@@ -406,5 +513,75 @@ describe.each(LAYOUTS)('pitch math preview (%s)', (layout) => {
             .toBe('ROLL PITCH | d20+Ctrl(4+3=7) vs OB(10)');
         expect(renderActions(withRp('someone-else'), layout, 'home').find('ROLL PITCH')?.text)
             .toBe('ROLL PITCH | d20+Ctrl(4) vs OB(10)');
+    });
+});
+
+describe('game-over card', () => {
+    // Home won 7-6.
+    const final = makeState({ isOver: true, winnerId: 'h-user', score: { home: 7, away: 6 } });
+    const renderOver = (layout: Layout, over: Partial<Parameters<typeof ActionButtons>[0]> = {}) => {
+        const props = {
+            layout, state: final, myRole: 'home' as const, isMyTurn: false, onAction: vi.fn(),
+            battingTeam: final.homeTeam, fieldingTeam: final.awayTeam, hasRunners: false,
+            outcomeNames: {}, onShowSubPanel: vi.fn(), oppName: 'the_big_unit_51',
+            onExit: vi.fn(), onShowBoxScore: vi.fn(), ...over,
+        };
+        const buttons = <ActionButtons {...props} />;
+        return { props, ...render(layout === 'svg' ? <svg>{buttons}</svg> : buttons) };
+    };
+
+    it('reads the score from my side, labelled', () => {
+        expect(finalScoreLine(final, 'home', 'the_big_unit_51')).toBe('YOU 7 – 6 THE_BIG_UNIT_51');
+        expect(finalScoreLine(final, 'away', 'skipper_joe')).toBe('YOU 6 – 7 SKIPPER_JOE');
+        expect(finalScoreLine(final, 'home', 'a_very_long_username')).toBe('YOU 7 – 6 A_VERY_LONG_USE…');
+    });
+
+    it('mobile: offers the box score and the lobby when no series game follows', () => {
+        const { container, props } = renderOver('html');
+        expect(container.textContent).toContain('YOU WIN!');
+        expect(container.textContent).toContain('YOU 7 – 6 THE_BIG_UNIT_51');
+        const byLabel = (l: string) => Array.from(container.querySelectorAll('button')).find(b => b.textContent === l);
+        byLabel('BOX SCORE')!.click();
+        byLabel('EXIT TO LOBBY')!.click();
+        expect(props.onShowBoxScore).toHaveBeenCalled();
+        expect(props.onExit).toHaveBeenCalled();
+    });
+
+    it('mobile: shows READY UP instead while the series goes on', () => {
+        const { container } = renderOver('html', { seriesStatus: 'in-progress', onToggleReadyForNext: vi.fn(), myReadyForNext: true });
+        const labels = Array.from(container.querySelectorAll('button')).map(b => b.textContent);
+        expect(labels).toEqual(['READY ✓Tap to cancel']);
+    });
+
+    it('desktop: offers a way back to the lobby beside the card', () => {
+        const { container, props } = renderOver('svg');
+        const lobby = Array.from(container.querySelectorAll('g.roll-button')).find(g => g.textContent?.startsWith('BACK TO LOBBY'));
+        lobby!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(props.onExit).toHaveBeenCalled();
+        expect(container.textContent).toContain('YOU 7 – 6 THE_BIG_UNIT_51');
+    });
+});
+
+describe('mobile waiting bar', () => {
+    const waiting = (recentLog?: string[]) => {
+        const state = makeState({ phase: 'swing' });
+        return render(
+            <ActionButtons layout="html" state={state} myRole="home" isMyTurn={false} onAction={vi.fn()}
+                battingTeam={state.awayTeam} fieldingTeam={state.homeTeam} hasRunners={false}
+                outcomeNames={{}} onShowSubPanel={vi.fn()} recentLog={recentLog} />,
+        ).container;
+    };
+
+    it('lists the latest plays above the waiting message', () => {
+        const c = waiting(['Swing: 15 -> Single', 'Hitter a2 vs Pitcher hP', 'Pitch: 3 + 4 = 7 vs OB 10']);
+        expect(Array.from(c.querySelectorAll('.gb-m-actions-log li')).map(li => li.textContent))
+            .toEqual(['Swing: 15 -> Single', 'Hitter a2 vs Pitcher hP', 'Pitch: 3 + 4 = 7 vs OB 10']);
+        expect(c.querySelector('.gb-m-actions-wait')?.textContent).toBe('Batter swinging...');
+    });
+
+    it('is just the message before anything has happened', () => {
+        const c = waiting([]);
+        expect(c.querySelector('.gb-m-actions-log')).toBeNull();
+        expect(c.querySelector('.gb-m-actions-wait')?.textContent).toBe('Batter swinging...');
     });
 });

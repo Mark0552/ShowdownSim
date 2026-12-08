@@ -31,6 +31,30 @@ interface Props {
 
 export interface IconItem { icon: string; used: boolean; }
 
+const NAME_SUFFIXES = new Set(['jr', 'jr.', 'sr', 'sr.', 'ii', 'iii', 'iv']);
+
+/** A card name's surname for the phone board's narrow cells: "Ichiro
+ *  Suzuki" -> "Suzuki", and "Ken Griffey Jr." -> "Griffey", not "Jr.". */
+export function surname(name: string): string {
+    const words = name.trim().split(/\s+/);
+    while (words.length > 1 && NAME_SUFFIXES.has(words[words.length - 1].toLowerCase())) words.pop();
+    return words[words.length - 1];
+}
+
+/** Strip labels for a lineup: surnames, with the first initial added where
+ *  two players share one (Tino and Edgar Martinez both read "Martin…"
+ *  once the cell cut them; "T.Martinez" / "E.Martinez" stay apart). */
+export function stripNames(players: { name: string }[]): string[] {
+    const counts = new Map<string, number>();
+    for (const p of players) counts.set(surname(p.name), (counts.get(surname(p.name)) || 0) + 1);
+    return players.map(p => {
+        const last = surname(p.name);
+        return (counts.get(last) || 0) > 1 && p.name.trim().includes(' ')
+            ? `${p.name.trim()[0]}.${last}`
+            : last;
+    });
+}
+
 /** Build the per-player icon-display list (with used/unused state). Shared
  *  between SVG and HTML render paths so the cross-out logic stays in sync. */
 export function buildIconItems(
@@ -83,6 +107,7 @@ export default function LineupPanel({
         // Horizontal strip: 9 batters left-to-right in batting order. Each
         // cell stacks pos+fielding above the card image and an abbreviated
         // name + icons below. Pitcher is shown on the diamond, not here.
+        const names = stripNames(team.lineup);
         const renderStripCell = (player: PlayerSlot, i: number) => {
             const isAtBat = (isHome ? displayHalfInning === 'bottom' : displayHalfInning === 'top') && i === team.currentBatterIndex;
             const isOnDeck = (isHome ? displayHalfInning === 'top' : displayHalfInning === 'bottom') && i === team.currentBatterIndex;
@@ -94,10 +119,8 @@ export default function LineupPanel({
             const fld = pos ? (effFld >= 0 ? `+${effFld}` : `${effFld}`) : '';
             const items = buildIconItems(player, team, isFieldingHalf, displayIcon20Used);
             const cellCls = `gb-m-strip-cell${isAtBat ? ' at-bat' : isOnDeck ? ' on-deck' : ''}`;
-            // Last name only, abbreviated. "Alex Rodriguez" -> "Rodriguez"
-            const shortName = player.name.includes(' ')
-                ? player.name.slice(player.name.lastIndexOf(' ') + 1)
-                : player.name;
+            // Last name only: "Alex Rodriguez" -> "Rodriguez".
+            const shortName = names[i];
             return (
                 <div key={`${isHome ? 'h' : 'a'}-${i}`} className={cellCls}
                     onMouseEnter={(e) => onPlayerHover(player, e)} onMouseLeave={onPlayerLeave}>
@@ -130,7 +153,7 @@ export default function LineupPanel({
         return (
             <text x={xPos} y={yPos} fontSize="14" fontFamily="Arial" fontWeight="normal">
                 {items.map((item, i) => (
-                    <tspan key={i} fill={item.used ? '#4a3030' : '#d4a018'} textDecoration={item.used ? 'line-through' : 'none'}>{item.icon}{i < items.length - 1 ? ' ' : ''}</tspan>
+                    <tspan key={i} fill={item.used ? '#64748b' : '#d4a018'} textDecoration={item.used ? 'line-through' : 'none'}>{item.icon}{i < items.length - 1 ? ' ' : ''}</tspan>
                 ))}
             </text>
         );

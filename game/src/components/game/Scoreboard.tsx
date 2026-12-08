@@ -25,6 +25,16 @@ interface Props {
 /** Both layouts have room for exactly this many inning columns. */
 const INNING_COLUMNS = 9;
 
+/** Longest team name the desktop team column fits at its font size. */
+const SVG_TEAM_CHARS = 10;
+
+/** A team name cut to fit the desktop team column, with an ellipsis when
+ *  it was cut (a bare slice reads like a different name: "SKIPPER_JO"). */
+export function svgTeamLabel(name: string): string {
+    const upper = name.toUpperCase();
+    return upper.length > SVG_TEAM_CHARS ? `${upper.slice(0, SVG_TEAM_CHARS - 1)}\u2026` : upper;
+}
+
 /**
  * The innings to draw. Through nine innings that is 1-9; in extra innings
  * the window slides so the inning being played is always the last column.
@@ -53,7 +63,11 @@ export default function Scoreboard({
     if (layout === 'html') {
         const renderHtmlRow = (team: TeamState, teamName: string) => (
             <tr>
-                <td className="team-col">{teamName.slice(0, 10).toUpperCase()}</td>
+                {/* The span, not the cell, carries the width: a table cell
+                    ignores max-width, and the cell's own fixed width
+                    collapses in Chromium's auto table layout. CSS cuts the
+                    name with an ellipsis. */}
+                <td className="team-col"><span className="gb-m-sb-team" title={teamName}>{teamName.toUpperCase()}</span></td>
                 {shownInnings.map(inn => {
                     const i = inn - 1;
                     const isCurInning = i === curInnIdx && !isOver;
@@ -123,7 +137,7 @@ export default function Scoreboard({
     const renderRow = (team: TeamState, teamName: string, ry: number) => (
         <g>
             <rect x={unitX} y={ry} width={teamW} height={rowH} fill="#0c1a40"/>
-            <text x={unitX + teamW / 2} y={ry + 16} textAnchor="middle" fontSize="12" fill="#8aade0" fontWeight="normal" fontFamily="Arial">{teamName.slice(0, 10).toUpperCase()}</text>
+            <text x={unitX + teamW / 2} y={ry + 16} textAnchor="middle" fontSize="12" fill="#8aade0" fontWeight="normal" fontFamily="Arial">{svgTeamLabel(teamName)}</text>
             {shownInnings.map((inn, col) => {
                 const i = inn - 1;
                 const isCurInning = i === curInnIdx && !isOver;
