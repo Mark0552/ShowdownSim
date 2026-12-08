@@ -84,6 +84,16 @@
 .game-host { font-weight: 600; }
 .game-opponent { font-weight: 600; }
 .game-time { font-size: 12px; color: var(--text-dim); }
+.game-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.game-chip {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+}
+.game-chip.draft { color: #8aade0; border-color: rgba(138, 173, 224, 0.5); }
 /* Labels come cased from LobbyPage; usernames in a live line must not be. */
 .game-status { font-size: 12px; }
 .status-lineup_select,

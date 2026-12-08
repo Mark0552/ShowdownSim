@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import type { GameRow, SeriesRow } from '../types/game';
 
 const channel = vi.hoisted(() => ({ unsubscribe: () => {} }));
@@ -40,7 +40,7 @@ vi.mock('../lib/supabase', () => {
 import LobbyPage from './LobbyPage';
 import { getMyGames, getOpenGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
 import { getLineups } from '../lib/lineups';
-import { createSeries } from '../lib/series';
+import { createSeries, getSeriesByIds } from '../lib/series';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -68,6 +68,7 @@ beforeEach(() => {
     vi.mocked(subscribeToGame).mockClear();
     vi.mocked(getOpenGames).mockReset().mockResolvedValue([]);
     vi.mocked(getLineups).mockReset().mockResolvedValue([]);
+    vi.mocked(getSeriesByIds).mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -347,6 +348,22 @@ describe('LobbyPage: open games list', () => {
         setVisibility('visible');
         act(() => { document.dispatchEvent(new Event('visibilitychange')); });
         expect(await screen.findByText('No open games. Create one!')).toBeTruthy();
+    });
+
+    it('says whether each open game is a draft or bring-a-lineup, and how long a series', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([
+            openGame,
+            game({ id: 'g3-0000-0000', home_user_id: 'fan', home_username: 'Fan', mode: 'draft', series_id: 's3' }),
+        ]);
+        vi.mocked(getSeriesByIds).mockResolvedValue([{ id: 's3', best_of: 7 } as SeriesRow]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+
+        const hostRow = (await screen.findByText('Host')).closest('.game-row') as HTMLElement;
+        expect(hostRow.textContent).toContain('Lineup');
+        expect(hostRow.textContent).toContain('Single game');
+        const fanRow = screen.getByText('Fan').closest('.game-row') as HTMLElement;
+        expect(fanRow.textContent).toContain('Draft');
+        expect(await within(fanRow).findByText('Best of 7')).toBeTruthy();
     });
 
     it('leaves the list alone while a game is being set up', async () => {

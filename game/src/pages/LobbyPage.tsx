@@ -766,7 +766,14 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                         {game.password && <span className="game-lock" title="Password protected">&#x1F512; </span>}
                                         {game.home_username}
                                     </span>
-                                    <span className="game-time">{formatTime(game.created_at)}</span>
+                                    {/* What joining commits you to, before you join. */}
+                                    <span className="game-meta">
+                                        <span className={`game-chip ${game.mode === 'draft' ? 'draft' : ''}`}>
+                                            {game.mode === 'draft' ? 'Draft' : 'Lineup'}
+                                        </span>
+                                        <span className="game-chip">{seriesLabel(game, seriesById)}</span>
+                                        <span className="game-time">{formatTime(game.created_at)}</span>
+                                    </span>
                                 </div>
                                 <button className="game-join" onClick={() => handleJoin(game)}>Join</button>
                             </div>
