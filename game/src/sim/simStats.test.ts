@@ -139,4 +139,10 @@ describe('groupPitchersByRole', () => {
         }
         expect(PITCHERS.every(p => p.whipDeviation === undefined)).toBe(true);
     });
+
+    test('keeps a closer whose role carries a "+0" suffix', () => {
+        const groups = groupPitchersByRole([...PITCHERS, pitcherRow('Suffixed', 'Closer+0', 80, 1.60, 1.45)]);
+        expect(groups['Relievers+Closers'].map(r => r.name)).toContain('Suffixed');
+        expect(groups['Starters']).toHaveLength(3);
+    });
 });

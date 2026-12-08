@@ -132,6 +132,23 @@ function rollInRange(roll, range) {
     return range && roll >= range.low && roll <= range.high;
 }
 
+/** A pitcher's role without the fielding-style suffix a card row can carry
+ *  (one Closer is listed as "Closer+0"). */
+function pitcherRole(position) {
+    return (position || '').split('+')[0].trim();
+}
+
+/** Split pitchers into the two report groups. */
+function groupPitchersByRole(pitchers) {
+    const byRole = { 'Starters': [], 'Relievers+Closers': [] };
+    pitchers.forEach(p => {
+        const role = pitcherRole(p.Position);
+        if (role === 'Starter') byRole['Starters'].push(p);
+        else if (role === 'Reliever' || role === 'Closer') byRole['Relievers+Closers'].push(p);
+    });
+    return byRole;
+}
+
 // ============================================================================
 // INPUT VALIDATION
 // ============================================================================
@@ -911,11 +928,7 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
         hitterContent += `<div id="${prefix}-hitter-${pos}" class="tab-content ${activeClass}">${generateHtmlTable(players, hitterColumns, true)}</div>`;
     });
 
-    const pitchersByRole = { 'Starters': [], 'Relievers+Closers': [] };
-    Object.values(pitchersData).forEach(p => {
-        if (p.Position === 'Starter') pitchersByRole['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') pitchersByRole['Relievers+Closers'].push(p);
-    });
+    const pitchersByRole = groupPitchersByRole(Object.values(pitchersData));
 
     const pitcherColumns = [
         { key: 'valueRating', label: 'Value', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation from regression, scaled to 0-100 centered at 50. Higher = better value for the card\'s point cost.' },
@@ -1254,11 +1267,7 @@ function exportToXlsx(hittersData, pitchersData, filename) {
         xlsx.utils.book_append_sheet(wb, ws, position);
     });
 
-    const pitchersByRole = { 'Starters': [], 'Relievers+Closers': [] };
-    Object.values(pitchersData).forEach(p => {
-        if (p.Position === 'Starter') pitchersByRole['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') pitchersByRole['Relievers+Closers'].push(p);
-    });
+    const pitchersByRole = groupPitchersByRole(Object.values(pitchersData));
 
     Object.entries(pitchersByRole).forEach(([role, pitchers]) => {
         calculatePitcherFinalStats(pitchers, defaultConfig.WEIGHTS);
@@ -1380,5 +1389,6 @@ if (require.main === module) {
 module.exports = {
     runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
-    updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats
+    updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
+    groupPitchersByRole
 };

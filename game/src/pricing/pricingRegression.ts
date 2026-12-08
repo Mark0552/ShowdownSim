@@ -14,7 +14,7 @@
  * matrix is plenty fast and avoids pulling in a linear algebra library.
  */
 
-import { parseRange } from '../sim/simEngine';
+import { parseRange, pitcherRole } from '../sim/simEngine';
 import type { RawHitter, RawPitcher } from '../sim/simEngine';
 
 // ============================================================================
@@ -164,7 +164,7 @@ export function bullpenFeatureRow(p: RawPitcher): number[] {
     const row: number[] = [1, p.Control || 0, p.IP || 0];
     for (const c of PITCHER_CHART_OUTCOMES) row.push(rangeWidth((p as any)[c] ?? null));
     for (const ic of PITCHER_ICON_LIST) row.push(iconsIncludes(p.Icons, ic) ? 1 : 0);
-    row.push(p.Position === 'Closer' ? 1 : 0);
+    row.push(pitcherRole(p.Position) === 'Closer' ? 1 : 0);
     for (const v of yearEdDummies(p)) row.push(v);
     return row;
 }
@@ -384,13 +384,13 @@ function fitPitcherSubset(
 
 /** Fit a Starter-only pricing model. No role dummies — every row is a Starter. */
 export function fitStarterPricing(pitchers: RawPitcher[], lambda: number = 0.5): PricingFit {
-    const starters = pitchers.filter(p => p.Position === 'Starter');
+    const starters = pitchers.filter(p => pitcherRole(p.Position) === 'Starter');
     return fitPitcherSubset(starters, starterFeatureRow, starterFeatureNames(), lambda);
 }
 
 /** Fit a Bullpen (Reliever + Closer) pricing model with a single Closer dummy. */
 export function fitBullpenPricing(pitchers: RawPitcher[], lambda: number = 0.5): PricingFit {
-    const bullpen = pitchers.filter(p => p.Position === 'Reliever' || p.Position === 'Closer');
+    const bullpen = pitchers.filter(p => ['Reliever', 'Closer'].includes(pitcherRole(p.Position)));
     return fitPitcherSubset(bullpen, bullpenFeatureRow, bullpenFeatureNames(), lambda);
 }
 

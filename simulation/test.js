@@ -10,7 +10,7 @@ const config = require('./config');
 const {
     parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
-    updateHitterStats, updatePitcherStats
+    updateHitterStats, updatePitcherStats, groupPitchersByRole
 } = require('./sim');
 
 let passed = 0;
@@ -368,6 +368,20 @@ test('icons off never spends an icon', () => {
     const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'no-icons', iconsEnabled: false });
     assert.strictEqual(stats.Vused + stats.Sused + stats.HRused, 0);
     assert.strictEqual(p.kused + p.twentyUsed + p.RPused, 0);
+});
+
+// ============================================================================
+// Report grouping
+// ============================================================================
+
+console.log('\nReport grouping:');
+
+test('every real pitcher lands in a role group, including "Closer+0"', () => {
+    const groups = groupPitchersByRole(PITCHERS);
+    assert.strictEqual(groups['Starters'].length + groups['Relievers+Closers'].length, PITCHERS.length);
+    const suffixed = PITCHERS.find(p => p.Position === 'Closer+0');
+    assert.ok(suffixed, 'expected the catalog to still contain the "Closer+0" row');
+    assert.ok(groups['Relievers+Closers'].includes(suffixed));
 });
 
 // ============================================================================

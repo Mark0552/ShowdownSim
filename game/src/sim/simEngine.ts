@@ -135,6 +135,12 @@ export function rollInRange(roll: number, range: Range | null): boolean {
     return !!range && roll >= range.low && roll <= range.high;
 }
 
+/** A pitcher's role without the fielding-style suffix a card row can carry
+ *  (one Closer is listed as "Closer+0"). */
+export function pitcherRole(position: string | null | undefined): string {
+    return (position ?? '').split('+')[0].trim();
+}
+
 // ============================================================================
 // DATA PREPROCESSING
 // ============================================================================

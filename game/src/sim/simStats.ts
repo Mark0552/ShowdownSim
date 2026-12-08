@@ -4,6 +4,7 @@
  */
 
 import { linearRegression, mean, standardDeviation } from 'simple-statistics';
+import { pitcherRole } from './simEngine';
 import type { HitterState, PitcherState, SimConfig } from './simEngine';
 
 // Final, display-ready hitter row (post-simulation)
@@ -422,8 +423,9 @@ export function groupPitchersByRole(
 ): Record<string, PitcherFinal[]> {
     const out: Record<string, PitcherFinal[]> = { 'Starters': [], 'Relievers+Closers': [] };
     for (const p of pitchers) {
-        if (p.Position === 'Starter') out['Starters'].push({ ...p });
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') out['Relievers+Closers'].push({ ...p });
+        const role = pitcherRole(p.Position);
+        if (role === 'Starter') out['Starters'].push({ ...p });
+        else if (role === 'Reliever' || role === 'Closer') out['Relievers+Closers'].push({ ...p });
     }
     for (const role of PITCHER_ROLES) {
         const rows = out[role];
