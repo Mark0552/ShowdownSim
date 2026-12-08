@@ -558,6 +558,12 @@ export default function GamePage({ gameId, onBack }: Props) {
                             setTimeout(() => {
                                 if (mountedRef.current) setAdvanceRetry(r => r + 1);
                             }, 2000);
+                        } else if (mountedRef.current) {
+                            // Out of retries: say so, or both players just
+                            // see two READY ticks and nothing happening.
+                            // Un-readying and readying again starts over.
+                            const reason = e instanceof Error ? e.message : '';
+                            showToast(`Could not start the next game. ${reason}`.trim(), 'err');
                         }
                     }
                 })();

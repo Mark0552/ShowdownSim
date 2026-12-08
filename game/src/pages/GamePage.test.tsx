@@ -163,6 +163,17 @@ async function mountInGame(row: GameRow, state: any = playState(), turn = 'home'
     return { ws, onBack };
 }
 
+/**
+ * Advance the fake clock in half-second steps. React only re-runs effects
+ * when an act() scope ends, so a single long jump would never start the
+ * timers that an effect schedules in response to an earlier timer.
+ */
+async function passTime(ms: number) {
+    for (let elapsed = 0; elapsed < ms; elapsed += 500) {
+        await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    }
+}
+
 const board = () => screen.getByTestId('board');
 const seriesInfo = () => JSON.parse(board().getAttribute('data-series')!);
 
@@ -566,6 +577,36 @@ describe('GamePage series auto-advance', () => {
         await act(async () => { fireEvent.click(screen.getByText('ready')); });
         await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
         expect(ensureNextSeriesGame).toHaveBeenCalledWith('s1', 2);
+        expect(window.location.hash).toBe('#game/g2');
+    });
+
+    it('retries a failed advance, then tells the players when it keeps failing', async () => {
+        const { ws } = await mountReadyToAdvance();
+        vi.mocked(ensureNextSeriesGame).mockRejectedValue(
+            new Error('Cannot advance series: game 1 has not finished yet.'),
+        );
+        vi.useFakeTimers();
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+
+        await passTime(30000);
+
+        // First attempt plus three retries, then it stops and reports.
+        expect(ensureNextSeriesGame).toHaveBeenCalledTimes(4);
+        expect(screen.getByText(/Could not start the next game\. Cannot advance series: game 1 has not finished yet\./)).toBeTruthy();
+        expect(window.location.hash).toBe('');
+    });
+
+    it('recovers when a retried advance succeeds', async () => {
+        const { ws } = await mountReadyToAdvance();
+        vi.mocked(ensureNextSeriesGame)
+            .mockRejectedValueOnce(new Error('Cannot advance series: game 1 has not finished yet.'))
+            .mockResolvedValue(gameRow({ id: 'g2', game_number: 2 }));
+        vi.useFakeTimers();
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+
+        await passTime(10000);
+
+        expect(ensureNextSeriesGame).toHaveBeenCalledTimes(2);
         expect(window.location.hash).toBe('#game/g2');
     });
 
