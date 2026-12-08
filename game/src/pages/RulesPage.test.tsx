@@ -66,6 +66,15 @@ describe('RulesPage', () => {
         expect(section).toMatch(/Fly ball \(tag-up\):.*runner on 3rd may tag.*runner on 2nd may tag/s);
     });
 
+    test('gives the defense no way to let sent runners go without a throw', () => {
+        // The extra_base phase accepts only EXTRA_BASE_THROW (server/index.js
+        // VALID_ACTIONS); the defense must throw at one of the runners sent.
+        openAdvanced();
+        const section = document.querySelector('#baserunning')!.textContent ?? '';
+        expect(section).toMatch(/The defense then throws at\s+one of them; every other runner who was sent advances safely/);
+        expect(section).not.toMatch(/lets them all advance/);
+    });
+
     test('advances every runner on a single and has no hit-by-pitch', () => {
         openAdvanced();
         const section = document.querySelector('#baserunning')!.textContent ?? '';
