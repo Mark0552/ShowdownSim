@@ -838,12 +838,12 @@ async function buildSeriesContext(row) {
 // ============================================================================
 
 /**
- * Both players have signalled READY_FOR_DRAFT. Build the initial draft
- * state, broadcast, and persist.
+ * Start the draft once both players are seated and have both signalled
+ * READY_FOR_DRAFT: build the initial draft state, broadcast, and persist.
  */
 function startDraftIfReady(room) {
     if (room.state) return; // already started
-    if (!room.homeUserId || !room.awayUserId) return;
+    if (!room.hasRole('home') || !room.hasRole('away')) return;
     if (!room.draftReady.home || !room.draftReady.away) return;
 
     room.state = initializeDraft();
@@ -856,24 +856,26 @@ function startDraftIfReady(room) {
 }
 
 function handleDraftAction(ws, action, userId, room) {
-    // Both players must be present to take any draft action. The user wants
-    // the draft paused if either side leaves — same posture as in-game.
-    if (room.players.size < 2) {
-        send(ws, { type: 'error', message: 'Draft is paused — waiting for opponent' });
-        return;
-    }
     const role = room.getRole(userId);
-    if (!role) {
-        send(ws, { type: 'error', message: 'You are not in this draft' });
-        return;
-    }
     const actionType = action.type;
 
+    // Readying up is each player's own step and is accepted from whoever
+    // arrives first: the clients send it once, right after joining, and the
+    // two never connect at the same instant. The draft itself still waits
+    // for both (startDraftIfReady).
     if (actionType === 'READY_FOR_DRAFT') {
-        if (room.state?.type === 'draft') return; // already started, ignore
+        if (room.state) return; // already started, ignore
         room.draftReady[role] = true;
         room.broadcast({ type: 'draft_ready_update', ready: room.draftReady });
         startDraftIfReady(room);
+        return;
+    }
+
+    // Both players must be present for picks and lineup submission. The
+    // user wants the draft paused if either side leaves — same posture as
+    // in-game.
+    if (room.players.size < 2) {
+        rejectAction(ws, 'Draft is paused — waiting for opponent');
         return;
     }
 
@@ -912,13 +914,15 @@ function handleDraftAction(ws, action, userId, room) {
     }
 
     if (actionType === 'DRAFT_PICK') {
+        // These refusals are the draft's version of a mistimed click (a
+        // double-clicked confirm, a pick sent as the turn changed).
         if (room.state?.type !== 'draft') {
-            send(ws, { type: 'error', message: 'Draft has not started' });
+            rejectAction(ws, 'The draft is not in progress');
             return;
         }
         const expected = whoseDraftTurn(room.state);
         if (role !== expected) {
-            send(ws, { type: 'error', message: `Not your pick — waiting for ${expected}` });
+            rejectAction(ws, `Not your pick — waiting for ${expected}`);
             return;
         }
         try {
@@ -943,7 +947,7 @@ function handleDraftAction(ws, action, userId, room) {
             });
             persistRoom(room);
         } catch (e) {
-            send(ws, { type: 'error', message: e.message });
+            rejectAction(ws, e.message);
         }
         return;
     }

@@ -6,7 +6,7 @@
 
 import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, startFakeSupabase, join, uuid, sleep } from './ws-harness.js';
+import { startServer, startFakeSupabase, join, uuid, sleep, waitFor } from './ws-harness.js';
 import { gameRow, settingLineupState, completedDraft } from './ws-fixtures.js';
 
 let fake;
@@ -47,6 +47,108 @@ async function atSetLineup() {
     game.awayView = (await game.away.next('draft_complete')).state;
     return game;
 }
+
+/** What DraftPage does: ready up as soon as the server says it is waiting. */
+async function joinAndReady(game, role) {
+    const client = await join(server, { gameId: game.gameId, userId: game[`${role}Id`], role });
+    await client.next('draft_waiting');
+    client.action({ type: 'READY_FOR_DRAFT' });
+    return client;
+}
+
+describe('readying up', () => {
+    test('the first player in can ready up before the opponent has connected', async () => {
+        const game = seedDraftGame({ status: 'lineup_select' });
+        const home = await joinAndReady(game, 'home');
+        await home.sync();
+        assert.equal(home.peek('error').length, 0, 'readying up alone is not an error');
+        assert.equal(home.peek('draft_state').length, 0, 'but the draft waits for both players');
+
+        const away = await joinAndReady(game, 'away');
+        const started = await home.next('draft_state');
+        assert.equal(started.state.pickIndex, 0);
+        assert.equal(started.turn, 'home');
+        assert.equal((await away.next('draft_state')).turn, 'home');
+        home.close();
+        away.close();
+    });
+
+    test('the draft does not start while a player who readied up is away', async () => {
+        const game = seedDraftGame({ status: 'lineup_select' });
+        const home = await joinAndReady(game, 'home');
+        // Keep home's flag: the room stays alive because away is in it.
+        const away = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        await away.next('draft_waiting');
+        home.close();
+        await away.next('player_left');
+
+        away.action({ type: 'READY_FOR_DRAFT' });
+        await away.sync();
+        assert.equal(away.peek('draft_state').length, 0);
+
+        const homeAgain = await joinAndReady(game, 'home');
+        assert.equal((await homeAgain.next('draft_state')).state.pickIndex, 0);
+        assert.equal((await away.next('draft_state')).state.pickIndex, 0);
+        homeAgain.close();
+        away.close();
+    });
+});
+
+describe('draft picks', () => {
+    /** Both players seated in a draft that has just started. */
+    async function startedDraft() {
+        const game = seedDraftGame({ status: 'lineup_select' });
+        game.home = await joinAndReady(game, 'home');
+        game.away = await joinAndReady(game, 'away');
+        await game.home.next('draft_state');
+        await game.away.next('draft_state');
+        return game;
+    }
+    // The fixture's opening pick is legal for home on an empty board.
+    const openingPick = () => {
+        const { cardId, bucket } = completedDraft().picks[0];
+        return { type: 'DRAFT_PICK', cardId, bucket };
+    };
+
+    test('a pick is applied, broadcast and saved', async () => {
+        const { home, away, row } = await startedDraft();
+        home.action(openingPick());
+        const next = await away.next('draft_state');
+        assert.equal(next.state.pickIndex, 1);
+        assert.equal(next.state.picks[0].cardId, openingPick().cardId);
+        await waitFor(() => row.status === 'drafting' && row.state.pickIndex === 1, 'the pick to be saved');
+        home.close();
+        away.close();
+    });
+
+    test('a pick out of turn, or the same pick twice, is refused without an error', async () => {
+        const { home, away } = await startedDraft();
+        away.action(openingPick());
+        assert.match((await away.next('action_rejected')).message, /not your pick/i);
+
+        // Double click on the confirm button.
+        home.action(openingPick());
+        home.action(openingPick());
+        await home.next('action_rejected');
+        await away.sync();
+        assert.equal(home.latestOf('draft_state').state.pickIndex, 1, 'the pick counted once');
+        assert.equal(home.peek('error').length + away.peek('error').length, 0);
+        home.close();
+        away.close();
+    });
+
+    test('picks pause while the opponent is away, without an error', async () => {
+        const { home, away } = await startedDraft();
+        away.close();
+        await home.next('player_left');
+        home.action(openingPick());
+        assert.match((await home.next('action_rejected')).message, /paused/i);
+        await home.sync();
+        assert.equal(home.peek('error').length, 0);
+        assert.equal(home.peek('draft_state').length, 0);
+        home.close();
+    });
+});
 
 describe('joining a draft-mode game', () => {
     test('before the draft, a joiner is told to ready up', async () => {

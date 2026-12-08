@@ -80,11 +80,11 @@ export async function connect(server, wsOptions) {
     const ws = new WebSocket(server.url, wsOptions);
     const queue = [];    // received, not yet consumed
     const waiters = [];  // { type, resolve }
-    let latestState = null;
+    const latest = {};   // type -> most recent message of that type
 
     ws.on('message', (raw) => {
         const msg = JSON.parse(raw.toString());
-        if (msg.type === 'game_state') latestState = msg;
+        latest[msg.type] = msg;
         const i = waiters.findIndex(w => w.type === msg.type);
         if (i >= 0) waiters.splice(i, 1)[0].resolve(msg);
         else queue.push(msg);
@@ -102,8 +102,10 @@ export async function connect(server, wsOptions) {
     const client = {
         ws,
         closed,
+        /** Most recent message of `type`, consumed or not. */
+        latestOf: (type) => latest[type] || null,
         /** Most recent game_state message, consumed or not. */
-        latestState: () => latestState,
+        latestState: () => latest.game_state || null,
         send(message) { ws.send(JSON.stringify(message)); },
         sendRaw(text) { ws.send(text); },
         action(action) { client.send({ type: 'action', action }); },
