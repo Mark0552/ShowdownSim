@@ -172,6 +172,13 @@ export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore
         }
     }, [cards]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // A new list (filters, search, the slot being filled) starts at its top:
+    // keeping the old offset left the first matches scrolled out of sight.
+    const rootRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (rootRef.current) rootRef.current.scrollTop = 0;
+    }, [cards]);
+
     // Rebuilt only when the list or the roster changes, so a re-render for
     // any other reason (tooltip, drag state, the parent's own state) hands
     // React the same elements and skips the grid entirely.
@@ -189,7 +196,7 @@ export default function CardCatalog({ cards, rosterCardIds, onAddCard, dragStore
     )), [cards, rosterCardIds, handleAdd, handleDragStart, endDrag, handleMouseEnter, handleMouseLeave]);
 
     return (
-        <div className="card-catalog">
+        <div className="card-catalog" ref={rootRef}>
             <div className="catalog-grid">{tiles}</div>
 
             {hoverCard && !isMobile && <CardTooltip card={hoverCard} />}

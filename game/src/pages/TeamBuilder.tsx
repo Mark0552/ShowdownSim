@@ -122,6 +122,13 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         return [...result.filter(isNatural), ...result.filter(c => !isNatural(c))];
     }, [cards, effectiveFilters, deferredSearch, pickingFirstBase]);
 
+    // On a phone the whole catalog column (filters + cards) is the scroller;
+    // a new list brings it back to the top, as the catalog does for itself.
+    const catalogColumnRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (catalogColumnRef.current) catalogColumnRef.current.scrollTop = 0;
+    }, [filteredCards]);
+
     const updateFilter = (key: keyof FilterState, value: string | number) => {
         setFilters(prev => ({ ...prev, [key]: value }));
     };
@@ -357,7 +364,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             )}
 
             <div className="tb-body">
-                <div className="tb-catalog">
+                <div className="tb-catalog" ref={catalogColumnRef}>
                     {slotLabel && (
                         <div className="tb-slot-banner">
                             {slotLabel}

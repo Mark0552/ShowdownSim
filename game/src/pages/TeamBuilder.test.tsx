@@ -353,6 +353,16 @@ describe('catalog search', () => {
     });
 });
 
+describe('catalog scroll', () => {
+    test('picking a slot brings the catalog column back to the top', () => {
+        const { one, lineupSlot } = renderBuilder();
+        const column = one('.tb-catalog');
+        column.scrollTop = 250;
+        fireEvent.click(lineupSlot('SS'));
+        expect(column.scrollTop).toBe(0);
+    });
+});
+
 describe('filling first base', () => {
     const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
     const SLUGGER = hitter('DH Slugger', 'DH', 400);
