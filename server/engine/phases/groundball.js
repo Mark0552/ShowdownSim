@@ -92,9 +92,10 @@ export function handleGbDecision(state, action) {
             bases.first = null; // runner on 1st out (no roll needed)
             outs++; // that's the second out (runner on 1st)
 
-            // Runners on 2nd/3rd advance. A ground-ball decision is only
-            // offered with fewer than two outs, so this out is never the third.
-            if (bases.third) { runnersScored.push(bases.third); logs.push('Runner scores from 3rd'); }
+            // Runners on 2nd/3rd advance. Whether the runner from 3rd scores
+            // is only known after the roll: no run counts if the double play
+            // is the third out.
+            const runnerFromThird = bases.third;
             // ALWAYS clear third then shift 2nd -> 3rd. The old code only
             // overwrote bases.third when bases.second was truthy, leaving
             // the just-scored runner still "on" 3rd in state, which broke
@@ -117,6 +118,10 @@ export function handleGbDecision(state, action) {
                 bases.first = batter.cardId;
                 logs.push(`DP avoided — batter safe. d20(${dpRoll}) + IF(${ifFielding}) = ${defenseTotal} <= Speed ${batter.speed}`);
                 pendingDpResult = { roll: dpRoll, defenseTotal, offenseSpeed: batter.speed, isDP: false, goldGloveUsed, choice: 'dp' };
+            }
+            if (runnerFromThird && outs < 3) {
+                runnersScored.push(runnerFromThird);
+                logs.push('Runner scores from 3rd');
             }
             break;
         }
@@ -227,8 +232,8 @@ export function handleGbDecision(state, action) {
 
     // Track the roll for dice animation (dp and hold have actual d20 rolls)
     const hadRoll = pendingDpResult && pendingDpResult.roll > 0;
-    // Runs don't score on the play that makes the 3rd out (force outs)
-    const scorers = outs >= 3 ? [] : runnersScored;
+    // No RBI is credited for a run that scores as the batter grounds into a
+    // double play.
     const newState = scoreRuns({
         ...state,
         bases, outs, gbOptions: null,
@@ -237,7 +242,7 @@ export function handleGbDecision(state, action) {
         [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
         gameLog: [...state.gameLog, ...logs],
         ...(hadRoll ? { lastRoll: pendingDpResult.roll, lastRollType: 'fielding' } : {}),
-    }, scorers, { batterId: batter.cardId });
+    }, runnersScored, { batterId: batter.cardId, rbi: !dpSucceeded });
 
     return finishPlay(newState);
 }

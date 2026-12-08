@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { act, fieldingTeam } from './helpers.js';
-import { plainGame, withRunners, playOutcome, batterAt, giveIcon } from './atbat-fixtures.js';
+import { plainGame, withRunners, playOutcome, batterAt, giveIcon, patchBatter } from './atbat-fixtures.js';
 
 /** A ground ball with the given runners on; returns the gb_decision state. */
 function groundBall(runners, { outs = 0, prepare } = {}) {
@@ -84,6 +84,42 @@ test("an infielder's Gold Glove adds 10 to the double-play roll and is spent", (
     assert.equal(after.pendingDpResult.defenseTotal, 1 + infield + 10);
     assert.equal(after.pendingDpResult.goldGloveUsed, true);
     assert.equal(after.homeTeam.iconUsage[ss.cardId].G, 1);
+});
+
+test('a run that scores on a double play is not an RBI', () => {
+    const gb = groundBall({ first: 5, third: 7 });
+    const batter = batterAt(gb, 0);
+    const lead = batterAt(gb, 7);
+    const after = act(gb, { type: 'GB_DECISION', choice: 'dp' }, [20]);
+    assert.equal(after.outs, 2);
+    assert.equal(after.score.away, 1);
+    assert.equal(after.awayTeam.batterStats[lead.cardId].r, 1);
+    assert.equal(after.awayTeam.batterStats[batter.cardId].gidp, 1);
+    assert.equal(after.awayTeam.batterStats[batter.cardId].rbi || 0, 0);
+    assert.ok(after.gameLog.includes('Runner scores from 3rd'));
+});
+
+test('the batter gets the RBI when he beats the relay and the run scores', () => {
+    const gb = groundBall({ first: 5, third: 7 }, { prepare: (s) => patchBatter(s, { speed: 28 }) });
+    const batter = batterAt(gb, 0);
+    const after = act(gb, { type: 'GB_DECISION', choice: 'dp' }, [1]);
+    assert.equal(after.pendingDpResult.isDP, false);
+    assert.equal(after.outs, 1);
+    assert.equal(after.score.away, 1);
+    assert.equal(after.bases.first, batter.cardId);
+    assert.equal(after.awayTeam.batterStats[batter.cardId].rbi, 1);
+    assert.equal(after.awayTeam.batterStats[batter.cardId].gidp || 0, 0);
+});
+
+test('no run is logged or counted when the double play ends the inning', () => {
+    const gb = groundBall({ first: 5, third: 7 }, { outs: 1 });
+    const before = gb.gameLog.length;
+    const after = act(gb, { type: 'GB_DECISION', choice: 'dp' }, [20]);
+    assert.equal(after.halfInning, 'bottom');
+    assert.deepEqual(after.score, { home: 0, away: 0 });
+    const added = after.gameLog.slice(before);
+    assert.ok(added.some(line => line.startsWith('Double Play!')));
+    assert.ok(!added.some(line => line.includes('scores')), `unexpected scoring line in ${JSON.stringify(added)}`);
 });
 
 test('a routine double play: runner out at 2nd, batter out at 1st', () => {
