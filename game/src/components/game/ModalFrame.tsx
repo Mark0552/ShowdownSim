@@ -3,17 +3,17 @@
  * Modal, Defense Setup Modal, Bullpen Panel).
  *
  * Goal: visual consistency across modals (same border, header, close
- * affordance, body scroll, optional footer) and mobile-first defaults
- * (full-viewport, sticky header + footer, × close icon).
+ * affordance, body scroll) and mobile-first defaults (full-viewport,
+ * sticky header, × close icon).
  *
  * Usage:
  *   <ModalFrame title="PINCH HIT" onClose={onClose}>
  *     ...body content...
  *   </ModalFrame>
  *
- * For modals that need a sticky bottom action row (Confirm, Accept), pass
- * the `footer` prop. The header can carry extra inline content (e.g. a
- * defense totals bar) via `headerExtra`.
+ * The header can carry extra inline content (e.g. the defense-setup info
+ * toolbar) via `headerExtra`. A modal that needs a sticky bottom action
+ * row renders it as the last child of its body (see `.sm-footer-sticky`).
  *
  * Backdrop click closes by default when onClose is provided. Pass
  * `closeOnBackdrop={false}` for forced-action modals (DefenseSetupModal at
@@ -30,12 +30,8 @@ interface Props {
      *  explicitly false). Forced-action modals omit this. */
     onClose?: () => void;
     children: React.ReactNode;
-    /** Optional sticky footer — typically a Confirm / Accept / Cancel row.
-     *  On mobile this stays pinned to the bottom of the panel via
-     *  position: sticky inside .mf-body. */
-    footer?: React.ReactNode;
     /** Extra inline content rendered to the right of the title in the
-     *  header. Used by DefenseSetupModal for its totals bar. */
+     *  header. Used by DefenseSetupModal for its info toolbar. */
     headerExtra?: React.ReactNode;
     /** Default true when onClose is set. Disable for forced-action modals. */
     closeOnBackdrop?: boolean;
@@ -52,7 +48,7 @@ interface Props {
 }
 
 export default function ModalFrame({
-    title, onClose, children, footer, headerExtra,
+    title, onClose, children, headerExtra,
     closeOnBackdrop, panelClassName = '', bodyClassName = 'mf-body-default', lowZ,
 }: Props) {
     const handleBackdropClick = () => {
@@ -83,7 +79,6 @@ export default function ModalFrame({
                 </div>
                 <div className={`mf-body ${bodyClassName}`}>
                     {children}
-                    {footer && <div className="mf-footer">{footer}</div>}
                 </div>
             </div>
         </div>

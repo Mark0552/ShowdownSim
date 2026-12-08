@@ -1,10 +1,10 @@
 /**
- * Substitution Modal — Phase 3 of substitution refactor.
+ * Substitution Modal.
  *
- * Single modal that handles all five substitution types: pinch hit, pinch run,
- * pitching change, defensive sub, double switch. Replaces the per-type SVG
- * action buttons with a unified panel. Shows live fielding-penalty preview
- * and validates eligibility before submission.
+ * One modal for the four substitution types: pinch hit, pinch run, pitching
+ * change and defensive sub. Each opens straight from its own action-bar
+ * button; picks the server would reject (a backup entering too early, a
+ * lineup slot whose player is on base) are disabled up front.
  *
  * Only opens during pre_atbat / defense_sub (rule: no subs after pitch roll).
  */
@@ -12,7 +12,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import type { GameState, GameAction, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import type { Card } from '../../types/cards';
-import { canBackupEnter, fieldingPenalty } from '../../lib/fielding';
+import { canBackupEnter } from '../../lib/fielding';
 import { loadCards } from '../../data/cardData';
 import CardTooltip from '../cards/CardTooltip';
 import AlignmentEditor from './AlignmentEditor';
@@ -39,31 +39,13 @@ interface TabDef {
     key: SubTab;
     label: string;
     phases: GameState['phase'][];
-    /** Tooltip shown when this tab is disabled (i.e., not allowed in current phase). */
-    unavailableReason: string;
 }
 const ALL_TABS: TabDef[] = [
-    { key: 'PH', label: 'Pinch Hit', phases: ['pre_atbat'],
-        unavailableReason: 'Pinch hits are made by the offense before the pitcher rolls.' },
-    { key: 'PR', label: 'Pinch Run', phases: ['pre_atbat'],
-        unavailableReason: 'Pinch running is done by the offense before the pitcher rolls.' },
-    { key: 'PC', label: 'Pitching Change', phases: ['defense_sub'],
-        unavailableReason: 'Pitching changes are made by the defense before the pitcher rolls.' },
-    { key: 'DS', label: 'Defensive Sub', phases: ['defense_sub'],
-        unavailableReason: 'Defensive substitutions are made by the defense before the pitcher rolls.' },
+    { key: 'PH', label: 'Pinch Hit', phases: ['pre_atbat'] },
+    { key: 'PR', label: 'Pinch Run', phases: ['pre_atbat'] },
+    { key: 'PC', label: 'Pitching Change', phases: ['defense_sub'] },
+    { key: 'DS', label: 'Defensive Sub', phases: ['defense_sub'] },
 ];
-
-function renderPenalty(penalty: number, valid: boolean): { text: string; cls: string } {
-    if (!valid) return { text: 'INVALID', cls: 'sm-pen-invalid' };
-    if (penalty === 0) return { text: '0', cls: 'sm-pen-good' };
-    return { text: `${penalty}`, cls: penalty <= -2 ? 'sm-pen-bad' : 'sm-pen-warn' };
-}
-
-function asCard(p: PlayerSlot) {
-    // The fieldingPenalty function expects a Card-shape; PlayerSlot has the same
-    // type/positions fields we need. Cast through unknown to satisfy the compiler.
-    return p as unknown as Parameters<typeof fieldingPenalty>[0];
-}
 
 export default function SubstitutionModal({ state, myRole, onAction, onClose, initialTab }: Props) {
     const myTeam: TeamState = myRole === 'home' ? state.homeTeam : state.awayTeam;
@@ -304,27 +286,21 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function PlayerList({
-    players, selected, onSelect, role, position, allowEmpty, blockBackups, showCard, hideCard,
+    players, selected, onSelect, role, blockBackups, showCard, hideCard,
 }: {
     players: PlayerSlot[]; selected: string; onSelect: (id: string) => void;
-    role?: 'hitter' | 'pitcher'; position?: string; allowEmpty?: boolean;
+    role?: 'hitter' | 'pitcher';
     /** Disable backup players and tag them as too early to enter. */
     blockBackups?: boolean;
 } & Partial<HoverProps>) {
-    if (players.length === 0 && !allowEmpty) {
+    if (players.length === 0) {
         return <div className="sm-empty">No players available.</div>;
     }
     const onEnter = (cardId: string) => () => showCard?.(cardId);
     const onLeave = () => hideCard?.();
     return (
         <div className="sm-player-list">
-            {allowEmpty && (
-                <button className={`sm-player-row ${selected === '' ? 'active' : ''}`} onClick={() => onSelect('')}>
-                    <span className="sm-player-name">— None —</span>
-                </button>
-            )}
             {players.map(p => {
-                const pen = position ? fieldingPenalty(asCard(p), position) : null;
                 const tooEarly = !!blockBackups && !!p.isBackup;
                 return (
                     <button
@@ -344,11 +320,6 @@ function PlayerList({
                             {role === 'pitcher' && `Ctrl ${p.control} | IP ${p.ip}`}
                             {p.icons && p.icons.length > 0 && (
                                 <span className="sm-player-icons"> {p.icons.join(' ')}</span>
-                            )}
-                            {pen && (
-                                <span className={`sm-player-pen ${renderPenalty(pen.penalty, pen.valid).cls}`}>
-                                    {' '}{renderPenalty(pen.penalty, pen.valid).text}
-                                </span>
                             )}
                         </span>
                     </button>

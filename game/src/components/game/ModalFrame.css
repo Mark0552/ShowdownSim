@@ -1,8 +1,7 @@
 /* ModalFrame — shared chrome for in-game modals.
  *
  * Visual baseline: dark navy panel, gold double-line border, gold Impact
- * title, sticky header with CLOSE on the right. Body scrolls; optional
- * sticky footer pinned to the bottom.
+ * title, sticky header with CLOSE on the right. Body scrolls.
  *
  * Mobile (max-width 899px): full-viewport with 8px inset, sticky header
  * uses smaller font, CLOSE collapses to an × icon via font-size: 0 +
@@ -98,21 +97,6 @@
     padding: 16px 18px;
 }
 
-/* Optional footer slot. When children include a footer prop, it lands
- * here as the last child of .mf-body. position: sticky pins it to the
- * panel bottom while body content scrolls. */
-.mf-footer {
-    position: sticky;
-    bottom: -16px; /* offsets the body padding so footer sits flush */
-    margin: 12px -18px -16px;
-    padding: 12px 18px 14px;
-    background: linear-gradient(to bottom, rgba(10, 22, 40, 0), rgba(10, 22, 40, 0.97) 35%, rgba(10, 22, 40, 1) 100%);
-    display: flex;
-    gap: 10px;
-    justify-content: flex-end;
-    z-index: 2;
-}
-
 @media (max-width: 899px) {
     .mf-overlay {
         padding: 0;
@@ -155,10 +139,5 @@
     }
     .mf-body-default {
         padding: 12px;
-    }
-    .mf-footer {
-        margin: 10px -12px -12px;
-        padding: 10px 12px 12px;
-        bottom: -12px;
     }
 }

@@ -13,7 +13,7 @@
  *  G icon disabled if penalty < 0.
  */
 
-import type { Card, HitterCard, PitcherCard } from '../types/cards';
+import type { Card, HitterCard } from '../types/cards';
 
 export interface PenaltyResult {
     penalty: number;
@@ -156,6 +156,3 @@ export function canBackupEnter(inning: number, halfInning: 'top' | 'bottom', isH
     if (inning >= 7) return true;
     return isHomeTeam && inning === 6 && halfInning === 'bottom';
 }
-
-// Re-export type aliases used by callers
-export type { PitcherCard };

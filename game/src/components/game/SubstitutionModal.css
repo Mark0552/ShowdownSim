@@ -91,7 +91,6 @@
 .sm-player-name { font-weight: 600; }
 .sm-player-meta { color: #8aade0; font-size: 11px; font-family: 'Consolas', monospace; }
 .sm-player-icons { color: #d4a018; font-weight: 600; }
-.sm-player-pen { font-weight: 700; margin-left: 8px; }
 
 /* Lineup list */
 .sm-lineup-list {
@@ -182,12 +181,6 @@
     font-size: 24px;
     font-weight: 700;
 }
-
-/* Penalty text colors (used inline by sm-player-pen) */
-.sm-pen-good { color: #4ade80; }
-.sm-pen-warn { color: #f59e0b; }
-.sm-pen-bad { color: #e94560; }
-.sm-pen-invalid { color: #e94560; font-weight: 700; }
 
 /* Defensive sub wrapper — fills the modal body and lets the AlignmentEditor
    inside scroll naturally. */
