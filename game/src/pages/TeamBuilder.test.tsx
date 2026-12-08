@@ -165,6 +165,25 @@ describe('lineup status', () => {
     });
 });
 
+describe('catalog search', () => {
+    test('typing narrows the catalog and clearing restores it', () => {
+        const { one, catalog } = renderBuilder();
+        const search = one('.filter-search') as HTMLInputElement;
+        fireEvent.change(search, { target: { value: 'ace' } });
+        expect(search.value).toBe('ace');
+        expect(catalog()).toEqual(['Ace']);
+        fireEvent.change(search, { target: { value: '' } });
+        expect(catalog()).toHaveLength(POOL.length);
+    });
+
+    test('the search still applies while a slot is being filled', () => {
+        const { one, catalog } = renderBuilder();
+        fireEvent.change(one('.filter-search'), { target: { value: 'bat' } });
+        fireEvent.click(one('.bench-card.empty'));
+        expect(catalog()).toEqual(['Bench Bat']);
+    });
+});
+
 describe('filling first base', () => {
     const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
     const SLUGGER = hitter('DH Slugger', 'DH', 400);

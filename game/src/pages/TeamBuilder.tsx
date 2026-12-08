@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import { useState, useMemo, useCallback, useDeferredValue, useEffect, useRef } from 'react';
 import type { Card } from '../types/cards';
 import type { Team } from '../types/team';
 import type { TeamStore } from '../store/teamStore';
@@ -92,14 +92,20 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         return f;
     }, [filters, activeSlot]);
 
+    // A search keystroke can mount or unmount hundreds of catalog tiles, so
+    // the list follows the search text at low priority and typing stays
+    // responsive. Only the search is deferred: slot and dropdown filters
+    // apply at once, which keeps the list in step with the active slot.
+    const deferredSearch = useDeferredValue(effectiveFilters.search);
+
     const filteredCards = useMemo(() => {
-        const result = filterCards(cards, effectiveFilters);
+        const result = filterCards(cards, { ...effectiveFilters, search: deferredSearch });
         if (!pickingFirstBase) return result;
         // Natural first basemen (no penalty) lead the list; the chosen sort
         // still applies within each group.
         const isNatural = (c: Card) => c.type === 'hitter' && canPlayPosition(c.positions, '1B');
         return [...result.filter(isNatural), ...result.filter(c => !isNatural(c))];
-    }, [cards, effectiveFilters, pickingFirstBase]);
+    }, [cards, effectiveFilters, deferredSearch, pickingFirstBase]);
 
     const updateFilter = (key: keyof FilterState, value: string | number) => {
         setFilters(prev => ({ ...prev, [key]: value }));
