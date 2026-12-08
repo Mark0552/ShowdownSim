@@ -4,8 +4,10 @@
     padding: 24px;
 }
 
+/* Wide enough for the 18-column career hitters table (through OPS) on a
+   desktop window; same width as Rules and the game-detail modal. */
 .stats-container {
-    max-width: 900px;
+    max-width: 1200px;
     margin: 0 auto;
 }
 
