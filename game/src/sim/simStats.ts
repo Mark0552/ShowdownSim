@@ -51,11 +51,18 @@ export interface PitcherFinal extends Omit<PitcherState, 'iconImpact' | 'iconLas
     combinedScore?: number;
 }
 
+/** Total bases as the simulator scores them: a Single+ is worth two, like a
+ *  double. Hitter SLG and pitcher opponent SLG both go through here so the
+ *  same at-bats give the same number on either side. */
+function totalBasesOf(singles: number, singlePluses: number, doubles: number, triples: number, homeRuns: number): number {
+    return singles + (2 * singlePluses) + (2 * doubles) + (3 * triples) + (4 * homeRuns);
+}
+
 export function calculateFinalStats(stats: HitterState, weights: SimConfig['WEIGHTS']): HitterFinal {
     const pa = stats.atBats;
     const ab = pa - stats.walks;
     const singles = stats.hits - stats.doubles - stats.triples - stats.homeRuns - stats.singleplus;
-    const totalBases = singles + (2 * stats.singleplus) + (2 * stats.doubles) + (3 * stats.triples) + (4 * stats.homeRuns);
+    const totalBases = totalBasesOf(singles, stats.singleplus, stats.doubles, stats.triples, stats.homeRuns);
 
     const battingAverage = ab === 0 ? 0 : stats.hits / ab;
     const onBasePercentage = pa === 0 ? 0 : (stats.hits + stats.walks) / pa;
@@ -212,8 +219,7 @@ export function calculatePitcherFinalStats(pitchers: PitcherState[], _weights: S
         const gbPct = (bf - p.walks) === 0 ? 0 : p.groundballs / (bf - p.walks);
         const oppAvg = ab === 0 ? 0 : totalHits / ab;
 
-        const oppSingles = totalHits - p.doubles - p.triples - p.homeruns;
-        const totalBases = oppSingles + (2 * p.singlepluses) + (2 * p.doubles) + (3 * p.triples) + (4 * p.homeruns);
+        const totalBases = totalBasesOf(p.singles, p.singlepluses, p.doubles, p.triples, p.homeruns);
         const oppObp = bf === 0 ? 0 : (totalHits + p.walks) / bf;
         const oppSlg = ab === 0 ? 0 : totalBases / ab;
         const oppOps = oppObp + oppSlg;

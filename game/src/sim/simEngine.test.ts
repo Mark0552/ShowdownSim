@@ -14,7 +14,7 @@ import {
     type RawHitter, type RawPitcher, type PreparedHitter, type PreparedPitcher,
     type PitcherState, type IconsMode, type OutcomeName,
 } from './simEngine';
-import { calculateFinalStats } from './simStats';
+import { calculateFinalStats, calculatePitcherFinalStats } from './simStats';
 
 const DATA_DIR = resolve(__dirname, '../../../simulation');
 const HITTERS: RawHitter[] = JSON.parse(readFileSync(resolve(DATA_DIR, 'hitters.json'), 'utf8'));
@@ -98,6 +98,18 @@ describe('simulateAtBat', () => {
         const { stats, pitcher: p } = runMatchup(pujols, halladay, { atBats: 2000, seed: 'no-icons', mode: 'off' });
         expect(stats.Vused + stats.Sused + stats.HRused).toBe(0);
         expect(p.kused + p.twentyUsed + p.RPused).toBe(0);
+    });
+
+    test('a pitcher allows exactly the OPS the hitter put up against him', () => {
+        // Eckstein's chart has a Single+, which both sides have to score as two bases.
+        const eckstein = realHitter('David Eckstein', "'04", 2);
+        const sabathia = realPitcher('C. C. Sabathia', "'04", 109);
+        const { stats, pitcher } = runMatchup(eckstein, sabathia, { atBats: 5000, seed: 'total-bases' });
+        expect(stats.singleplus).toBeGreaterThan(0);
+        const hitterFinal = calculateFinalStats(stats, DEFAULT_CONFIG.WEIGHTS);
+        const [pitcherFinal] = calculatePitcherFinalStats([pitcher], DEFAULT_CONFIG.WEIGHTS);
+        expect(pitcherFinal.oppAvg).toBeCloseTo(hitterFinal.battingAverage, 12);
+        expect(pitcherFinal.oppOps).toBeCloseTo(hitterFinal.ops, 12);
     });
 });
 

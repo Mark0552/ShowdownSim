@@ -10,7 +10,8 @@ const config = require('./config');
 const {
     parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
     precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
-    updateHitterStats, updatePitcherStats, calculateFinalStats, groupPitchersByRole
+    updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
+    groupPitchersByRole
 } = require('./sim');
 
 let passed = 0;
@@ -378,6 +379,18 @@ test('icons off never spends an icon', () => {
     const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 2000, seed: 'no-icons', iconsEnabled: false });
     assert.strictEqual(stats.Vused + stats.Sused + stats.HRused, 0);
     assert.strictEqual(p.kused + p.twentyUsed + p.RPused, 0);
+});
+
+test('a pitcher allows exactly the OPS the hitter put up against him', () => {
+    // Eckstein's chart has a Single+, which both sides have to score as two bases.
+    const hitter = realHitter('David Eckstein', "'04", 2);
+    const pitcher = realPitcher('C. C. Sabathia', "'04", 109);
+    const { stats, pitcher: p } = runMatchup(hitter, pitcher, { atBats: 5000, seed: 'total-bases' });
+    assert.ok(stats.singleplus > 0);
+    const hitterFinal = calculateFinalStats(stats, config.WEIGHTS);
+    calculatePitcherFinalStats([p], config.WEIGHTS);
+    assert.ok(Math.abs(p.oppAvg - hitterFinal.battingAverage) < 1e-12);
+    assert.ok(Math.abs(p.oppOps - hitterFinal.ops) < 1e-12);
 });
 
 console.log('\nK icon against the HR icon:');

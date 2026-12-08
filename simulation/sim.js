@@ -559,11 +559,18 @@ function updatePitcherStats(pitcher, outcome, weights) {
     }
 }
 
+/** Total bases as the simulator scores them: a Single+ is worth two, like a
+ *  double. Hitter SLG and pitcher opponent SLG both go through here so the
+ *  same at-bats give the same number on either side. */
+function totalBasesOf(singles, singlePluses, doubles, triples, homeRuns) {
+    return singles + (2 * singlePluses) + (2 * doubles) + (3 * triples) + (4 * homeRuns);
+}
+
 function calculateFinalStats(stats, weights) {
     const pa = stats.atBats; // plate appearances
     const ab = pa - stats.walks; // at-bats (excluding walks)
     const singles = stats.hits - stats.doubles - stats.triples - stats.homeRuns - stats.singleplus;
-    const totalBases = singles + (2 * stats.singleplus) + (2 * stats.doubles) + (3 * stats.triples) + (4 * stats.homeRuns);
+    const totalBases = totalBasesOf(singles, stats.singleplus, stats.doubles, stats.triples, stats.homeRuns);
     const totalOuts = stats.strikeouts + stats.popups + stats.flyballs + stats.groundballs;
 
     const battingAverage = ab === 0 ? 0 : stats.hits / ab;
@@ -728,8 +735,7 @@ function calculatePitcherFinalStats(pitchers, weights) {
         p.oppAvg = ab === 0 ? 0 : totalHits / ab;
 
         // Opponent OPS
-        const oppSingles = totalHits - p.doubles - p.triples - p.homeruns;
-        const totalBases = oppSingles + (2 * p.singlepluses) + (2 * p.doubles) + (3 * p.triples) + (4 * p.homeruns);
+        const totalBases = totalBasesOf(p.singles, p.singlepluses, p.doubles, p.triples, p.homeruns);
         const oppObp = bf === 0 ? 0 : (totalHits + p.walks) / bf;
         const oppSlg = ab === 0 ? 0 : totalBases / ab;
         p.oppOps = oppObp + oppSlg;
