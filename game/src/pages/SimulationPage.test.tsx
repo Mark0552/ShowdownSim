@@ -124,6 +124,13 @@ describe('SimulationPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('opens the card popup at once on a tap of the name cell', async () => {
+        await runToResults();
+        // No hover delay: a touch screen gets the popup on the tap itself.
+        fireEvent.click(document.querySelector('td.sim-name-cell')!);
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+    });
+
     test('closes the card popup when the backdrop is tapped', async () => {
         await runToResults();
         fireEvent.mouseEnter(document.querySelector('td.sim-name-cell')!);

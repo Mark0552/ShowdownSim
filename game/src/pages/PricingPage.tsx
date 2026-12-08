@@ -92,48 +92,53 @@ export default function PricingPage({ onBack }: Props) {
     const sortArrow = (key: SortKey) =>
         sortKey === key ? (sortDir === 'desc' ? ' \u25BC' : ' \u25B2') : '';
 
+    // Build a minimal Card-shaped object by going through the finals adapter.
+    // Both adapters need the raw stats — cheapest way is to look up the raw
+    // card by name tokens.
+    const cardForRow = (row: PricingRow): Card | null => {
+        if (!rawData) return null;
+        if (kind === 'hitters') {
+            const raw = rawData.hitters.find(h =>
+                `${h.Name} ${h['Yr.']} ${h.Ed} ${h['#']} ${h.Team}` === row.name
+            );
+            return raw ? hitterFinalToCard({
+                name: row.name, points: raw.Points, icons: raw.Icons,
+                onBase: raw.onBase, Speed: raw.Speed, Position: raw.Position,
+                hand: raw.H || '', team: raw.Team, edition: raw.Ed, year: raw['Yr.'],
+                expansion: raw.expansion || null, imagePath: raw.imagePath,
+                chart: {
+                    SO: raw.SO || '', GB: raw.GB || '', FB: raw.FB || '',
+                    W: raw.W || '', S: raw.S || '', SPlus: raw.SPlus || '',
+                    DB: raw.DB || '', TR: raw.TR || '', HR: raw.HR || '',
+                },
+            } as any) : null;
+        }
+        const raw = rawData.pitchers.find(p =>
+            `${p.Name} ${p['Yr.']} ${p.Ed} ${p['#']} ${p.Team}` === row.name
+        );
+        return raw ? pitcherFinalToCard({
+            name: row.name, points: raw.Points, Icons: raw.Icons,
+            Control: raw.Control, IP: raw.IP, Position: raw.Position,
+            hand: raw.H || '', team: raw.Team, edition: raw.Ed, year: raw['Yr.'],
+            expansion: raw.expansion || null, imagePath: raw.imagePath,
+            chart: {
+                PU: raw.PU || '', SO: raw.SO || '', GB: raw.GB || '', FB: raw.FB || '',
+                W: raw.W || '', S: raw.S || '', DB: raw.DB || '', HR: raw.HR || '',
+            },
+        } as any) : null;
+    };
     const showCardPopup = (row: PricingRow) => {
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         hoverTimer.current = setTimeout(() => {
-            // Build a minimal Card-shaped object by going through the finals adapter.
-            // Both adapters need the raw stats — cheapest way is to look up the raw
-            // card by name tokens.
-            if (!rawData) return;
-            if (kind === 'hitters') {
-                const raw = rawData.hitters.find(h =>
-                    `${h.Name} ${h['Yr.']} ${h.Ed} ${h['#']} ${h.Team}` === row.name
-                );
-                if (raw) {
-                    setHoverCard(hitterFinalToCard({
-                        name: row.name, points: raw.Points, icons: raw.Icons,
-                        onBase: raw.onBase, Speed: raw.Speed, Position: raw.Position,
-                        hand: raw.H || '', team: raw.Team, edition: raw.Ed, year: raw['Yr.'],
-                        expansion: raw.expansion || null, imagePath: raw.imagePath,
-                        chart: {
-                            SO: raw.SO || '', GB: raw.GB || '', FB: raw.FB || '',
-                            W: raw.W || '', S: raw.S || '', SPlus: raw.SPlus || '',
-                            DB: raw.DB || '', TR: raw.TR || '', HR: raw.HR || '',
-                        },
-                    } as any));
-                }
-            } else {
-                const raw = rawData.pitchers.find(p =>
-                    `${p.Name} ${p['Yr.']} ${p.Ed} ${p['#']} ${p.Team}` === row.name
-                );
-                if (raw) {
-                    setHoverCard(pitcherFinalToCard({
-                        name: row.name, points: raw.Points, Icons: raw.Icons,
-                        Control: raw.Control, IP: raw.IP, Position: raw.Position,
-                        hand: raw.H || '', team: raw.Team, edition: raw.Ed, year: raw['Yr.'],
-                        expansion: raw.expansion || null, imagePath: raw.imagePath,
-                        chart: {
-                            PU: raw.PU || '', SO: raw.SO || '', GB: raw.GB || '', FB: raw.FB || '',
-                            W: raw.W || '', S: raw.S || '', DB: raw.DB || '', HR: raw.HR || '',
-                        },
-                    } as any));
-                }
-            }
+            const card = cardForRow(row);
+            if (card) setHoverCard(card);
         }, 200);
+    };
+    // A tap opens the preview at once (touch screens have no hover).
+    const openPopupNow = (row: PricingRow) => {
+        if (hoverTimer.current) clearTimeout(hoverTimer.current);
+        const card = cardForRow(row);
+        if (card) setHoverCard(card);
     };
     const hidePopup = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoverCard(null); };
     // On narrow screens the popup comes with a full-screen backdrop, which
@@ -256,7 +261,8 @@ export default function PricingPage({ onBack }: Props) {
                                                 <tr key={r.name}>
                                                     <td className="name-cell"
                                                         onMouseEnter={() => showCardPopup(r)}
-                                                        onMouseLeave={leaveNameCell}>
+                                                        onMouseLeave={leaveNameCell}
+                                                        onClick={() => openPopupNow(r)}>
                                                         {r.name}
                                                     </td>
                                                     <td>{r.onBaseOrControl}</td>

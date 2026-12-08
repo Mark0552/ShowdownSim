@@ -268,6 +268,11 @@ export default function SimulationPage({ onBack }: Props) {
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         setHoverCard(null);
     };
+    // A tap opens the preview at once (touch screens have no hover).
+    const openPopupNow = (card: Card) => {
+        if (hoverTimer.current) clearTimeout(hoverTimer.current);
+        setHoverCard(card);
+    };
     // On narrow screens the popup comes with a full-screen backdrop, which
     // appears under a pointer that is still on the name cell. Leaving the cell
     // into the popup must not close it, or it would shut as soon as it opened;
@@ -416,6 +421,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showHitterPopup(p) : undefined}
                                                                 onMouseLeave={isName ? leaveNameCell : undefined}
+                                                                onClick={isName ? () => openPopupNow(hitterFinalToCard(p)) : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>
@@ -467,6 +473,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showPitcherPopup(p) : undefined}
                                                                 onMouseLeave={isName ? leaveNameCell : undefined}
+                                                                onClick={isName ? () => openPopupNow(pitcherFinalToCard(p)) : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>

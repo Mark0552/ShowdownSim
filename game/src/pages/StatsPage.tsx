@@ -49,6 +49,14 @@ export default function StatsPage({ onBack }: Props) {
         if (c) setHoveredCard(c);
     };
     const hideCard = () => setHoveredCard(null);
+    // On a phone the preview comes with a full-screen backdrop, which can
+    // appear under a pointer that is still on the name. Moving onto that
+    // backdrop or the preview must not close it, or it would shut as soon
+    // as it opened; from there the backdrop and its × close it.
+    const leaveCard = () => {
+        if (document.querySelector('.ct-backdrop:hover, .card-tooltip:hover')) return;
+        hideCard();
+    };
 
     // Career
     const [battingStats, setBattingStats] = useState<any[]>([]);
@@ -300,7 +308,8 @@ export default function StatsPage({ onBack }: Props) {
                                                 <tr key={s.card_id}>
                                                     <td className="stats-player-name stats-card-hover"
                                                         onMouseEnter={() => showCard(s.card_id)}
-                                                        onMouseLeave={hideCard}>{s.card_name}</td>
+                                                        onMouseLeave={leaveCard}
+                                                        onClick={() => showCard(s.card_id)}>{s.card_name}</td>
                                                     <td>{s.games}</td>
                                                     <td>{s.pa}</td>
                                                     <td>{s.ab}</td>
@@ -355,7 +364,8 @@ export default function StatsPage({ onBack }: Props) {
                                                 <tr key={s.card_id}>
                                                     <td className="stats-player-name stats-card-hover"
                                                         onMouseEnter={() => showCard(s.card_id)}
-                                                        onMouseLeave={hideCard}>{s.card_name}</td>
+                                                        onMouseLeave={leaveCard}
+                                                        onClick={() => showCard(s.card_id)}>{s.card_name}</td>
                                                     <td>{s.games}</td>
                                                     <td>{s.wins}</td>
                                                     <td>{s.losses}</td>
@@ -381,7 +391,7 @@ export default function StatsPage({ onBack }: Props) {
                 )}
             </div>
 
-            {hoveredCard && <CardTooltip card={hoveredCard} />}
+            {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
 
             {detailStatus && (
                 <div className="stats-game-modal" onClick={() => setDetailStatus(null)}>
@@ -417,7 +427,7 @@ export default function StatsPage({ onBack }: Props) {
                                     awayName={selectedGame.away_username || selectedGame.away_lineup_name || 'Away'}
                                     homeName={selectedGame.home_username || selectedGame.home_lineup_name || 'Home'}
                                     onCardHover={showCard}
-                                    onCardLeave={hideCard}
+                                    onCardLeave={leaveCard}
                                 />
                             ) : (
                                 <GameLogOverlay

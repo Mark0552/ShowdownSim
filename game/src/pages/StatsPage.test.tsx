@@ -10,7 +10,14 @@ vi.mock('../components/game/BoxScore', () => ({
     ),
 }));
 vi.mock('../components/game/GameLogOverlay', () => ({ default: () => <div data-testid="game-log" /> }));
-vi.mock('../components/cards/CardTooltip', () => ({ default: () => null }));
+vi.mock('../components/cards/CardTooltip', () => ({
+    default: (props: any) => (
+        <div data-testid="card-preview">
+            {props.card.name}
+            {props.onClose && <button onClick={props.onClose}>Close preview</button>}
+        </div>
+    ),
+}));
 vi.mock('../data/cardData', () => ({ loadCards: vi.fn().mockResolvedValue({ all: [] }) }));
 vi.mock('../lib/supabase', () => ({ supabase: {} }));
 vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
@@ -25,7 +32,7 @@ vi.mock('../lib/stats', async (importOriginal) => ({
 
 import StatsPage from './StatsPage';
 import { getGame } from '../lib/games';
-import { getGameHistory, toHistoryGame } from '../lib/stats';
+import { getGameHistory, getCareerBattingStats, toHistoryGame } from '../lib/stats';
 import { loadCards } from '../data/cardData';
 
 /** A history row as getGameHistory returns it: summary state only. */
@@ -93,5 +100,23 @@ describe('StatsPage game history', () => {
 
         expect(await screen.findByText(/Could not load that game/)).toBeTruthy();
         expect(screen.queryByTestId('box-score')).toBeNull();
+    });
+});
+
+describe('StatsPage career tables', () => {
+    it('opens a card preview on a tap of the name, closable without hovering away', async () => {
+        vi.mocked(loadCards).mockResolvedValueOnce({ all: [{ id: 'c1', name: 'Derek Jeter' }] } as any);
+        vi.mocked(getCareerBattingStats).mockResolvedValueOnce([
+            { card_id: 'c1', card_name: "Derek Jeter ('05 UL #221)", games: 5, pa: 19, ab: 18, h: 7 },
+        ]);
+        render(<StatsPage onBack={vi.fn()} />);
+        await screen.findByText('W 5-2');
+
+        fireEvent.click(screen.getByText('Career Stats'));
+        fireEvent.click(await screen.findByText("Derek Jeter ('05 UL #221)"));
+
+        expect((await screen.findByTestId('card-preview')).textContent).toContain('Derek Jeter');
+        fireEvent.click(screen.getByText('Close preview'));
+        expect(screen.queryByTestId('card-preview')).toBeNull();
     });
 });
