@@ -26,8 +26,7 @@ export type Phase =
     | 'sp_roll'          // home team rolls for starting pitchers
     | 'defense_setup'    // defense arranges alignment at half-inning start (drag-drop)
     | 'pre_atbat'        // offense can pinch hit, steal, use SB icon
-    | 'defense_sub'      // defense can change pitcher, use 20/RP icons
-    | 'ibb_decision'     // defense decides whether to intentional walk
+    | 'defense_sub'      // defense can change pitcher, use 20/RP icons, walk the batter intentionally
     | 'bunt_decision'    // offense decides whether to sacrifice bunt
     | 'pitch'
     | 'swing'
@@ -357,7 +356,6 @@ export type GameAction =
     | { type: 'SKIP_ICONS' }
     | { type: 'ROLL_STARTERS' }
     | { type: 'INTENTIONAL_WALK' }
-    | { type: 'SKIP_IBB' }
     | { type: 'SAC_BUNT' }
     | { type: 'SKIP_BUNT' }
     | { type: 'DEFENSE_SETUP_COMMIT'; alignment: { [slotKey: string]: string } }
