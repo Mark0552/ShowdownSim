@@ -138,18 +138,17 @@ describe('lineup status', () => {
     test('an unfinished roster shows how many issues block play, and lists them on request', () => {
         const { one, all, container } = renderBuilder([add(SS_A, 'SS')]);
         const badge = one('.tb-issues-btn');
-        // 19 players short, plus the 12 required slots still empty; the two
-        // LF-RF slots share a label and a line.
-        expect(badge.textContent).toBe('12 issues');
+        // 19 players short, and the 12 required slots still empty on one
+        // line; the two LF-RF slots share a label and are counted.
+        expect(badge.textContent).toBe('2 issues');
         expect(container.querySelector('.tb-issues')).toBeNull();
 
         fireEvent.click(badge);
         const issues = all('.tb-issues li').map(li => li.textContent);
-        expect(issues).toHaveLength(12);
-        expect(issues).toContain('Need exactly 20 players (have 1)');
-        expect(issues).toContain('Empty slot: C');
-        expect(issues).toContain('Empty slot: LF-RF (2)');
-        expect(issues).not.toContain('Empty slot: SS');
+        expect(issues).toEqual([
+            'Need exactly 20 players (have 1)',
+            'Empty slots: C, 1B, 2B, 3B, LF-RF (2), CF, DH, SP1, SP2, SP3, SP4',
+        ]);
 
         fireEvent.click(badge);
         expect(container.querySelector('.tb-issues')).toBeNull();
