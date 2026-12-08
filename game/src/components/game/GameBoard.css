@@ -169,16 +169,33 @@
     font-family: Impact, sans-serif;
 }
 
+/* Same look as ModalFrame's CLOSE (.mf-close), so every in-game panel
+   closes the same way. */
 .overlay-close {
     background: none;
-    border: 1px solid #4a6a90;
-    color: #8aade0;
+    border: 1px solid #d4a018;
+    color: #d4a018;
     padding: 4px 10px;
     border-radius: 4px;
     cursor: pointer;
     font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
 }
-.overlay-close:hover { border-color: #e94560; color: #e94560; }
+.overlay-close:hover { background: #d4a018; color: #0a1628; }
+
+/* Sizes of the wider panels on a desktop. The phone rules below replace
+   them with a full-screen sheet. */
+.overlay-panel.box-score-panel {
+    min-width: min(1200px, 95vw);
+    max-width: 95vw;
+    max-height: 90vh;
+}
+.overlay-panel.dice-rolls-panel {
+    min-width: min(800px, 92vw);
+    max-width: 92vw;
+    max-height: 85vh;
+}
 
 /* Game log entries */
 .game-log-entries {
@@ -308,24 +325,44 @@
         letter-spacing: 1px;
     }
 
-    .overlay-panel {
+    /* A full-screen sheet, like ModalFrame's panels on a phone: a panel
+       floating over the board left the action bar tappable around it.
+       The header stays put while the body scrolls (flex column). The
+       .box-score-panel / .dice-rolls-panel sizes are matched (two
+       classes) so their desktop sizes do not apply. */
+    .overlay-panel,
+    .overlay-panel.box-score-panel,
+    .overlay-panel.dice-rolls-panel {
+        position: fixed;
+        inset: 0;
+        transform: none;
+        width: auto;
         min-width: 0;
-        width: calc(100vw - 16px);
-        max-width: calc(100vw - 16px);
-        max-height: calc(100vh - 16px);
-        padding: 10px;
-        border-radius: 8px;
+        max-width: none;
+        max-height: none;
+        padding: 0 12px 12px;
+        border-width: 0;
+        border-radius: 0;
+        box-shadow: none;
     }
-    .overlay-panel-header { margin-bottom: 8px; padding-bottom: 6px; }
-    .overlay-panel-title { font-size: 13px; letter-spacing: 1px; }
-    /* CLOSE text → × icon on mobile (saves header width). Same pattern
-       as .sm-close — JSX stays "CLOSE" so desktop is unaffected. */
+    .overlay-panel-header {
+        margin: 0 -12px 8px;
+        padding: 10px 12px;
+        /* Room for the status bar if the page is ever laid out under it
+           (viewport-fit=cover); env() is 0 until then. */
+        padding-top: max(10px, env(safe-area-inset-top));
+        background: #061018;
+        border-bottom: 2px solid #d4a018;
+    }
+    .overlay-panel-title { font-size: 18px; letter-spacing: 1px; }
+    /* CLOSE text → × icon on mobile, a thumb-sized gold square like
+       ModalFrame's (.mf-close). JSX stays "CLOSE" so desktop is
+       unaffected. */
     .overlay-close {
         font-size: 0;
         padding: 0;
-        width: 30px;
-        height: 30px;
-        border-radius: 50%;
+        width: 40px;
+        height: 40px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -333,8 +370,9 @@
     }
     .overlay-close::before {
         content: '\2715';
-        font-size: 14px;
+        font-size: 18px;
         font-weight: 700;
+        line-height: 1;
     }
 
     .stats-table { font-size: 9px; }

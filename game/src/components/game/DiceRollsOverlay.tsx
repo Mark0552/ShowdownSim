@@ -112,7 +112,7 @@ export default function DiceRollsOverlay({ gameLog, homeName, awayName, myRole, 
     );
 
     return (
-        <div className="overlay-panel" style={{ minWidth: 'min(800px, 92vw)', maxWidth: '92vw', maxHeight: '85vh' }}>
+        <div className="overlay-panel dice-rolls-panel">
             <div className="overlay-panel-header">
                 <span className="overlay-panel-title">DICE ROLLS</span>
                 <button className="overlay-close" onClick={onClose}>CLOSE</button>

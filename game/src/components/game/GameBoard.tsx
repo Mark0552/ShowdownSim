@@ -1112,7 +1112,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                 {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
                 {showDiceRolls && <DiceRollsOverlay gameLog={displayedGameLog} homeName={homeName} awayName={awayName} onClose={() => setShowDiceRolls(false)} />}
                 {showStats && (
-                    <div className="overlay-panel" style={{ minWidth: 'min(1200px, 95vw)', maxWidth: '95vw', maxHeight: '90vh' }}>
+                    <div className="overlay-panel box-score-panel">
                         <div className="overlay-panel-header">
                             <span className="overlay-panel-title">BOX SCORE</span>
                             <button className="overlay-close" onClick={() => setShowStats(false)}>CLOSE</button>
@@ -1578,7 +1578,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             )}
 
             {showStats && (
-                <div className="overlay-panel" style={{ minWidth: 'min(1200px, 95vw)', maxWidth: '95vw', maxHeight: '90vh' }}>
+                <div className="overlay-panel box-score-panel">
                     <div className="overlay-panel-header">
                         <span className="overlay-panel-title">BOX SCORE</span>
                         <button className="overlay-close" onClick={() => setShowStats(false)}>CLOSE</button>
