@@ -5,6 +5,7 @@ import type { DragStore } from '../../store/dragStore';
 import type { RosterSlot } from '../../types/team';
 import { STARTER_SLOT_DEFS } from '../../types/team';
 import CardTooltip from '../cards/CardTooltip';
+import { useKeepCardInPlace } from './keepCardInPlace';
 import './RosterPanel.css';
 
 export type SlotSelection =
@@ -31,6 +32,16 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const [dragIdx, setDragIdx] = useState<number | null>(null);
+    const { rootRef, remember } = useKeepCardInPlace();
+
+    /** Swap the starter at `idx` with the slot above (-1) or below (+1). */
+    const moveInRotation = (e: React.MouseEvent, idx: number, dir: -1 | 1, cardId: string) => {
+        e.stopPropagation();
+        const to = STARTER_SLOT_DEFS[idx + dir];
+        if (!to) return;
+        remember(cardId, (e.currentTarget as HTMLElement).closest('.rp-card'));
+        swapSlots(STARTER_SLOT_DEFS[idx].key, to.key);
+    };
 
     const isActive = (slot: SlotSelection) => {
         if (!activeSlot) return false;
@@ -135,7 +146,7 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
     };
 
     return (
-        <div className="roster-panel">
+        <div className="roster-panel" ref={rootRef}>
             {/* Starting Rotation */}
             <div className="rp-section">
                 {/* "Starting" is dropped on a phone, where the narrow sidebar
@@ -148,7 +159,8 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                         return (
                             <div
                                 key={def.key}
-                                className={`rp-card ${slot ? 'filled' : 'empty'} ${isActive({ type: 'starter', slotKey: def.key }) ? 'active' : ''} ${dragIdx === idx ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''}`}
+                                data-card-id={slot?.card.id}
+                                className={`rp-card ${slot ? 'filled reorderable' : 'empty'} ${isActive({ type: 'starter', slotKey: def.key }) ? 'active' : ''} ${dragIdx === idx ? 'dragging' : ''} ${isDropTarget ? 'drop-target' : ''}`}
                                 onClick={() => onSlotClick({ type: 'starter', slotKey: def.key })}
                                 draggable={!!slot}
                                 onDragStart={(e) => slot && handleStarterDragStart(e, idx, slot)}
@@ -161,31 +173,9 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                 <span className="rp-card-label">{def.label}</span>
                                 {slot ? (
                                     <>
-                                        <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
-                                        <span className="rp-card-name">{slot.card.name}</span>
-                                        <span className="rp-card-sub">{slot.card.points}pt</span>
-                                        {/* Mobile-only controls: ←/→ reorder rotation, ✕ remove. */}
-                                        <div className="rp-mobile-ctl">
-                                            <button
-                                                className="mobile-ctl-arrow"
-                                                disabled={idx === 0}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (idx === 0) return;
-                                                    swapSlots(def.key, STARTER_SLOT_DEFS[idx - 1].key);
-                                                }}
-                                                aria-label="Move up in rotation"
-                                            >&lt;</button>
-                                            <button
-                                                className="mobile-ctl-arrow"
-                                                disabled={idx === STARTER_SLOT_DEFS.length - 1}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (idx === STARTER_SLOT_DEFS.length - 1) return;
-                                                    swapSlots(def.key, STARTER_SLOT_DEFS[idx + 1].key);
-                                                }}
-                                                aria-label="Move down in rotation"
-                                            >&gt;</button>
+                                        <div className="rp-card-img-wrap">
+                                            <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
+                                            {/* Mobile-only (CSS): remove, on the image's corner. */}
                                             <button
                                                 className="mobile-ctl-x"
                                                 onClick={(e) => {
@@ -194,6 +184,24 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                                 }}
                                                 aria-label="Remove from rotation"
                                             >✕</button>
+                                        </div>
+                                        <span className="rp-card-name">{slot.card.name}</span>
+                                        <span className="rp-card-sub">{slot.card.points}pt</span>
+                                        {/* Mobile-only: reorder the rotation. Up / down, as the
+                                            rotation is a column there. */}
+                                        <div className="rp-mobile-ctl">
+                                            <button
+                                                className="mobile-ctl-arrow"
+                                                disabled={idx === 0}
+                                                onClick={(e) => moveInRotation(e, idx, -1, slot.card.id)}
+                                                aria-label="Move up in rotation"
+                                            >&uarr;</button>
+                                            <button
+                                                className="mobile-ctl-arrow"
+                                                disabled={idx === STARTER_SLOT_DEFS.length - 1}
+                                                onClick={(e) => moveInRotation(e, idx, 1, slot.card.id)}
+                                                aria-label="Move down in rotation"
+                                            >&darr;</button>
                                         </div>
                                     </>
                                 ) : (
@@ -220,12 +228,10 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                             onPointerLeave={handleMouseLeave}
                         >
                             <span className="rp-card-label">{slot.assignedPosition === 'Closer' ? 'CL' : 'RP'}</span>
-                            <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
-                            <span className="rp-card-name">{slot.card.name}</span>
-                            <span className="rp-card-sub">{slot.card.points}pt</span>
-                            {/* Mobile-only ✕ remove. Bullpen has no fixed slot positions
-                                so reorder arrows don't apply here. */}
-                            <div className="rp-mobile-ctl rp-mobile-ctl-xonly">
+                            <div className="rp-card-img-wrap">
+                                <img src={slot.card.imagePath} alt="" className="rp-card-img" draggable={false} />
+                                {/* Mobile-only remove. The bullpen has no fixed slot
+                                    positions, so there are no reorder arrows. */}
                                 <button
                                     className="mobile-ctl-x"
                                     onClick={(e) => {
@@ -235,6 +241,8 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                     aria-label="Remove from bullpen"
                                 >✕</button>
                             </div>
+                            <span className="rp-card-name">{slot.card.name}</span>
+                            <span className="rp-card-sub">{slot.card.points}pt</span>
                         </div>
                     ))}
                     {bullpenSlots.length + benchSlots.length < 7 && (

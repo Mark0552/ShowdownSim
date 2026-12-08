@@ -91,12 +91,10 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
                         onPointerEnter={(e) => e.pointerType === 'mouse' && handleMouseEnter(slot)}
                         onPointerLeave={handleMouseLeave}
                     >
-                        <img src={slot.card.imagePath} alt="" className="bench-img" draggable={false} />
-                        <span className="bench-name">{slot.card.name}</span>
-                        <span className="bench-pts">{getEffectivePoints(slot)}pt (1/5)</span>
-                        {/* Mobile-only ✕ remove. Bench has no slot identity so no
-                            reorder/replace controls. */}
-                        <div className="bench-mobile-ctl">
+                        <div className="bench-img-wrap">
+                            <img src={slot.card.imagePath} alt="" className="bench-img" draggable={false} />
+                            {/* Mobile-only remove, on the image's corner. Bench has no
+                                slot identity so no reorder/replace controls. */}
                             <button
                                 className="mobile-ctl-x"
                                 onClick={(e) => {
@@ -106,6 +104,8 @@ export default function BenchPanel({ teamStore, dragStore, activeSlot, onSlotCli
                                 aria-label="Remove from bench"
                             >✕</button>
                         </div>
+                        <span className="bench-name">{slot.card.name}</span>
+                        <span className="bench-pts">{getEffectivePoints(slot)}pt (1/5)</span>
                     </div>
                 ))}
                 {remaining > 0 && (

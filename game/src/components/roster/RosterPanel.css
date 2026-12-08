@@ -56,6 +56,12 @@
     color: var(--accent);
 }
 
+/* Holds the image and, on the phone, the remove button on its corner. */
+.rp-card-img-wrap {
+    position: relative;
+    line-height: 0;
+}
+
 .rp-card-img {
     width: var(--card-w);
     height: var(--card-h);
@@ -101,18 +107,17 @@
     .rp-h-extra { display: none; }
     .rp-card-empty { font-size: 12px; }
 
-    /* Filled cards reserve space at the bottom for the mobile control bar. */
-    .rp-card.filled { padding-bottom: 36px; }
+    /* Rotation cards reserve space at the bottom for the up / down bar
+       (LineupBar.css styles the buttons); the bullpen has no arrows. */
+    .rp-card.filled.reorderable { padding-bottom: 44px; }
     .rp-card.filled .rp-mobile-ctl {
         display: flex;
         position: absolute;
         left: 4px;
         right: 4px;
         bottom: 4px;
-        gap: 4px;
+        gap: 6px;
         z-index: 2;
     }
-    /* Bullpen variant has only the ✕, so let it span full width. */
-    .rp-mobile-ctl-xonly .mobile-ctl-x { flex: 1; }
 }
 

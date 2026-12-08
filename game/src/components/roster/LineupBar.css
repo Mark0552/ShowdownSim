@@ -78,6 +78,12 @@
     color: var(--accent);
 }
 
+/* Holds the image and, on the phone, the remove button on its corner. */
+.lineup-img-wrap {
+    position: relative;
+    line-height: 0;
+}
+
 .lineup-img {
     width: var(--card-w);
     height: var(--card-h);
@@ -127,10 +133,12 @@
     color: white;
 }
 
-/* Mobile-only controls (←/→ reorder arrows + ✕ remove). Hidden on
+/* Mobile-only controls (←/→ reorder arrows, ✕ remove; the rotation,
+   bullpen and bench cards use the same button classes). Hidden on
    desktop where drag-and-drop covers the same operations. The TSX
    always renders these buttons; CSS controls visibility. */
-.lineup-mobile-ctl { display: none; }
+.lineup-mobile-ctl,
+.mobile-ctl-x { display: none; }
 
 /* Mobile (iOS Home Screen, portrait). */
 @media (max-width: 899px) {
@@ -165,7 +173,7 @@
        is implicit. Keeps the row visually tidy. */
     .lineup-slots::-webkit-scrollbar { display: none; }
 
-    .lineup-card { padding: 4px; padding-bottom: 36px; }
+    .lineup-card { padding: 4px; padding-bottom: 44px; }
     .lineup-pos { font-size: 11px; }
     .lineup-name { font-size: 11px; line-height: 1.25; }
     .lineup-pts { font-size: 10px; }
@@ -180,31 +188,30 @@
         font-size: 11px;
     }
 
-    /* Mobile controls bar at the bottom of each filled card: ←/→ reorder
-       buttons on the left, ✕ remove on the right. Inline-flex so they
-       sit in a row; absolute-positioned to the bottom so the card image
-       above isn't squeezed. */
+    /* Reorder bar at the bottom of each filled card: two arrows sharing
+       the card width (~40x36 each), absolute so the image isn't squeezed.
+       The remove button used to share this bar, 4px from an arrow at
+       ~19x26 per button; it now sits on the image's corner. */
     .lineup-card.filled .lineup-mobile-ctl {
         display: flex;
         position: absolute;
         left: 4px;
         right: 4px;
         bottom: 4px;
-        gap: 4px;
+        gap: 6px;
         z-index: 2;
     }
-    .mobile-ctl-arrow,
-    .mobile-ctl-x {
+    .mobile-ctl-arrow {
         flex: 1;
         background: rgba(0, 0, 0, 0.55);
         border: 1px solid var(--border);
         color: var(--text);
-        font-size: 14px;
+        font-size: 16px;
         font-weight: 700;
         padding: 0;
-        border-radius: 3px;
+        border-radius: 4px;
         cursor: pointer;
-        height: 28px;
+        height: 36px;
         line-height: 1;
         display: flex;
         align-items: center;
@@ -215,13 +222,29 @@
         opacity: 0.3;
         cursor: not-allowed;
     }
+    /* Remove: a ~30px dark disc with a red ring on the bottom-right corner
+       of the card image, inside a 40px tap area. */
     .mobile-ctl-x {
-        flex: 0 0 32px;
+        display: flex;
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        background: radial-gradient(circle, rgba(15, 25, 35, 0.88) 0 14px, rgba(248, 113, 113, 0.75) 14px 15.5px, transparent 16px);
         color: var(--error);
-        border-color: rgba(248, 113, 113, 0.5);
+        font-size: 14px;
+        font-weight: 700;
+        line-height: 1;
+        cursor: pointer;
+        z-index: 2;
     }
     .mobile-ctl-x:active {
-        background: rgba(248, 113, 113, 0.25);
+        background: radial-gradient(circle, rgba(248, 113, 113, 0.5) 0 15.5px, transparent 16px);
     }
 }
 

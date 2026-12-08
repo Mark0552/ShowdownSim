@@ -418,7 +418,7 @@
        full-size lineup row took ~260px of a ~660px screen, leaving room
        for one candidate. The row shrinks to position / name / points
        (still tappable to switch slots) and comes back after the pick. */
-    .team-builder.picking .lineup-img,
+    .team-builder.picking .lineup-img-wrap,
     .team-builder.picking .lineup-card .lineup-mobile-ctl { display: none; }
     .team-builder.picking .lineup-card,
     .team-builder.picking .lineup-card.empty {

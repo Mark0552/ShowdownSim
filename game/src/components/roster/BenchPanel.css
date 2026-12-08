@@ -44,6 +44,12 @@
 .bench-card.drop-target { border-color: var(--success); border-style: solid; opacity: 1; background: rgba(74, 222, 128, 0.1); }
 .bench-card.filled:hover { border-color: var(--accent-dim); }
 
+/* Holds the image and, on the phone, the remove button on its corner. */
+.bench-img-wrap {
+    position: relative;
+    line-height: 0;
+}
+
 .bench-img {
     width: var(--card-w);
     height: var(--card-h);
@@ -70,10 +76,6 @@
     color: var(--text-dim);
 }
 
-/* Mobile-only controls — hidden on desktop where drag-and-drop covers
-   the same ops. */
-.bench-mobile-ctl { display: none; }
-
 /* Mobile (iOS Home Screen, portrait). */
 @media (max-width: 899px) {
     .bench-panel { padding: 8px; }
@@ -84,16 +86,6 @@
     .bench-card.empty { min-height: 64px; } /* see RosterPanel.css */
     .bench-empty { font-size: 12px; }
 
-    /* Filled bench cards reserve space at the bottom for the ✕ button. */
-    .bench-card.filled { padding-bottom: 36px; }
-    .bench-card.filled .bench-mobile-ctl {
-        display: flex;
-        position: absolute;
-        left: 4px;
-        right: 4px;
-        bottom: 4px;
-        z-index: 2;
-    }
-    .bench-card.filled .mobile-ctl-x { flex: 1; }
+    /* The remove button sits on the image's corner (LineupBar.css). */
 }
 

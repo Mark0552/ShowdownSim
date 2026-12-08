@@ -8,6 +8,7 @@ import type { FieldPosition } from '../../types/cards';
 import CardTooltip from '../cards/CardTooltip';
 import { fieldingPenalty } from '../../lib/fielding';
 import { canPlayPosition } from '../../data/parsePosition';
+import { useKeepCardInPlace } from './keepCardInPlace';
 import './LineupBar.css';
 
 interface Props {
@@ -30,6 +31,18 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const isInternalDrag = useRef(false);
+    const { rootRef, remember } = useKeepCardInPlace();
+
+    /** Swap the card at `idx` one place left (-1) or right (+1). */
+    const moveInOrder = (e: React.MouseEvent, idx: number, dir: -1 | 1, cardId: string) => {
+        e.stopPropagation();
+        const to = idx + dir;
+        if (to < 0 || to >= lineupOrder.length) return;
+        remember(cardId, (e.currentTarget as HTMLElement).closest('.lineup-card'));
+        const next = [...lineupOrder];
+        [next[to], next[idx]] = [next[idx], next[to]];
+        setSlotOrder(next);
+    };
 
     const isActive = (slotKey: string) =>
         activeSlot?.type === 'field' && activeSlot.slotKey === slotKey;
@@ -128,7 +141,7 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
     };
 
     return (
-        <div className="lineup-bar">
+        <div className="lineup-bar" ref={rootRef}>
             <div className="lineup-header">
                 <h3>Starting Lineup — Batting Order</h3>
             </div>
@@ -148,6 +161,7 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                     return (
                         <div
                             key={key}
+                            data-card-id={slot?.card.id}
                             className={`lineup-card ${slot ? 'filled' : 'empty'} ${isActive(key) ? 'active' : ''} ${isDropTarget ? 'drop-target' : ''}`}
                             onClick={() => onSlotClick({ type: 'field', slotKey: key, filterPos })}
                             draggable={!!slot}
@@ -162,7 +176,19 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                             <span className="lineup-pos">{label}</span>
                             {slot ? (
                                 <>
-                                    <img src={slot.card.imagePath} alt="" className="lineup-img" draggable={false} />
+                                    <div className="lineup-img-wrap">
+                                        <img src={slot.card.imagePath} alt="" className="lineup-img" draggable={false} />
+                                        {/* Mobile-only (CSS), on the image's corner: away from
+                                            the reorder arrows it used to sit 4px from. */}
+                                        <button
+                                            className="mobile-ctl-x"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                removeFromButton(slot.card.id);
+                                            }}
+                                            aria-label="Remove from lineup"
+                                        >✕</button>
+                                    </div>
                                     <span className="lineup-name">{slot.card.name}</span>
                                     <span className="lineup-pts">{slot.card.points}pt</span>
                                     {illegal ? (
@@ -177,41 +203,21 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                                             OOP {penalty}
                                         </span>
                                     )}
-                                    {/* Mobile-only controls (visible via CSS at <=899px). On
-                                        desktop these are hidden and the user drags instead. */}
+                                    {/* Mobile-only reorder arrows (visible via CSS at <=899px).
+                                        On desktop the user drags instead. */}
                                     <div className="lineup-mobile-ctl">
                                         <button
                                             className="mobile-ctl-arrow"
                                             disabled={idx === 0}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                if (idx === 0) return;
-                                                const next = [...lineupOrder];
-                                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                                setSlotOrder(next);
-                                            }}
+                                            onClick={(e) => moveInOrder(e, idx, -1, slot.card.id)}
                                             aria-label="Move left in batting order"
                                         >&lt;</button>
                                         <button
                                             className="mobile-ctl-arrow"
                                             disabled={idx === display.length - 1}
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                if (idx === display.length - 1) return;
-                                                const next = [...lineupOrder];
-                                                [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                                setSlotOrder(next);
-                                            }}
+                                            onClick={(e) => moveInOrder(e, idx, 1, slot.card.id)}
                                             aria-label="Move right in batting order"
                                         >&gt;</button>
-                                        <button
-                                            className="mobile-ctl-x"
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                removeFromButton(slot.card.id);
-                                            }}
-                                            aria-label="Remove from lineup"
-                                        >✕</button>
                                     </div>
                                 </>
                             ) : (
