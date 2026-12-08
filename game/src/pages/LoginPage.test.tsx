@@ -218,3 +218,27 @@ describe('LoginPage message announcements', () => {
         expect((await screen.findByRole('status')).textContent).toBe('New code sent. Check your email.');
     });
 });
+
+describe('LoginPage validation', () => {
+    // A real button press, which (unlike fireEvent.submit) runs the browser's own form validation.
+    const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+    it('reports a half-typed code in the page, not in a browser bubble', async () => {
+        localStorage.setItem('showdown_pending_verify_email', 'a@b.co');
+        render(<LoginPage onLogin={vi.fn()} />);
+        type('Verification code', '123');
+
+        press('Verify & Sign In');
+
+        expect((await screen.findByRole('alert')).textContent).toBe('Enter the code from your email.');
+    });
+
+    it('reports empty sign-in fields in the page', async () => {
+        render(<LoginPage onLogin={vi.fn()} />);
+
+        press('Sign In');
+
+        expect((await screen.findByRole('alert')).textContent).toBe('Enter your email/username and password.');
+        expect(signIn).not.toHaveBeenCalled();
+    });
+});

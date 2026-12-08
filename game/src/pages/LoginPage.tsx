@@ -226,6 +226,8 @@ export default function LoginPage({ onLogin }: Props) {
     };
 
     // ---------------------------------------------------------------- views
+    // The forms are noValidate: every check is made by the handlers above
+    // and shown in the page, rather than half of them in browser bubbles.
 
     const titleMap: Record<View, string> = {
         signin: 'Sign In',
@@ -242,7 +244,7 @@ export default function LoginPage({ onLogin }: Props) {
                 <p className="login-subtitle">{titleMap[view]}</p>
 
                 {view === 'signin' && (
-                    <form onSubmit={handleSignIn}>
+                    <form onSubmit={handleSignIn} noValidate>
                         <input
                             type="text"
                             placeholder="Email or username"
@@ -280,7 +282,7 @@ export default function LoginPage({ onLogin }: Props) {
                 )}
 
                 {view === 'signup' && (
-                    <form onSubmit={handleSignUp}>
+                    <form onSubmit={handleSignUp} noValidate>
                         <input
                             type="email"
                             placeholder="Email"
@@ -330,7 +332,7 @@ export default function LoginPage({ onLogin }: Props) {
                 )}
 
                 {view === 'verify-otp' && (
-                    <form onSubmit={handleVerifyOtp}>
+                    <form onSubmit={handleVerifyOtp} noValidate>
                         <div className="login-success-card">
                             <div className="login-success-icon">&#9993;</div>
                             <p>We sent a verification code to</p>
@@ -368,7 +370,7 @@ export default function LoginPage({ onLogin }: Props) {
                 )}
 
                 {view === 'forgot' && (
-                    <form onSubmit={handleForgot}>
+                    <form onSubmit={handleForgot} noValidate>
                         <p style={{ color: 'var(--text-dim)', fontSize: 13, margin: '0 0 12px' }}>
                             Enter the email address for your account. We'll send you a 6-digit reset code.
                         </p>
@@ -391,7 +393,7 @@ export default function LoginPage({ onLogin }: Props) {
                 )}
 
                 {view === 'reset-verify' && (
-                    <form onSubmit={handleResetVerify}>
+                    <form onSubmit={handleResetVerify} noValidate>
                         <div className="login-success-card">
                             <div className="login-success-icon">&#9993;</div>
                             <p>If <span className="login-success-email">{email}</span> is registered, a 6-digit code is on its way.</p>
