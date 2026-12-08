@@ -376,7 +376,7 @@ export default function SimulationPage({ onBack }: Props) {
                                 Simulation complete in {(elapsedMs / 1000).toFixed(1)}s
                                 {usedConfig?.SEED && <> &middot; seed &ldquo;{usedConfig.SEED}&rdquo;</>}
                             </span>
-                            <button className="sim-btn sim-btn-primary" onClick={exportHtml}>Export HTML</button>
+                            <button className="sim-btn" onClick={exportHtml}>Export HTML</button>
                         </div>
 
                         <div className="sim-tabs">

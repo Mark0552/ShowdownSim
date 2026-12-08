@@ -79,8 +79,10 @@
     cursor: not-allowed;
 }
 
+/* Run sits next to the inputs it uses (not at the far end of the bar). */
 .sim-run-controls {
-    margin-left: auto;
+    display: flex;
+    gap: 8px;
 }
 
 .sim-estimate {
