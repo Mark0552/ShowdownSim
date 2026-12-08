@@ -160,3 +160,22 @@ describe('LoginPage messages that accompany a view change', () => {
         await waitFor(() => expect(screen.queryByText(/Invalid login/)).toBeNull());
     });
 });
+
+describe('LoginPage handle fields on a phone keyboard', () => {
+    const expectTypedAsIs = (input: HTMLElement) => {
+        expect(input.getAttribute('autocapitalize')).toBe('none');
+        expect(input.getAttribute('autocorrect')).toBe('off');
+        expect(input.getAttribute('spellcheck')).toBe('false');
+    };
+
+    it('does not capitalise or autocorrect the sign-in identifier', () => {
+        render(<LoginPage onLogin={vi.fn()} />);
+        expectTypedAsIs(screen.getByPlaceholderText('Email or username'));
+    });
+
+    it('does not capitalise or autocorrect a new username', () => {
+        render(<LoginPage onLogin={vi.fn()} />);
+        fireEvent.click(screen.getByText('Create account'));
+        expectTypedAsIs(screen.getByPlaceholderText('Username'));
+    });
+});

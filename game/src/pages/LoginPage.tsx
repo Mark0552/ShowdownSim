@@ -240,6 +240,10 @@ export default function LoginPage({ onLogin }: Props) {
                             onChange={e => setIdentifier(e.target.value)}
                             required
                             autoComplete="username"
+                            // Handles are typed as-is: no iOS capital first letter or autocorrect.
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                         />
                         <input
                             type="password"
@@ -282,6 +286,10 @@ export default function LoginPage({ onLogin }: Props) {
                             onChange={e => setUsername(e.target.value)}
                             required
                             autoComplete="username"
+                            // Stored as typed and shown to opponents: no iOS capital first letter or autocorrect.
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                         />
                         <input
                             type="password"
