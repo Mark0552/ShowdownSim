@@ -191,7 +191,22 @@ describe('startup', () => {
             SUPABASE_SERVICE_KEY: 'test-service-key',
         });
         try {
-            assert.equal((await server.health()).ok, true);
+            const health = await server.health();
+            assert.equal(health.ok, true);
+            assert.equal(health.persistence, true);
+        } finally {
+            await server.stop();
+        }
+    });
+
+    test('a development start without the key says so in /health', async () => {
+        // The process answers either way; this is how a monitor tells a
+        // server that saves games from one that does not.
+        const server = await startServer();
+        try {
+            const health = await server.health();
+            assert.equal(health.ok, true);
+            assert.equal(health.persistence, false);
         } finally {
             await server.stop();
         }

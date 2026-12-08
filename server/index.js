@@ -241,7 +241,9 @@ app.get('/', (req, res) => {
 });
 
 app.get('/health', (req, res) => {
-    res.json({ ok: true, rooms: rooms.size, uptime: process.uptime() });
+    // `persistence` is false when the server runs without the Supabase
+    // service key: it answers, but saves and restores nothing.
+    res.json({ ok: true, rooms: rooms.size, uptime: process.uptime(), persistence: !!supabase });
 });
 
 const server = createServer(app);
