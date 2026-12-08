@@ -261,23 +261,71 @@ describe('GamePage server replies', () => {
         expect(screen.getByText('Back to Lobby')).toBeTruthy();
     });
 
-    it('ends the session on an error once the board is up', async () => {
+    it('ends the session on a fatal error once the board is up', async () => {
         const { ws, onBack } = await mountInGame(gameRow());
 
-        act(() => ws.receive({ type: 'error', message: 'That action could not be processed.' }));
+        act(() => ws.receive({ type: 'error', message: 'Could not load the game. Please try again.', fatal: true }));
 
         expect(screen.queryByTestId('board')).toBeNull();
-        expect(screen.getByText('That action could not be processed.')).toBeTruthy();
+        expect(screen.getByText('Could not load the game. Please try again.')).toBeTruthy();
         expect(ws.readyState).toBe(FakeWebSocket.CLOSED);
         fireEvent.click(screen.getByText('Back to Lobby'));
         expect(onBack).toHaveBeenCalled();
+    });
+
+    it('keeps the board for an error the server marks as not fatal', async () => {
+        const { ws } = await mountInGame(gameRow());
+
+        fireEvent.click(screen.getByText('act'));
+        act(() => ws.receive({ type: 'error', message: 'That action could not be processed.', fatal: false }));
+
+        expect(screen.getByTestId('board')).toBeTruthy();
+        expect(screen.getByText('That action could not be processed.')).toBeTruthy();
+        expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+        // The refused action no longer holds the buttons.
+        fireEvent.click(screen.getByText('act'));
+        expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+
+    it('reads an error without `fatal` from an older server as a refused action once the board is up', async () => {
+        // Servers before the field sent routine refusals as 'error'.
+        const { ws } = await mountInGame(gameRow());
+
+        fireEvent.click(screen.getByText('act'));
+        act(() => ws.receive({ type: 'error', message: 'Not your turn. Waiting for away team.' }));
+
+        expect(screen.getByTestId('board')).toBeTruthy();
+        expect(screen.getByText('Not your turn. Waiting for away team.')).toBeTruthy();
+        expect(ws.readyState).toBe(FakeWebSocket.OPEN);
+        fireEvent.click(screen.getByText('act'));
+        expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+
+    it('re-joins an older server that says the opponent is away as an error', async () => {
+        const { ws } = await mountInGame(gameRow());
+
+        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+
+        expect(ws.sentOfType('join_game')).toHaveLength(2);
+    });
+
+    it('releases a stale action silently', async () => {
+        const { ws } = await mountInGame(gameRow());
+
+        fireEvent.click(screen.getByText('act'));
+        act(() => ws.receive({ type: 'action_rejected', message: '' }));
+
+        expect(screen.queryByText('That action is not available right now.')).toBeNull();
+        expect(document.body.textContent).toBe(board().textContent);
+        fireEvent.click(screen.getByText('act'));
+        expect(ws.sentOfType('action')).toHaveLength(2);
     });
 
     it('stops reconnecting once another tab has taken the seat', async () => {
         const { ws } = await mountInGame(gameRow());
         vi.useFakeTimers();
 
-        act(() => ws.receive({ type: 'error', message: 'This game was opened in another tab or device.' }));
+        act(() => ws.receive({ type: 'error', message: 'This game was opened in another tab or device.', fatal: true }));
         expect(screen.getByText('This game was opened in another tab or device.')).toBeTruthy();
 
         // Neither the socket closing nor the usual recovery triggers bring
@@ -289,6 +337,71 @@ describe('GamePage server replies', () => {
 
         expect(FakeWebSocket.instances).toHaveLength(1);
         expect(ws.sentOfType('join_game')).toHaveLength(1);
+    });
+});
+
+describe('GamePage join that fails for now', () => {
+    const latest = () => FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+    const RETRYABLE = { type: 'error', message: 'Could not load the game. Please try again.', fatal: false, retryable: true };
+
+    it('joins again after a delay and plays on when the retry gets in', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+        // A redeploy: the socket drops and the first rejoin cannot read the game.
+        act(() => ws.drop());
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        act(() => latest().open());
+        const failed = latest();
+
+        act(() => failed.receive(RETRYABLE));
+
+        expect(screen.getByTestId('board')).toBeTruthy();
+        expect(screen.queryByText('Back to Lobby')).toBeNull();
+        expect(failed.readyState).toBe(FakeWebSocket.CLOSED);
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+        expect(latest()).not.toBe(failed);
+        act(() => latest().open());
+        expect(latest().sentOfType('join_game')).toHaveLength(1);
+        act(() => latest().receive({ type: 'joined', gameId: 'g1', role: 'home', players: 2 }));
+        act(() => latest().receive({ type: 'game_state', state: playState(), turn: 'home' }));
+
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+    });
+
+    it('retries the first join from the loading screen too', async () => {
+        vi.mocked(getGame).mockResolvedValue(gameRow());
+        render(<GamePage gameId="g1" onBack={vi.fn()} />);
+        await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+        vi.useFakeTimers();
+        act(() => latest().open());
+
+        act(() => latest().receive(RETRYABLE));
+
+        expect(screen.queryByText('Back to Lobby')).toBeNull();
+        expect(screen.getByText(/Could not load the game\. Reconnecting in 1s/)).toBeTruthy();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+        expect(FakeWebSocket.instances).toHaveLength(2);
+    });
+
+    it('gives up after the usual number of attempts and leaves the reconnect button', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+        act(() => ws.drop());
+        // Every rejoin opens fine and then fails to load the game.
+        for (let i = 0; i < 10; i++) {
+            await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
+            act(() => latest().open());
+            act(() => latest().receive(RETRYABLE));
+        }
+        const attempts = FakeWebSocket.instances.length;
+        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+
+        expect(FakeWebSocket.instances).toHaveLength(attempts);
+        expect(screen.getByText('Connection lost.')).toBeTruthy();
+        fireEvent.click(screen.getByText('RECONNECT'));
+        expect(FakeWebSocket.instances).toHaveLength(attempts + 1);
     });
 });
 

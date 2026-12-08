@@ -95,13 +95,12 @@ export default function GamePage({ gameId, onBack }: Props) {
     const actionInFlightRef = useRef(false);
     const actionLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     // The current socket's join has been accepted ('joined'). Until then the
-    // server has not seated it, and an action sent on it would be answered
-    // with an error that ends the session.
+    // server has not seated it and would refuse an action sent on it.
     const seatedRef = useRef(false);
-    // The server ended this session with an 'error' (a failed join, a
-    // message it could not process, or this seat taken by another tab).
-    // Nothing may reconnect after that: a new socket would take the seat
-    // back from the other tab, which would then do the same, in a loop.
+    // The server ended this session with a fatal 'error' (a join that can
+    // never succeed, or this seat taken by another tab). Nothing may
+    // reconnect after that: a new socket would take the seat back from the
+    // other tab, which would then do the same, in a loop.
     const sessionEndedRef = useRef(false);
 
     const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
@@ -174,9 +173,62 @@ export default function GamePage({ gameId, onBack }: Props) {
             setError(message || 'The game server ended this session.');
         };
 
+        /**
+         * This socket is finished without a seat: try again after a backoff
+         * delay, and give up (leaving the Reconnect button) after
+         * MAX_RECONNECT_ATTEMPTS tries in a row. The count is reset only by
+         * a successful join, so a server that takes the socket but keeps
+         * failing the join cannot keep this client retrying forever.
+         */
+        const scheduleReconnect = (lead: string, gaveUp: string) => {
+            releaseActionLock();
+            clearPongTimer();
+            seatedRef.current = false;
+            const attempt = reconnectAttemptRef.current;
+            if (attempt < MAX_RECONNECT_ATTEMPTS && !isOverRef.current) {
+                const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
+                reconnectAttemptRef.current = attempt + 1;
+                setConn('reconnecting');
+                setStatus(`${lead} Reconnecting in ${Math.round(delay / 1000)}s... (attempt ${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
+                reconnectTimerRef.current = setTimeout(() => {
+                    if (mountedRef.current) connectWs();
+                }, delay);
+            } else if (isOverRef.current) {
+                setConn('closed');
+                setStatus('Game over. Connection closed.');
+            } else {
+                setConn('failed');
+                setStatus(gaveUp);
+            }
+        };
+
+        /**
+         * One action was refused and the game carries on: no state follows,
+         * so free the buttons now. An empty message means the action was
+         * merely stale (a double tap, a phase that has moved on), which is
+         * not worth a word.
+         */
+        const onRejected = (message: string) => {
+            releaseActionLock();
+            if (!message) return;
+            showToast(message, 'err', 4000);
+            // The server says this only when it counts fewer than two
+            // sockets in the room. If we were never told the opponent
+            // left, its view and ours have diverged — the missing
+            // socket may even be ours. Joining again re-registers
+            // this socket and re-reads who is there (at most once in
+            // a while: if the opponent really is away, the join
+            // itself marks them so and this does not repeat).
+            if (!opponentAwayRef.current
+                && /opponent to reconnect/i.test(message)
+                && Date.now() - lastRejoinRef.current > REJOIN_COOLDOWN_MS) {
+                lastRejoinRef.current = Date.now();
+                ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
+            }
+        };
+
         ws.onopen = () => {
             if (!mountedRef.current || wsRef.current !== ws) return;
-            reconnectAttemptRef.current = 0;
             setStatus('Connected. Joining game...');
             ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
         };
@@ -217,6 +269,7 @@ export default function GamePage({ gameId, onBack }: Props) {
                 case 'joined':
                     // Seated: the turn can be offered again on this socket.
                     seatedRef.current = true;
+                    reconnectAttemptRef.current = 0;
                     setConn('open');
                     setMyRole(msg.role as PlayerRole);
                     setStatus(`Joined as ${msg.role}. ${msg.players < 2 ? 'Waiting for opponent...' : 'Starting...'}`);
@@ -248,55 +301,42 @@ export default function GamePage({ gameId, onBack }: Props) {
                     setStatus('');
                     break;
                 case 'action_rejected':
-                    // One action was refused (a double tap, the turn just
-                    // changed, a runner who cannot go) and the game carries
-                    // on: no state follows, so free the buttons now and say
-                    // why for a moment.
-                    releaseActionLock();
-                    showToast(String(msg.message || 'That action is not available right now.'), 'err', 4000);
-                    // The server says this only when it counts fewer than two
-                    // sockets in the room. If we were never told the opponent
-                    // left, its view and ours have diverged — the missing
-                    // socket may even be ours. Joining again re-registers
-                    // this socket and re-reads who is there (at most once in
-                    // a while: if the opponent really is away, the join
-                    // itself marks them so and this does not repeat).
-                    if (!opponentAwayRef.current
-                        && /opponent to reconnect/i.test(String(msg.message))
-                        && Date.now() - lastRejoinRef.current > REJOIN_COOLDOWN_MS) {
-                        lastRejoinRef.current = Date.now();
-                        ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role, lineupData }));
+                    onRejected(String(msg.message || ''));
+                    break;
+                case 'error': {
+                    // See the protocol notes in server/index.js.
+                    const message = String(msg.message || '');
+                    if (msg.fatal === true) {
+                        endSession(message);
+                    } else if (msg.retryable === true) {
+                        // The join failed for a reason that passes (the
+                        // database is down or slow). The socket was not
+                        // seated: drop it and join again after a delay.
+                        ws.onclose = null;
+                        ws.close();
+                        scheduleReconnect('Could not load the game.', 'Could not load the game.');
+                    } else if (msg.fatal === false) {
+                        // A notice the session survives.
+                        releaseActionLock();
+                        if (message) showToast(message, 'err', 4000);
+                    } else if (!prevGameStateRef.current) {
+                        // A server from before the `fatal` field: before
+                        // the first state, an error was a failed join.
+                        endSession(message);
+                    } else {
+                        // ...and once the board was up, it refused one
+                        // action ("Not your turn", "Waiting for opponent
+                        // to reconnect"), as action_rejected does now.
+                        onRejected(message || 'That action is not available right now.');
                     }
                     break;
-                case 'error':
-                    // The server's word that this session cannot go on (see
-                    // the protocol notes in server/index.js). Refusals of a
-                    // single action arrive as 'action_rejected' instead.
-                    endSession(String(msg.message || ''));
-                    break;
+                }
             }
         };
 
         ws.onclose = () => {
             if (!mountedRef.current || wsRef.current !== ws) return;
-            releaseActionLock();
-            clearPongTimer();
-            const attempt = reconnectAttemptRef.current;
-            if (attempt < MAX_RECONNECT_ATTEMPTS && !isOverRef.current) {
-                const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
-                reconnectAttemptRef.current = attempt + 1;
-                setConn('reconnecting');
-                setStatus(`Connection lost. Reconnecting in ${Math.round(delay / 1000)}s... (attempt ${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
-                reconnectTimerRef.current = setTimeout(() => {
-                    if (mountedRef.current) connectWs();
-                }, delay);
-            } else if (isOverRef.current) {
-                setConn('closed');
-                setStatus('Game over. Connection closed.');
-            } else {
-                setConn('failed');
-                setStatus('Unable to reconnect.');
-            }
+            scheduleReconnect('Connection lost.', 'Unable to reconnect.');
         };
 
         ws.onerror = () => {
