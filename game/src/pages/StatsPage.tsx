@@ -151,16 +151,27 @@ export default function StatsPage({ onBack, onPlay }: Props) {
     };
 
     // History rows carry only a summary of each game's state, so the box
-    // score / log view fetches the full game when one is opened.
+    // score / log view fetches the full game when one is opened. Only the
+    // latest request may open it: one the player dismissed, or replaced by
+    // tapping another game, is dropped when it comes back.
     const [detailStatus, setDetailStatus] = useState<'loading' | 'error' | null>(null);
+    const detailRequestRef = useRef(0);
     const openGameDetail = (game: GameRow) => {
+        const request = ++detailRequestRef.current;
         setDetailStatus('loading');
         getGame(game.id).then(full => {
+            if (request !== detailRequestRef.current) return;
             if (!full.state?.homeTeam || !full.state?.awayTeam) throw new Error('Game has no saved state');
             setSelectedGame(full);
             setDetailTab('box');
             setDetailStatus(null);
-        }).catch(() => setDetailStatus('error'));
+        }).catch(() => {
+            if (request === detailRequestRef.current) setDetailStatus('error');
+        });
+    };
+    const dismissDetailStatus = () => {
+        detailRequestRef.current++;
+        setDetailStatus(null);
     };
 
     const handleSort = (key: string) => {
@@ -459,7 +470,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
             {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
 
             {detailStatus && (
-                <div className="stats-game-modal" onClick={() => setDetailStatus(null)}>
+                <div className="stats-game-modal" onClick={dismissDetailStatus}>
                     <p className="stats-loading">
                         {detailStatus === 'loading' ? 'Loading game...' : 'Could not load that game. Tap to dismiss.'}
                     </p>

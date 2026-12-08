@@ -97,6 +97,33 @@ describe('StatsPage game history', () => {
         expect(await screen.findByText('W 5-2')).toBeTruthy();
     });
 
+    it('does not open a game whose loading the player dismissed', async () => {
+        let resolve!: (game: GameRow) => void;
+        vi.mocked(getGame).mockReturnValue(new Promise(r => { resolve = r; }));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(await screen.findByText('View'));
+        fireEvent.click(screen.getByText('Loading game...'));
+        await act(async () => { resolve(fullGame); });
+
+        expect(screen.queryByTestId('box-score')).toBeNull();
+    });
+
+    it('shows the game asked for last when an earlier request comes back after it', async () => {
+        const requests: ((game: GameRow) => void)[] = [];
+        vi.mocked(getGame).mockImplementation(() => new Promise(r => { requests.push(r); }));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(await screen.findByText('View'));
+        fireEvent.click(screen.getByText('Loading game...'));
+        fireEvent.click(screen.getByText('View'));
+        await act(async () => { requests[1](fullGame); });
+        const stale = { ...fullGame, state: { ...fullGame.state, homeTeam: { lineup: [{}], pitcher: {} } } } as GameRow;
+        await act(async () => { requests[0](stale); });
+
+        expect(screen.getByTestId('box-score').textContent).toBe('9 hitters');
+    });
+
     it('says so when the full game cannot be loaded', async () => {
         vi.mocked(getGame).mockRejectedValue(new Error('offline'));
         render(<StatsPage onBack={vi.fn()} />);
