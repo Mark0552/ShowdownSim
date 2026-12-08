@@ -132,6 +132,8 @@
 }
 
 .lineup-item.status-incomplete .lineup-item-issues { color: var(--warning); }
+/* A playable lineup with something to tidy up. */
+.lineup-item .lineup-item-warnings { color: var(--warning); }
 .lineup-item-issues-more { color: var(--text-dim); }
 
 .lineup-item-meta {

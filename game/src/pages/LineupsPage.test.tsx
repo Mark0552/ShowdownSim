@@ -70,3 +70,19 @@ describe('lineup status', () => {
         expect(within(illegal).getByText('h-SS cannot play SS')).toBeTruthy();
     });
 });
+
+describe('older saves', () => {
+    test('a hitter saved without a batting order leaves the lineup ready, with a note', async () => {
+        // What the builder used to save for a card dropped onto a filled slot.
+        const team = legalTeam();
+        const unnumbered: Team = { ...team, slots: team.slots.map(s => (s.card.id === 'h-DH' ? { ...s, battingOrder: null } : s)) };
+        saved.splice(0, saved.length, row('d', 'Replaced DH', unnumbered));
+
+        render(<LineupsPage onBack={() => {}} onEditLineup={() => {}} />);
+        const item = (await screen.findByText('Replaced DH')).closest('.lineup-item') as HTMLElement;
+
+        expect(within(item).getByText('Ready')).toBeTruthy();
+        const note = within(item).getByText(/h-DH has no batting order and will bat in the open spot/);
+        expect(note.closest('ul')!.className).toContain('lineup-item-warnings');
+    });
+});

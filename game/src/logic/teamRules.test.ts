@@ -105,28 +105,43 @@ describe('lineup status', () => {
 });
 
 describe('batting order', () => {
-    test('a starter with no batting order makes the team invalid', () => {
-        const result = validateTeam(withSlot(validTeam(), 'h-SS', { battingOrder: null }));
-        expect(result.valid).toBe(false);
-        expect(result.errors).toEqual([expect.stringContaining('h-SS has no batting order')]);
+    // Older builders saved these; the game seats such a hitter in the open
+    // spot (server/engine/init.js inBattingOrder), so they warn, not block.
+    test('a valid team has no warnings', () => {
+        expect(validateTeam(validTeam()).warnings).toEqual([]);
     });
 
-    test('two starters sharing a batting order make the team invalid', () => {
+    test('a starter with no batting order is playable, with a warning', () => {
+        const result = validateTeam(withSlot(validTeam(), 'h-SS', { battingOrder: null }));
+        expect(result).toMatchObject({ valid: true, errors: [] });
+        expect(result.warnings).toEqual([expect.stringContaining('h-SS has no batting order and will bat in the open spot')]);
+        expect(lineupStatus(withSlot(validTeam(), 'h-SS', { battingOrder: null }))).toBe('ready');
+    });
+
+    test('two starters sharing a batting order are playable, with a warning', () => {
         const result = validateTeam(withSlot(validTeam(), 'h-SS', { battingOrder: 1 }));
-        expect(result.valid).toBe(false);
-        expect(result.errors).toEqual([expect.stringContaining('Batting order 1 is used twice')]);
+        expect(result).toMatchObject({ valid: true, errors: [] });
+        expect(result.warnings).toEqual([expect.stringContaining('Batting order 1 is used twice')]);
     });
 
     test('a lineup with no batting orders at all stays valid: the game bats the starters in roster order', () => {
         const team = validTeam();
         const unnumbered: Team = { ...team, slots: team.slots.map(s => ({ ...s, battingOrder: null })) };
-        expect(validateTeam(unnumbered)).toMatchObject({ valid: true, errors: [] });
+        expect(validateTeam(unnumbered)).toMatchObject({ valid: true, errors: [], warnings: [] });
     });
 
-    test('a bench hitter carrying a batting order makes the team invalid', () => {
+    test('a bench hitter carrying a batting order is playable, with a warning', () => {
         const result = validateTeam(withSlot(validTeam(), 'bench-1', { battingOrder: 4 }));
+        expect(result).toMatchObject({ valid: true, errors: [] });
+        expect(result.warnings).toEqual([expect.stringContaining('bench-1 has a batting order but is not in the lineup')]);
+    });
+
+    test('a warning does not hide a real problem', () => {
+        const team = withSlot(withSlot(validTeam(), 'h-SS', { battingOrder: null }), 'rp-1', { assignedPosition: 'bench' });
+        const result = validateTeam(team);
         expect(result.valid).toBe(false);
-        expect(result.errors).toEqual(['bench-1 has a batting order but is not in the lineup']);
+        expect(result.errors).toEqual(['Pitcher rp-1 cannot be on the bench']);
+        expect(result.warnings).toHaveLength(1);
     });
 });
 

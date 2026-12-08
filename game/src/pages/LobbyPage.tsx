@@ -538,7 +538,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             usable team. Within each group, the original updated_at order
                                             from getLineups() is preserved (stable sort). */}
                                         {[...myLineups]
-                                            .map(l => ({ l, v: l.data?.slots ? validateTeam(l.data) : { valid: false, errors: ['Empty lineup'], totalPoints: 0, playerCount: 0 } }))
+                                            .map(l => ({ l, v: l.data?.slots ? validateTeam(l.data) : { valid: false, errors: ['Empty lineup'], warnings: [], totalPoints: 0, playerCount: 0 } }))
                                             .sort((a, b) => Number(b.v.valid) - Number(a.v.valid))
                                             .map(({ l: lineup, v: validation }) => {
                                             const count = lineup.data?.slots?.length || 0;
@@ -546,7 +546,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             return (
                                                 <button
                                                     key={lineup.id}
-                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''} ${validation.valid ? '' : 'invalid'}`}
+                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''} ${validation.valid ? '' : 'invalid'} ${validation.valid && validation.warnings.length > 0 ? 'warned' : ''}`}
                                                     onClick={() => validation.valid ? setSelectedLineup(isSelected ? null : lineup) : undefined}
                                                     disabled={!validation.valid}
                                                 >
@@ -565,6 +565,14 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                         <span className="pick-reason">
                                                             Can't play {'\u2014'} {validation.errors[0] || 'invalid'}
                                                             {validation.errors.length > 1 && ` (+${validation.errors.length - 1} more)`}
+                                                        </span>
+                                                    )}
+                                                    {/* Playable, but saved by an older builder
+                                                        with something to tidy up. */}
+                                                    {validation.valid && validation.warnings.length > 0 && (
+                                                        <span className="pick-warning">
+                                                            {validation.warnings[0]}
+                                                            {validation.warnings.length > 1 && ` (+${validation.warnings.length - 1} more)`}
                                                         </span>
                                                     )}
                                                 </button>
