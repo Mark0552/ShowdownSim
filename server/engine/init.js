@@ -313,7 +313,7 @@ function buildTeam(data, userId) {
         userId, lineup, pitcher, bullpen, bench,
         currentBatterIndex: 0, runsPerInning: [0], hits: 0,
         usedPlayers: [], iconUsage: {},
-        pitcherEntryInning: 1,
+        pitcherEntryInning: 1, pitcherEntryLead: 0,
         batterStats, pitcherStats,
         // Archive of players who've been substituted out — preserves their
         // full PlayerSlot data so the box score can still display their stats

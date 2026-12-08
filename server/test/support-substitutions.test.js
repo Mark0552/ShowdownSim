@@ -174,6 +174,22 @@ test('a starter cannot be relieved before the 5th unless he has allowed 10 runs'
     assert.equal(fieldingTeam(allowed).pitcher.cardId, reliever.cardId);
 });
 
+test('a reliever is stamped with the inning and the lead he came in with', () => {
+    assert.equal(plainGame().homeTeam.pitcherEntryLead, 0, 'a starter comes in level');
+
+    // Top of the 8th, home in the field and ahead 5-3.
+    const ahead = atDefenseSub({ ...plainGame(), inning: 8, score: { home: 5, away: 3 } });
+    const inWithLead = act(ahead, { type: 'PITCHING_CHANGE', bullpenCardId: relieverOf(ahead).cardId });
+    assert.equal(inWithLead.homeTeam.pitcherEntryInning, 8);
+    assert.equal(inWithLead.homeTeam.pitcherEntryLead, 2);
+    assert.equal(inWithLead.awayTeam.pitcherEntryLead, 0, 'the other team\'s pitcher is untouched');
+
+    // Bottom of the 8th, away in the field and behind 3-5.
+    const behind = atDefenseSub({ ...plainGame(), inning: 8, halfInning: 'bottom', score: { home: 5, away: 3 } });
+    const inBehind = act(behind, { type: 'PITCHING_CHANGE', bullpenCardId: relieverOf(behind).cardId });
+    assert.equal(inBehind.awayTeam.pitcherEntryLead, -2);
+});
+
 // ---------------------------------------------------------------------------
 // A pinch runner and the pitcher responsible for him
 // ---------------------------------------------------------------------------

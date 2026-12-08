@@ -102,6 +102,10 @@ export function handlePitchingChange(state, action) {
     team.usedPlayers = [...team.usedPlayers, oldPitcher.cardId];
     archivePlayer(team, oldPitcher);
     team.pitcherEntryInning = state.inning;
+    // His team's lead when he came in (negative when behind). A save depends
+    // on it and it cannot be worked out from the final score.
+    const fieldingScoreKey = state.halfInning === 'top' ? 'home' : 'away';
+    team.pitcherEntryLead = state.score[fieldingScoreKey] - state.score[battingSide];
     team.outsRecordedByCurrentPitcher = 0;
     team.cyBonusInnings = 0; // new pitcher doesn't inherit CY bonuses
     refreshDefense(team);
