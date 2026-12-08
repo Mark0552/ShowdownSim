@@ -111,7 +111,7 @@ describe('LobbyPage: cancelling out of a game', () => {
         });
         vi.mocked(getMyGames).mockResolvedValue([joined]);
         vi.mocked(deleteGame).mockRejectedValue(
-            new Error('This game could not be deleted. Only the player who created it can delete it.'),
+            new Error('This game could not be deleted: you do not have permission to delete it.'),
         );
         render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
         fireEvent.click(await screen.findByText('Continue'));

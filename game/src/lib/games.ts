@@ -260,7 +260,7 @@ export async function deleteGame(gameId: string): Promise<void> {
         .select('id');
     if (error) throw error;
     if (row && (!deleted || deleted.length === 0)) {
-        throw new Error('This game could not be deleted. Only the player who created it can delete it.');
+        throw new Error('This game could not be deleted: you do not have permission to delete it.');
     }
 
     const seriesId = row?.series_id;
