@@ -7,18 +7,21 @@ import type { GameRow, SeriesRow } from '../types/game';
 // board itself is replaced by a stub that exposes the props under test.
 
 vi.mock('../components/game/GameBoard', () => ({
-    default: (props: any) => (
-        <div
-            data-testid="board"
-            data-my-turn={String(props.isMyTurn)}
-            data-series={JSON.stringify(props.seriesInfo ?? null)}
-            data-my-ready={String(!!props.myReadyForNext)}
-            data-movements={JSON.stringify(props.pendingMovements ?? [])}
-        >
-            <button onClick={() => props.onAction({ type: 'ROLL_PITCH' })}>act</button>
-            <button onClick={() => props.onToggleReadyForNext?.()}>ready</button>
-        </div>
-    ),
+    default: (props: any) => {
+        if (props.state.phase === 'board_crash') throw new Error('render failed');
+        return (
+            <div
+                data-testid="board"
+                data-my-turn={String(props.isMyTurn)}
+                data-series={JSON.stringify(props.seriesInfo ?? null)}
+                data-my-ready={String(!!props.myReadyForNext)}
+                data-movements={JSON.stringify(props.pendingMovements ?? [])}
+            >
+                <button onClick={() => props.onAction({ type: 'ROLL_PITCH' })}>act</button>
+                <button onClick={() => props.onToggleReadyForNext?.()}>ready</button>
+            </div>
+        );
+    },
 }));
 
 /** What the client-side diff returns, when the page falls back to it. */
@@ -286,6 +289,24 @@ describe('GamePage server replies', () => {
 
         expect(FakeWebSocket.instances).toHaveLength(1);
         expect(ws.sentOfType('join_game')).toHaveLength(1);
+    });
+});
+
+describe('GamePage board crash', () => {
+    it('replaces a board that fails to render with a way to reload or leave', async () => {
+        const { ws, onBack } = await mountInGame(gameRow());
+
+        act(() => ws.receive({ type: 'game_state', state: playState({ phase: 'board_crash' }), turn: 'home' }));
+
+        expect(screen.queryByTestId('board')).toBeNull();
+        expect(screen.getByRole('alert').textContent).toContain('Something went wrong');
+        expect(screen.getByText('Reload')).toBeTruthy();
+        // The page itself is still up: its own overlays keep working.
+        act(() => ws.receive({ type: 'action_rejected', message: 'Not your turn.' }));
+        expect(screen.getByText('Not your turn.')).toBeTruthy();
+
+        fireEvent.click(screen.getByText('Back to Lobby'));
+        expect(onBack).toHaveBeenCalled();
     });
 });
 

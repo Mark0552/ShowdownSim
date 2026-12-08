@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { Component, useState, useEffect, useRef, useCallback } from 'react';
+import type { ErrorInfo, ReactNode } from 'react';
 import type { GameState, GameAction } from '../engine/gameEngine';
 import { computeRunnerMovements } from '../engine/movements';
 import { getGame, getMyRole, GAME_SERVER_URL } from '../lib/games';
@@ -745,26 +746,28 @@ export default function GamePage({ gameId, onBack }: Props) {
 
     return (
         <div className="game-page">
-            <GameBoard
-                state={gameState}
-                myRole={myRole}
-                isMyTurn={isMyTurn}
-                onAction={handleAction}
-                pendingMovements={pendingMovements}
-                onMovementsConsumed={() => setPendingMovements([])}
-                homeName={homeName}
-                awayName={awayName}
-                seriesInfo={seriesRow ? {
-                    gameNumber: gameRow?.game_number || 1,
-                    bestOf: seriesRow.best_of,
-                    homeWins: creatorIsHome ? creatorWins : opponentWins,
-                    awayWins: creatorIsHome ? opponentWins : creatorWins,
-                } : undefined}
-                onExit={onBack}
-                myReadyForNext={myRole ? readyNext[myRole] : false}
-                oppReadyForNext={myRole ? readyNext[myRole === 'home' ? 'away' : 'home'] : false}
-                onToggleReadyForNext={toggleReadyForNext}
-            />
+            <BoardErrorBoundary onBack={onBack} onReload={() => window.location.reload()}>
+                <GameBoard
+                    state={gameState}
+                    myRole={myRole}
+                    isMyTurn={isMyTurn}
+                    onAction={handleAction}
+                    pendingMovements={pendingMovements}
+                    onMovementsConsumed={() => setPendingMovements([])}
+                    homeName={homeName}
+                    awayName={awayName}
+                    seriesInfo={seriesRow ? {
+                        gameNumber: gameRow?.game_number || 1,
+                        bestOf: seriesRow.best_of,
+                        homeWins: creatorIsHome ? creatorWins : opponentWins,
+                        awayWins: creatorIsHome ? opponentWins : creatorWins,
+                    } : undefined}
+                    onExit={onBack}
+                    myReadyForNext={myRole ? readyNext[myRole] : false}
+                    oppReadyForNext={myRole ? readyNext[myRole === 'home' ? 'away' : 'home'] : false}
+                    onToggleReadyForNext={toggleReadyForNext}
+                />
+            </BoardErrorBoundary>
             {connectionLost && (
                 <div className="game-conn-banner" role="status">
                     {conn === 'failed' ? (
@@ -807,6 +810,36 @@ export default function GamePage({ gameId, onBack }: Props) {
             )}
         </div>
     );
+}
+
+/** Catches a render error in the board. Without it React unmounts the whole
+ *  app and leaves a blank page with no way out; this keeps the page (and its
+ *  socket, toasts and banners) and offers a reload, which rejoins the game
+ *  from the server's state, or the way back to the lobby. */
+class BoardErrorBoundary extends Component<
+    { children: ReactNode; onBack: () => void; onReload: () => void },
+    { crashed: boolean }
+> {
+    state = { crashed: false };
+
+    static getDerivedStateFromError() {
+        return { crashed: true };
+    }
+
+    componentDidCatch(error: Error, info: ErrorInfo) {
+        console.error('Game board failed to render', error, info.componentStack);
+    }
+
+    render() {
+        if (!this.state.crashed) return this.props.children;
+        return (
+            <div className="game-board-crash" role="alert">
+                <div className="game-error">Something went wrong showing the game board.</div>
+                <button onClick={this.props.onReload} className="back-btn-simple">Reload</button>
+                <button onClick={this.props.onBack} className="back-btn-simple">Back to Lobby</button>
+            </div>
+        );
+    }
 }
 
 /** Opponent-disconnect modal that counts up and offers an explicit

@@ -18,6 +18,22 @@
 
 .game-error { color: var(--error); }
 
+/* Shown in place of the board when it fails to render. Fills the page the
+   way the board does, laid out like the loading screen. */
+.game-board-crash {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+    padding: 16px;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 16px;
+}
+
 .back-btn-simple {
     padding: 10px 20px;
     background: var(--accent);
