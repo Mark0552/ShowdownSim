@@ -8,6 +8,7 @@ vi.mock('../lib/games', () => ({
     createGame: vi.fn(),
     getOpenGames: vi.fn().mockResolvedValue([]),
     getMyGames: vi.fn().mockResolvedValue([]),
+    getFinishedSeriesGames: vi.fn().mockResolvedValue([]),
     joinGame: vi.fn(),
     selectLineup: vi.fn(),
     markReadyForDraft: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock('../lib/supabase', () => {
 });
 
 import LobbyPage from './LobbyPage';
-import { getMyGames, getOpenGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
+import { getMyGames, getOpenGames, getFinishedSeriesGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
 import { getLineups } from '../lib/lineups';
 import { createSeries, getSeriesByIds } from '../lib/series';
 
@@ -69,6 +70,7 @@ beforeEach(() => {
     vi.mocked(getOpenGames).mockReset().mockResolvedValue([]);
     vi.mocked(getLineups).mockReset().mockResolvedValue([]);
     vi.mocked(getSeriesByIds).mockReset().mockResolvedValue([]);
+    vi.mocked(getFinishedSeriesGames).mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -140,6 +142,32 @@ describe('LobbyPage: my standalone games', () => {
 
         expect(await screen.findByText('Bot 4 · You 2, knuckles 0')).toBeTruthy();
         expect(screen.queryByText('(Away)')).toBeNull();
+    });
+});
+
+describe('LobbyPage: series cards', () => {
+    it('lists the earlier finals, and Resume still goes to the game in play', async () => {
+        const inSeries = (n: number, o: Partial<GameRow>) => game({
+            id: `s1-g${n}`, series_id: 's1', game_number: n,
+            away_user_id: 'them', away_username: 'Them', ...o,
+        });
+        vi.mocked(getMyGames).mockResolvedValue([inSeries(3, { status: 'in_progress', state: { inning: 2, halfInning: 'top' } })]);
+        vi.mocked(getSeriesByIds).mockResolvedValue([{
+            id: 's1', home_user_id: 'me', away_user_id: 'them', home_username: 'me', away_username: 'Them',
+            best_of: 5, home_wins: 1, away_wins: 1, status: 'in_progress', starter_offset: 0,
+        } as SeriesRow]);
+        vi.mocked(getFinishedSeriesGames).mockResolvedValue([
+            inSeries(1, { status: 'finished', winner_user_id: 'me', state: { score: { home: 5, away: 2 } } }),
+            inSeries(2, { status: 'finished', winner_user_id: 'them', state: { score: { home: 1, away: 3 } } }),
+        ]);
+        const onGameStart = vi.fn();
+        render(<LobbyPage onBack={vi.fn()} onGameStart={onGameStart} />);
+
+        expect(await screen.findByText('me won 5–2')).toBeTruthy();
+        expect(screen.getByText('Them won 3–1')).toBeTruthy();
+
+        fireEvent.click(screen.getByText('Resume Series'));
+        expect(onGameStart).toHaveBeenCalledWith('s1-g3', 'game');
     });
 });
 

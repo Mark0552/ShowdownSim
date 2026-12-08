@@ -57,3 +57,33 @@ describe('SeriesCard header', () => {
         expect(container.querySelector('.series-card-record')!.textContent).toBe('2–0');
     });
 });
+
+describe('SeriesCard finished games', () => {
+    it('sums each finished game up in one line in the lobby (phones show it instead of the rows)', () => {
+        const { container } = render(
+            <SeriesCard
+                series={series({ home_wins: 1, away_wins: 1 })}
+                games={[finishedGame(1, 'creator'), finishedGame(2, 'opponent')]}
+                userId="creator"
+            />,
+        );
+
+        const results = Array.from(container.querySelectorAll('.series-game.final .series-game-result'))
+            .map(el => el.textContent);
+        expect(results).toEqual(['Alice won 4–1', 'Bob won 6–2']);
+    });
+
+    it('keeps full rows only, without the summary, in the clickable history view', () => {
+        const { container } = render(
+            <SeriesCard
+                series={series({ home_wins: 1, away_wins: 1 })}
+                games={[finishedGame(1, 'creator'), finishedGame(2, 'opponent')]}
+                userId="creator"
+                onGameClick={() => {}}
+            />,
+        );
+
+        expect(container.querySelector('.series-game.final')).toBeNull();
+        expect(container.querySelector('.series-game-result')).toBeNull();
+    });
+});

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { GameRow, SeriesRow } from '../types/game';
 import type { SavedLineup } from '../lib/lineups';
-import { createGame, getOpenGames, getMyGames, joinGame, selectLineup, markReadyForDraft, deleteGame, subscribeToGame, subscribeToLobby, subscribeToMyGames, getMyRole } from '../lib/games';
+import { createGame, getOpenGames, getMyGames, getFinishedSeriesGames, joinGame, selectLineup, markReadyForDraft, deleteGame, subscribeToGame, subscribeToLobby, subscribeToMyGames, getMyRole } from '../lib/games';
 import type { GameMode } from '../types/game';
 import { createSeries, getSeriesByIds, deleteSeries } from '../lib/series';
 import SeriesCard from '../components/lobby/SeriesCard';
@@ -92,10 +92,24 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }).catch(() => { /* loadData reports the failure */ });
     }, []);
 
+    /** seriesId → its finished games: the FINAL rows of the series cards. */
+    const [seriesFinals, setSeriesFinals] = useState<Record<string, GameRow[]>>({});
+
+    const loadSeriesFinals = useCallback(async (mine: GameRow[]) => {
+        const ids = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
+        // Decoration only: on a failure the cards keep what they had.
+        const rows = await getFinishedSeriesGames(ids).catch(() => null);
+        if (!rows) return;
+        const map: Record<string, GameRow[]> = {};
+        for (const g of rows) if (g.series_id) (map[g.series_id] ??= []).push(g);
+        setSeriesFinals(map);
+    }, []);
+
     const refreshMyGames = useCallback(async () => {
         try {
             const mine = await getMyGames();
             setMyGames(mine);
+            loadSeriesFinals(mine);
             // One request for every series these games belong to. Rows
             // we already hold are replaced, so the cards' records follow
             // games finishing while the lobby is open.
@@ -109,7 +123,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 });
             }
         } catch { /* ignore transient */ }
-    }, []);
+    }, [loadSeriesFinals]);
 
     // Load data
     useEffect(() => {
@@ -132,6 +146,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 setOpenGames(open);
                 setMyGames(mine);
                 setMyLineups(lineups);
+                loadSeriesFinals(mine);
                 // Pre-fetch series data for any games tied to a series
                 const seriesIds = Array.from(new Set([...open, ...mine].map(g => g.series_id).filter(Boolean) as string[]));
                 if (seriesIds.length > 0) {
@@ -159,7 +174,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             lobbyCh.unsubscribe();
             myCh.unsubscribe();
         };
-    }, [refreshMyGames]);
+    }, [refreshMyGames, loadSeriesFinals]);
 
     // The parent passes a new onGameStart on every render. Reading it through
     // a ref keeps the subscription below tied to the game alone, so it is
@@ -718,20 +733,26 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                 <>
                                     {seriesIds.map(sid => {
                                         const series = seriesById[sid];
+                                        // `games` are the ones to act on (Resume picks among
+                                        // them); the card also lists the series' earlier finals.
                                         const games = seriesGroups[sid];
+                                        const shown = [
+                                            ...(seriesFinals[sid] ?? []).filter(f => !games.some(g => g.id === f.id)),
+                                            ...games,
+                                        ];
                                         if (!series) return null;
                                         return (
                                             <SeriesCard
                                                 key={sid}
                                                 series={series}
-                                                games={games}
+                                                games={shown}
                                                 userId={userId}
                                                 onResumeSeries={() => {
                                                     const target = pickResumeTarget(games);
                                                     if (target) handleResumeGame(target);
                                                 }}
                                                 onDeleteSeries={async () => {
-                                                    if (!confirm(`Delete this entire series (${games.length} game${games.length === 1 ? '' : 's'})? All associated stats will be removed.`)) return;
+                                                    if (!confirm(`Delete this entire series (${shown.length} game${shown.length === 1 ? '' : 's'})? All associated stats will be removed.`)) return;
                                                     setError('');
                                                     try {
                                                         await deleteSeries(sid);
