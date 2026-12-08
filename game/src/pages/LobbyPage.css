@@ -482,20 +482,27 @@
         min-height: 44px;
     }
 
-    /* Matchup display (lineup-select phase): stack the two player cards
-       vertically with the VS marker between them. */
+    /* Matchup display (lineup-select phase): the two player cards side by
+       side with a small VS between, so the lineup list starts high up. */
     .lobby-matchup {
-        flex-direction: column;
-        gap: 12px;
-        padding: 12px 0;
-        margin-bottom: 20px;
+        align-items: stretch;
+        gap: 8px;
+        padding: 4px 0;
+        margin-bottom: 16px;
     }
     .matchup-player {
-        width: 100%;
+        flex: 1 1 0;
         min-width: 0;
-        padding: 14px 16px;
+        padding: 10px 8px;
     }
-    .matchup-vs { font-size: 18px; }
+    .matchup-label,
+    .matchup-lineup {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .matchup-vs { font-size: 14px; align-self: center; }
 
     /* Lineup picker grid stays vertical but rows become tappable. */
     .lineup-picker h2 { font-size: 16px; margin-bottom: 12px; }
