@@ -6,14 +6,8 @@
  * then commits atomically via DEFENSE_SETUP_COMMIT.
  */
 
-import {
-    computeFieldingTotals,
-    buildFieldingAt,
-    buildRoster,
-    getFieldingFromSlot,
-    fieldingPenalty,
-} from '../fielding.js';
-import { validPossible } from '../defense.js';
+import { fieldingPenalty } from '../fielding.js';
+import { validPossible, canBackupEnter, backupRejection, placeAtSlot, refreshDefense } from '../defense.js';
 import { enterPreAtBat } from './substitutions.js';
 
 const ALL_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
@@ -24,18 +18,6 @@ function defSideFromHalf(halfInning) {
 
 function isHomeDefense(halfInning) {
     return halfInning === 'top';
-}
-
-function canBackupEnter(state, isHome) {
-    if (state.inning >= 7) return true;
-    if (isHome && state.inning === 6 && state.halfInning === 'bottom') return true;
-    return false;
-}
-
-function backupRejection(isHome) {
-    return isHome
-        ? 'Backup players cannot enter until the bottom of the 6th inning'
-        : 'Backup players cannot enter until the top of the 7th inning';
 }
 
 /** True if any fielder (non-1B, non-DH, non-bench) is in a non-native slot. */
@@ -147,16 +129,6 @@ export function handleDefenseSetupCommit(state, action) {
     // currentBatterIndex points into), so we walk the old one in order.
     // Players who stay keep their spot, with the new field assignment. A
     // player who leaves hands his spot to the substitute who is in for him.
-    const applySlot = (card, slotKey) => {
-        const updated = { ...card };
-        updated.assignedPosition = slotKey;
-        const norm = slotKey.replace(/-\d+$/, '');
-        const isCatcher = norm === 'C';
-        const raw = getFieldingFromSlot(card.positions || [], slotKey);
-        updated.fielding = isCatcher ? 0 : raw;
-        updated.arm = isCatcher ? raw : 0;
-        return updated;
-    };
     const subbedIn = ALL_SLOTS
         .map(s => alignment[s])
         .filter(cardId => !oldLineupIds.has(cardId));
@@ -183,11 +155,11 @@ export function handleDefenseSetupCommit(state, action) {
     const newLineup = oldLineup.map(oldPlayer => {
         if (slotOfCard.has(oldPlayer.cardId)) {
             // Same player keeps their batting slot, possibly at a new position.
-            return applySlot(oldPlayer, slotOfCard.get(oldPlayer.cardId));
+            return placeAtSlot(oldPlayer, slotOfCard.get(oldPlayer.cardId));
         }
         const newCardId = subFor.get(oldPlayer.cardId) ?? untraced.shift();
         subFor.delete(oldPlayer.cardId); // each substitute enters once
-        return applySlot(byId.get(newCardId), slotOfCard.get(newCardId));
+        return placeAtSlot(byId.get(newCardId), slotOfCard.get(newCardId));
     });
 
     // Forced-OOP rule: allow OOP placements ONLY when there is no possible
@@ -233,12 +205,7 @@ export function handleDefenseSetupCommit(state, action) {
     team.bench = newBench;
     team.archivedPlayers = archivedPlayers;
     team.usedPlayers = usedPlayers;
-    const totals = computeFieldingTotals(newLineup);
-    team.totalInfieldFielding = totals.totalInfieldFielding;
-    team.totalOutfieldFielding = totals.totalOutfieldFielding;
-    team.catcherArm = totals.catcherArm;
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
+    refreshDefense(team);
     // Stamp the just-committed alignment so future half-inning entries
     // can short-circuit the defense_setup modal as long as the alignment
     // hasn't changed (no subs, no position swaps). If the user later
@@ -275,34 +242,12 @@ export function handlePositionSwap(state, action) {
         return { ...state, gameLog: [...state.gameLog, 'Position swap rejected'] };
     }
 
-    const pa = { ...lineup[a] };
-    const pb = { ...lineup[b] };
-    const slotA = pa.assignedPosition;
-    const slotB = pb.assignedPosition;
-
-    pa.assignedPosition = slotB;
-    const bNorm = (slotB || '').replace(/-\d+$/, '');
-    const bIsC = bNorm === 'C';
-    const bRaw = getFieldingFromSlot(pa.positions || [], slotB);
-    pa.fielding = bIsC ? 0 : bRaw;
-    pa.arm = bIsC ? bRaw : 0;
-
-    pb.assignedPosition = slotA;
-    const aNorm = (slotA || '').replace(/-\d+$/, '');
-    const aIsC = aNorm === 'C';
-    const aRaw = getFieldingFromSlot(pb.positions || [], slotA);
-    pb.fielding = aIsC ? 0 : aRaw;
-    pb.arm = aIsC ? aRaw : 0;
-
+    const pa = placeAtSlot(lineup[a], lineup[b].assignedPosition);
+    const pb = placeAtSlot(lineup[b], lineup[a].assignedPosition);
     lineup[a] = pa;
     lineup[b] = pb;
     team.lineup = lineup;
-    const totals = computeFieldingTotals(lineup);
-    team.totalInfieldFielding = totals.totalInfieldFielding;
-    team.totalOutfieldFielding = totals.totalOutfieldFielding;
-    team.catcherArm = totals.catcherArm;
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
+    refreshDefense(team);
 
     return {
         ...state,

@@ -3,7 +3,7 @@
  */
 
 import { rollD20 } from './dice.js';
-import { getFieldingFromSlot, computeFieldingTotals, buildFieldingAt, buildRoster } from './fielding.js';
+import { placeAtSlot, refreshDefense } from './defense.js';
 import { enterDefenseSetupOrPreAtBat } from './phases/defenseSetup.js';
 
 /**
@@ -193,9 +193,8 @@ function selectStarter(team, spNum) {
     // Re-init pitcher stats
     team.pitcherStats[selected.cardId] = team.pitcherStats[selected.cardId] || { ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0 };
 
-    // Phase 1: keep fieldingAt + roster in sync after starter selection
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
+    // fieldingAt.P and the roster follow the pitcher
+    refreshDefense(team);
 }
 
 /**
@@ -298,7 +297,6 @@ function buildTeam(data, userId) {
     }
 
     const lineup = batters;
-    const { totalInfieldFielding, totalOutfieldFielding, catcherArm } = computeFieldingTotals(lineup);
 
     // Initialize per-player stats
     const batterStats = {};
@@ -316,19 +314,16 @@ function buildTeam(data, userId) {
         currentBatterIndex: 0, runsPerInning: [0], hits: 0,
         usedPlayers: [], iconUsage: {},
         pitcherEntryInning: 1,
-        totalInfieldFielding, totalOutfieldFielding, catcherArm,
         batterStats, pitcherStats,
         // Archive of players who've been substituted out — preserves their
         // full PlayerSlot data so the box score can still display their stats
         // and tooltip after they've left the active lineup/bullpen.
         archivedPlayers: {},
     };
-    // Phase 1 (substitution refactor): defensive alignment + roster lookup
-    // derived from the lineup. Will be kept in sync after substitutions and
-    // become primary state in later phases.
-    team.fieldingAt = buildFieldingAt(team);
-    team.roster = buildRoster(team);
-    return team;
+    // Fielding totals, the defensive alignment (fieldingAt) and the roster
+    // lookup are derived from the lineup; every substitution refreshes them
+    // the same way.
+    return refreshDefense(team);
 }
 
 function toPlayer(slot) {
@@ -339,16 +334,10 @@ function toPlayer(slot) {
     const positions = Array.isArray(c.positions) ? c.positions.filter(p => p && typeof p === 'object') : [];
     const icons = Array.isArray(c.icons) ? c.icons : [];
     const chart = c.chart && typeof c.chart === 'object' ? c.chart : {};
-    const rawFielding = getFieldingFromSlot(positions, assignedPos);
-    const normalizedPos = assignedPos.replace(/-\d+$/, '');
-    const isCatcher = normalizedPos === 'C';
-    return {
+    return placeAtSlot({
         cardId: c.id || c.name, name: c.name, onBase: c.onBase || 0, speed: c.speed || 8,
         chart, icons, imagePath: c.imagePath || '',
         type: c.type, control: c.control, ip: c.ip, role: c.role,
-        assignedPosition: assignedPos,
-        fielding: isCatcher ? 0 : rawFielding,
-        arm: isCatcher ? rawFielding : 0,
         positions,
         isBackup: !!slot.isBackup,
         // Card metadata for tooltip display
@@ -359,5 +348,5 @@ function toPlayer(slot) {
         year: c.year || c['Yr.'],
         hand: c.hand || c.H,
         expansion: c.expansion,
-    };
+    }, assignedPos);
 }
