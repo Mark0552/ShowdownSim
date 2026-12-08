@@ -7,7 +7,7 @@
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { GameState, GameAction, PlayerSlot, RollType } from '../../engine/gameEngine';
-import { getCurrentBatter, getCurrentPitcher } from '../../engine/gameEngine';
+import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
 import { playSound, playSoundDelayed, queueSound, preloadSounds } from '../../lib/sounds';
 import GameToast from './GameToast';
 import GameLogOverlay from './GameLogOverlay';
@@ -457,11 +457,7 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     onLeave: () => void;
 }) {
     const pitcher = team.pitcher;
-    const cardIp = pitcher.ip || 0;
-    const runs = team.pitcherStats?.[pitcher.cardId]?.r || 0;
-    const cyBonus = team.cyBonusInnings || 0;
-    const effIp = Math.max(0, cardIp - Math.floor(runs / 3) + cyBonus);
-    const curInn = displayInning - (team.pitcherEntryInning || 1) + 1;
+    const { effectiveIp: effIp, inningsPitching: curInn } = getPitcherFatigue(team, displayInning);
     const icons = buildIconItems(pitcher, team, isFielding, displayIcon20Used);
     const shortName = pitcher.name.includes(' ')
         ? pitcher.name.slice(pitcher.name.lastIndexOf(' ') + 1)
@@ -571,15 +567,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     };
     const handlePlayerLeave = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoveredPlayer(null); };
 
-    // Series-fatigue ipPenalty (set on the player at init for relievers/closers
-    // who pitched in consecutive prior series games) reduces the card's base IP.
-    const cardIp = Math.max(0, (pitcher.ip || 0) - ((pitcher as any).ipPenalty || 0));
-    const pitcherRuns = fieldingTeam.pitcherStats?.[pitcher.cardId]?.r || 0;
-    const cyBonus = fieldingTeam.cyBonusInnings || 0;
-    const effectiveIp = Math.max(0, cardIp - Math.floor(pitcherRuns / 3) + cyBonus);
-    const inningsPitching = state.inning - (fieldingTeam.pitcherEntryInning || 1) + 1;
-    const fatigueActive = inningsPitching > effectiveIp;
-    const fatiguePenalty = Math.max(0, inningsPitching - effectiveIp);
     const hasRunners = !!(state.bases.first || state.bases.second || state.bases.third);
 
     // Roll detection + freeze logic (ref-based to avoid useEffect timing race)
@@ -964,14 +951,10 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const displayBatter = displayTeam.lineup[displayTeam.currentBatterIndex] || batter;
     const displayPitcher = displayFieldingTeam.pitcher || pitcher;
     // Frozen IP/fatigue display — uses frozen fielding team and inning
-    const dPitcher = displayPitcher;
-    const dCardIp = Math.max(0, (dPitcher.ip || 0) - ((dPitcher as any).ipPenalty || 0));
-    const dPitcherRuns = displayFieldingTeam.pitcherStats?.[dPitcher.cardId]?.r || 0;
-    const dCyBonus = displayFieldingTeam.cyBonusInnings || 0;
-    const dEffectiveIp = Math.max(0, dCardIp - Math.floor(dPitcherRuns / 3) + dCyBonus);
-    const dInningsPitching = displayInning - (displayFieldingTeam.pitcherEntryInning || 1) + 1;
+    const {
+        effectiveIp: dEffectiveIp, inningsPitching: dInningsPitching, penalty: dFatiguePenalty,
+    } = getPitcherFatigue(displayFieldingTeam, displayInning);
     const dFatigueActive = dInningsPitching > dEffectiveIp;
-    const dFatiguePenalty = Math.max(0, dInningsPitching - dEffectiveIp);
     const animTargets = new Set(runnerAnims.map(a => a.toBase));
     const animSources = new Set(runnerAnims.map(a => a.fromBase));
     const getRunner = (base: 'first' | 'second' | 'third'): PlayerSlot | null => {

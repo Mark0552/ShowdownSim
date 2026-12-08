@@ -78,6 +78,9 @@ export interface PlayerSlot {
     type: 'hitter' | 'pitcher';
     control?: number;
     ip?: number;
+    /** Series fatigue: innings taken off `ip` for a reliever who pitched in
+     *  consecutive earlier games of the series (set at game init). */
+    ipPenalty?: number;
     role?: string;
     assignedPosition?: string;  // "SS", "CF", "LF-RF-1", "DH", etc.
     fielding?: number;          // fielding value at assigned position (pre-penalty)
@@ -300,6 +303,7 @@ export interface GameState {
     icon20UsedThisInning: boolean;      // 20 icon: once per inning
     rpActiveInning: number | null;      // RP icon: which inning it's active for
     rpActiveTeam?: string | null;       // RP icon: which team activated it ('home' | 'away')
+    rpActivePitcherId?: string | null;  // RP icon: the pitcher who activated it — the +3 is his alone
     rollSequence?: number;              // server-side counter incremented on each d20 roll
     iconChangeSequence?: number;        // server-side counter for icon-driven outcome changes (freezes lineup highlight w/o spinning dice)
     wlTracker?: { homeWP: string | null; awayWP: string | null; homeLP: string | null; awayLP: string | null };
@@ -363,4 +367,29 @@ export function getCurrentBatter(state: GameState): PlayerSlot {
 export function getCurrentPitcher(state: GameState): PlayerSlot {
     const team = state.halfInning === 'top' ? state.homeTeam : state.awayTeam;
     return team.pitcher;
+}
+
+export interface PitcherFatigue {
+    /** Innings the pitcher can work before he tires: card IP, less the
+     *  series-fatigue penalty, less one per three runs allowed, plus one per
+     *  CY-icon inning. */
+    effectiveIp: number;
+    /** Which inning of his outing `inning` is (1 = the inning he entered). */
+    inningsPitching: number;
+    /** Control he loses on a pitch thrown in `inning`: one per inning past
+     *  effectiveIp. */
+    penalty: number;
+}
+
+/** Fatigue of `team`'s current pitcher in `inning` — the same sum the server
+ *  does when it rolls a pitch (server/engine/phases/pitch.js), for display.
+ *  GameState.fatiguePenalty is NOT this: it is the penalty that applied to
+ *  the last pitch thrown, by whichever team threw it. */
+export function getPitcherFatigue(team: TeamState, inning: number): PitcherFatigue {
+    const pitcher = team.pitcher;
+    const cardIp = Math.max(0, (pitcher.ip || 0) - (pitcher.ipPenalty || 0));
+    const runsAllowed = team.pitcherStats?.[pitcher.cardId]?.r || 0;
+    const effectiveIp = Math.max(0, cardIp - Math.floor(runsAllowed / 3) + (team.cyBonusInnings || 0));
+    const inningsPitching = inning - (team.pitcherEntryInning || 1) + 1;
+    return { effectiveIp, inningsPitching, penalty: Math.max(0, inningsPitching - effectiveIp) };
 }

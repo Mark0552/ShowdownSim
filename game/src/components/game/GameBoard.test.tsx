@@ -207,6 +207,21 @@ describe('dice freeze', () => {
     });
 });
 
+describe('pitcher IP readouts', () => {
+    it('mobile: the sidebar card and the diamond agree on a series-fatigued reliever', () => {
+        setViewport(true);
+        // Reliever with card IP 2 who pitched the previous game (-1), in his
+        // second inning of work.
+        const state = makeState({
+            inning: 9,
+            homeTeam: team('h', { pitcher: pitcher('hP', { ip: 2, ipPenalty: 1, role: 'Reliever' }), pitcherEntryInning: 8 }),
+        });
+        const { container } = render(<GameBoard {...boardProps(state)} />);
+        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-pitcher .ip')?.textContent).toBe('IP 2/1');
+        expect(container.querySelector('.gb-m-diamond-svg')?.textContent).toContain('IP: 2/1 (-1)');
+    });
+});
+
 describe('mobile sidebar after an icon decides the play', () => {
     // Home fields the top of the 1st. The batter singles and the home
     // pitcher's K icon is prompted.
