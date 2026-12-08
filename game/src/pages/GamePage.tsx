@@ -25,6 +25,8 @@ import './GamePage.css';
 const WS_URL = 'wss://showdownsim-production.up.railway.app';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000; // 1 second
+/** How long a sent action blocks further actions when the server never answers. */
+const ACTION_LOCK_MS = 2000;
 
 interface Props {
     gameId: string;
@@ -72,6 +74,28 @@ export default function GamePage({ gameId, onBack }: Props) {
     // with the pre-write DB row.
     const readyWriteDeadlineRef = useRef(0);
     const advancingRef = useRef(false);
+    // Set after the server answers a join with 'waiting' (no game state in
+    // the room yet). The next state broadcast is then the one triggered by
+    // the opponent joining.
+    const awaitingOpponentRef = useRef(false);
+    // An action has been sent and the server has not answered yet.
+    const actionInFlightRef = useRef(false);
+    const actionLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
+    const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    /** Show a toast. Without `ms` it stays until another toast replaces it. */
+    const showToast = useCallback((text: string, kind: 'ok' | 'err', ms?: number) => {
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = ms ? setTimeout(() => setToast(null), ms) : null;
+        setToast({ text, kind });
+    }, []);
+
+    const releaseActionLock = useCallback(() => {
+        actionInFlightRef.current = false;
+        if (actionLockTimerRef.current) clearTimeout(actionLockTimerRef.current);
+        actionLockTimerRef.current = null;
+    }, []);
 
     // Play "I'm pumped up" once when the game first finishes loading
     useEffect(() => {
@@ -127,35 +151,59 @@ export default function GamePage({ gameId, onBack }: Props) {
                         : computeRunnerMovements(prev, next);
                     if (movements.length > 0) setPendingMovements(movements);
                     prevGameStateRef.current = next;
+                    releaseActionLock();
                     setLoading(false);
                     setStatus('');
-                    setOpponentDisconnected(false);
+                    // A state is also sent to a player who rejoins while the
+                    // opponent is away, so on its own it does not prove the
+                    // opponent is connected. It does when it follows
+                    // 'waiting': that broadcast happens on the opponent's join.
+                    if (awaitingOpponentRef.current) {
+                        awaitingOpponentRef.current = false;
+                        setOpponentDisconnected(false);
+                    }
                     break;
                 }
                 case 'joined':
                     setMyRole(msg.role as PlayerRole);
                     setStatus(`Joined as ${msg.role}. ${msg.players < 2 ? 'Waiting for opponent...' : 'Starting...'}`);
-                    if (msg.players >= 2) setOpponentDisconnected(false);
+                    // `players` counts this socket too.
+                    awaitingOpponentRef.current = false;
+                    setOpponentDisconnected(msg.players < 2);
                     break;
                 case 'waiting':
                     setStatus(msg.message);
+                    awaitingOpponentRef.current = true;
+                    setOpponentDisconnected(true);
                     break;
                 case 'player_left':
                     setOpponentDisconnected(true);
                     setStatus('Opponent disconnected — waiting for them to reconnect...');
                     break;
                 case 'player_joined':
+                    // The server announces every join to the whole room,
+                    // including the player who just joined.
+                    if (msg.userId && msg.userId === userId) break;
+                    awaitingOpponentRef.current = false;
                     setOpponentDisconnected(false);
                     setStatus('');
                     break;
                 case 'error':
-                    setError(msg.message);
+                    releaseActionLock();
+                    // Once a board is up, 'error' is how the server rejects a
+                    // single action (not your turn, opponent reconnecting,
+                    // game over): the socket and the game are fine, so the
+                    // board must stay. Before the first state there is
+                    // nothing to fall back to.
+                    if (prevGameStateRef.current) showToast(msg.message, 'err', 4000);
+                    else setError(msg.message);
                     break;
             }
         };
 
         ws.onclose = () => {
             if (!mountedRef.current) return;
+            releaseActionLock();
             const attempt = reconnectAttemptRef.current;
             if (attempt < MAX_RECONNECT_ATTEMPTS && !isOverRef.current) {
                 const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
@@ -174,7 +222,7 @@ export default function GamePage({ gameId, onBack }: Props) {
         ws.onerror = () => {
             // onclose will fire after onerror, which handles reconnection
         };
-    }, [gameId]);
+    }, [gameId, showToast, releaseActionLock]);
 
     useEffect(() => {
         mountedRef.current = true;
@@ -243,6 +291,8 @@ export default function GamePage({ gameId, onBack }: Props) {
         return () => {
             mountedRef.current = false;
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+            if (actionLockTimerRef.current) clearTimeout(actionLockTimerRef.current);
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
             if (wsRef.current) {
                 wsRef.current.onclose = null;
                 wsRef.current.close();
@@ -255,7 +305,6 @@ export default function GamePage({ gameId, onBack }: Props) {
     // reconnect after over, etc.) doesn't duplicate. Small retry on
     // transient errors so a flaky connection at game-end doesn't silently
     // lose stats. Toast the result either way.
-    const [toast, setToast] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
     useEffect(() => {
         if (!gameState?.isOver) return;
         // Extra guards: a winnerId and a non-zero score confirm this is a real
@@ -269,13 +318,12 @@ export default function GamePage({ gameId, onBack }: Props) {
                 for (let attempt = 0; attempt < 3; attempt++) {
                     try {
                         await saveGameStats(gameId, gameRow?.series_id || null, gameState);
-                        setToast({ text: 'Stats saved', kind: 'ok' });
-                        setTimeout(() => setToast(null), 2500);
+                        showToast('Stats saved', 'ok', 2500);
                         return;
                     } catch (e: any) {
                         if (attempt === 2) {
                             console.error('Failed to save stats after retries', e);
-                            setToast({ text: `Stats save failed: ${e?.message || 'unknown error'}`, kind: 'err' });
+                            showToast(`Stats save failed: ${e?.message || 'unknown error'}`, 'err');
                         }
                         await new Promise(r => setTimeout(r, 800 * (attempt + 1)));
                     }
@@ -512,10 +560,18 @@ export default function GamePage({ gameId, onBack }: Props) {
     }, [gameRow?.series_id, gameRow?.game_number, gameState?.isOver]);
 
     const handleAction = useCallback((action: GameAction) => {
-        if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(JSON.stringify({ type: 'action', action }));
-        }
-    }, []);
+        const ws = wsRef.current;
+        if (ws?.readyState !== WebSocket.OPEN) return;
+        // One action per server reply. A second tap inside the round trip
+        // would reach the server after the first one has passed the turn and
+        // come back as "Not your turn". The lock is released by the next
+        // state or error; the timer covers actions the server drops without
+        // replying (wrong action for the phase).
+        if (actionInFlightRef.current) return;
+        actionInFlightRef.current = true;
+        actionLockTimerRef.current = setTimeout(releaseActionLock, ACTION_LOCK_MS);
+        ws.send(JSON.stringify({ type: 'action', action }));
+    }, [releaseActionLock]);
 
     // Either client can click "Next Game". ensureNextSeriesGame is race-safe:
     // if the opponent created it first, this returns the existing row.

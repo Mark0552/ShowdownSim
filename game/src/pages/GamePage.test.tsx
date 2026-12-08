@@ -207,6 +207,105 @@ describe('GamePage series record', () => {
     });
 });
 
+describe('GamePage server errors', () => {
+    it('keeps the board and shows a transient message when the server rejects an action', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+
+        act(() => ws.receive({ type: 'error', message: 'Not your turn. Waiting for away team.' }));
+
+        expect(screen.getByTestId('board')).toBeTruthy();
+        expect(screen.getByText('Not your turn. Waiting for away team.')).toBeTruthy();
+        expect(screen.queryByText('Back to Lobby')).toBeNull();
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+        expect(screen.queryByText('Not your turn. Waiting for away team.')).toBeNull();
+        expect(screen.getByTestId('board')).toBeTruthy();
+    });
+
+    it('treats an error before any game state as fatal, with a way back', async () => {
+        vi.mocked(getGame).mockResolvedValue(gameRow());
+        render(<GamePage gameId="g1" onBack={vi.fn()} />);
+        await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+        const ws = FakeWebSocket.instances[0];
+        act(() => ws.open());
+
+        act(() => ws.receive({ type: 'error', message: 'Missing gameId, userId, or role' }));
+
+        expect(screen.getByText('Missing gameId, userId, or role')).toBeTruthy();
+        expect(screen.getByText('Back to Lobby')).toBeTruthy();
+    });
+});
+
+describe('GamePage action sending', () => {
+    it('sends one action per server reply', async () => {
+        const { ws } = await mountInGame(gameRow());
+
+        fireEvent.click(screen.getByText('act'));
+        fireEvent.click(screen.getByText('act'));
+        expect(ws.sentOfType('action')).toHaveLength(1);
+
+        act(() => ws.receive({ type: 'game_state', state: playState({ phase: 'swing' }), turn: 'home' }));
+        fireEvent.click(screen.getByText('act'));
+        expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+
+    it('unlocks after a rejection', async () => {
+        const { ws } = await mountInGame(gameRow());
+
+        fireEvent.click(screen.getByText('act'));
+        act(() => ws.receive({ type: 'error', message: 'Waiting for opponent to reconnect' }));
+        fireEvent.click(screen.getByText('act'));
+
+        expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+
+    it('unlocks on its own when the server never answers', async () => {
+        const { ws } = await mountInGame(gameRow());
+        vi.useFakeTimers();
+
+        fireEvent.click(screen.getByText('act'));
+        await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+        fireEvent.click(screen.getByText('act'));
+
+        expect(ws.sentOfType('action')).toHaveLength(2);
+    });
+});
+
+describe('GamePage opponent presence', () => {
+    /** Mount, then replay a (re)join in which the server reports `players` in the room. */
+    async function rejoin(players: number) {
+        const mounted = await mountInGame(gameRow());
+        act(() => mounted.ws.receive({ type: 'joined', gameId: 'g1', role: 'home', players }));
+        return mounted;
+    }
+
+    it('does not offer the turn when rejoining a room the opponent has left', async () => {
+        const { ws } = await rejoin(1);
+        // The server sends the room's state to the rejoining player, and
+        // announces the join to everyone in the room, the joiner included.
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home' }));
+        act(() => ws.receive({ type: 'player_joined', userId: 'home-id' }));
+
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+        expect(screen.getByText('Opponent Disconnected')).toBeTruthy();
+
+        act(() => ws.receive({ type: 'player_joined', userId: 'away-id' }));
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+        expect(screen.queryByText('Opponent Disconnected')).toBeNull();
+    });
+
+    it('treats the state that follows "waiting" as the opponent arriving', async () => {
+        // After a server restart the room has no state until both players are back.
+        const { ws } = await rejoin(1);
+        act(() => ws.receive({ type: 'waiting', message: 'Waiting for opponent...' }));
+        expect(board().getAttribute('data-my-turn')).toBe('false');
+
+        act(() => ws.receive({ type: 'game_state', state: playState(), turn: 'home' }));
+        expect(board().getAttribute('data-my-turn')).toBe('true');
+    });
+});
+
 describe('GamePage socket lifecycle', () => {
     it('keeps the socket and does not re-run the join when the game ends', async () => {
         const { ws } = await mountInGame(gameRow());
