@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, act, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, act, waitFor, cleanup, fireEvent } from '@testing-library/react';
 import type { GameRow, SeriesRow } from '../types/game';
 
 // --- Collaborators -----------------------------------------------------------
@@ -26,13 +26,15 @@ vi.mock('../lib/stats', () => ({ saveGameStats: vi.fn().mockResolvedValue(undefi
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
 vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'home-id' }) }));
 
-/** The games row as the ready-next poll sees it. */
-const readyRow = vi.hoisted(() => ({ home_ready_next: false, away_ready_next: false }));
+/** The games row as the ready-next poll sees it; `failing` makes the poll error. */
+const readyRow = vi.hoisted(() => ({ home_ready_next: false, away_ready_next: false, failing: false }));
 
 vi.mock('../lib/supabase', () => {
     const query: any = {};
     for (const m of ['select', 'eq']) query[m] = () => query;
-    query.maybeSingle = () => Promise.resolve({ data: { ...readyRow }, error: null });
+    query.maybeSingle = () => Promise.resolve(readyRow.failing
+        ? { data: null, error: { message: 'network down' } }
+        : { data: { home_ready_next: readyRow.home_ready_next, away_ready_next: readyRow.away_ready_next }, error: null });
     const channel: any = { on: () => channel, subscribe: () => channel, unsubscribe: vi.fn() };
     return {
         supabase: {
@@ -167,6 +169,7 @@ beforeEach(() => {
     vi.stubGlobal('WebSocket', FakeWebSocket);
     readyRow.home_ready_next = false;
     readyRow.away_ready_next = false;
+    readyRow.failing = false;
     window.location.hash = '';
     vi.mocked(getSeries).mockReset();
     vi.mocked(syncSeriesWinsFromGames).mockReset();
@@ -252,5 +255,47 @@ describe('GamePage series auto-advance', () => {
 
         expect(ensureNextSeriesGame).toHaveBeenCalledWith('s1', 2);
         expect(window.location.hash).toBe('#game/g2');
+    });
+
+    /** Series game 1, both players ready, about to receive the final state. */
+    async function mountReadyToAdvance() {
+        const row = gameRow({
+            id: 'g1', series_id: 's1', game_number: 1,
+            home_ready_next: true, away_ready_next: true,
+        });
+        readyRow.home_ready_next = true;
+        readyRow.away_ready_next = true;
+        vi.mocked(getSeries).mockResolvedValue(seriesRow());
+        vi.mocked(finalizeSeriesGame).mockResolvedValue(seriesRow({ home_wins: 1 }));
+        vi.mocked(ensureNextSeriesGame).mockResolvedValue(gameRow({ id: 'g2', game_number: 2 }));
+        return mountInGame(row);
+    }
+
+    it('still advances after a ready-up is cancelled mid-countdown and then restored', async () => {
+        const { ws } = await mountReadyToAdvance();
+        vi.useFakeTimers();
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+
+        // Cancel while "NEXT GAME IN 2…" is showing.
+        await act(async () => { fireEvent.click(screen.getByText('ready')); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        expect(ensureNextSeriesGame).not.toHaveBeenCalled();
+
+        // Ready again: a fresh countdown must run.
+        await act(async () => { fireEvent.click(screen.getByText('ready')); });
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+        expect(ensureNextSeriesGame).toHaveBeenCalledWith('s1', 2);
+        expect(window.location.hash).toBe('#game/g2');
+    });
+
+    it('does not treat a failed ready-flag poll as "nobody is ready"', async () => {
+        readyRow.failing = true;
+        const { ws } = await mountReadyToAdvance();
+        vi.useFakeTimers();
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+
+        expect(ensureNextSeriesGame).toHaveBeenCalledWith('s1', 2);
     });
 });

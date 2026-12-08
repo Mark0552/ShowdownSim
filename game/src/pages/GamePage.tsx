@@ -325,14 +325,17 @@ export default function GamePage({ gameId, onBack }: Props) {
         };
 
         const fetchAndApply = async () => {
-            const { data } = await supabase
+            const { data, error } = await supabase
                 .from('games')
                 .select('home_ready_next, away_ready_next')
                 .eq('id', gameId)
                 .maybeSingle();
             if (!mountedRef.current) return;
-            const row: any = data || {};
-            applyFromDb(!!row.home_ready_next, !!row.away_ready_next);
+            // A failed poll says nothing about the flags. Treating it as
+            // "nobody is ready" would un-ready both players and cancel a
+            // running advance countdown.
+            if (error || !data) return;
+            applyFromDb(!!data.home_ready_next, !!data.away_ready_next);
         };
 
         fetchAndApply();
@@ -380,11 +383,13 @@ export default function GamePage({ gameId, onBack }: Props) {
 
         advancingRef.current = true;
         let n = 2;
+        let fired = false;
         setAdvanceCountdown(n);
         const tick = setInterval(() => {
             n -= 1;
             if (n <= 0) {
                 clearInterval(tick);
+                fired = true;
                 setAdvanceCountdown(0);
                 (async () => {
                     try {
@@ -437,7 +442,14 @@ export default function GamePage({ gameId, onBack }: Props) {
                 setAdvanceCountdown(n);
             }
         }, 1000);
-        return () => { clearInterval(tick); };
+        return () => {
+            clearInterval(tick);
+            // A countdown interrupted before it fired (a player un-readied,
+            // or the series row changed underneath it) has not started an
+            // advance, so the next run of this effect must be free to start
+            // a new one. Once fired, the in-flight advance owns the flag.
+            if (!fired) advancingRef.current = false;
+        };
     }, [readyNext.home, readyNext.away, gameState?.isOver, gameRow?.series_id, seriesRow?.best_of, seriesRow?.home_wins, seriesRow?.away_wins, advanceRetry]); // eslint-disable-line
 
     const toggleReadyForNext = useCallback(async () => {
