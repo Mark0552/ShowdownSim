@@ -64,7 +64,7 @@ ShowdownSim/
 +-- simulation/              # Monte Carlo simulator (standalone Node.js)
 |   +-- sim.js               # Simulation engine (icons on/off)
 |   +-- config.js            # Default configuration
-|   +-- test.js              # Test suite (32 tests)
+|   +-- test.js              # Test suite
 |   +-- hitters.json         # 753 hitter cards
 |   +-- pitchers.json        # 443 pitcher cards
 |   +-- strategy_cards.json  # 175 strategy cards
@@ -121,6 +121,14 @@ npx tsc -p . --noEmit          # Typecheck
 npm run test:run               # Unit tests
 ```
 
+Without further setup the dev client talks to the **production** game server and database. To use a local server or a separate Supabase project, put the overrides in `game/.env.local` (ignored by git) and restart Vite:
+
+```bash
+VITE_WS_URL=ws://localhost:3001
+VITE_SUPABASE_URL=https://<project>.supabase.co
+VITE_SUPABASE_ANON_KEY=<anon key>
+```
+
 ### Server (for multiplayer)
 
 ```bash
@@ -136,7 +144,7 @@ cd simulation
 npm install
 node sim.js                    # Full sim with icons on/off comparison
 node sim.js --at-bats 1000     # Higher precision
-npm test                       # 32 tests
+npm test                       # Simulator tests
 ```
 
 ### Data tools
@@ -152,7 +160,7 @@ node scrape_strategy_cards.js      # Writes simulation/strategy_cards_scraped.js
 
 ## Deployment
 
-- **Game client:** Auto-deploys to GitHub Pages on push to main (`.github/workflows/deploy.yml`). The deploy only runs after the game typecheck and the game, server and simulation test suites pass, and after `server/data/*.json` is confirmed identical to `simulation/*.json`.
+- **Game client:** Auto-deploys to GitHub Pages on push to main (`.github/workflows/deploy.yml`). The deploy only runs after the game typecheck and lint (errors only; warnings are reported) and the game, server and simulation test suites pass, and after `server/data/*.json` is confirmed identical to `simulation/*.json`.
 - **WebSocket server:** Deployed to Railway (`wss://showdownsim-production.up.railway.app`)
 - **Database:** Supabase (auth, lineups, games, game_player_stats tables)
 
