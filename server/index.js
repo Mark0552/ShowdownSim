@@ -939,7 +939,9 @@ function handleDraftAction(ws, action, userId, room) {
         try {
             lineup = validateSubmittedLineup(action.lineup, room.state.draft[role], getAllCards());
         } catch (e) {
-            send(ws, { type: 'error', message: e.message });
+            // The seat stays open for a corrected lineup, so this is a
+            // refusal, not the end of the connection.
+            rejectAction(ws, e.message);
             return;
         }
         room.state = {

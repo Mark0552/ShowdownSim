@@ -270,8 +270,11 @@ describe('setting lineups after the draft', () => {
         // screen keeps them on the bench.
         const promoted = swapSlots(game.homeView.homeLineup, 'DH', 'bench');
         game.home.action({ type: 'SUBMIT_LINEUP', lineup: promoted });
-        await game.home.next('error');
+        // A refusal, not an error: the clients treat `error` as the end of
+        // the connection, and this player only has to fix the lineup.
+        assert.match((await game.home.next('action_rejected')).message, /drafted (to the bench|as a starter)/);
         await game.away.sync();
+        assert.equal(game.home.peek('error').length, 0);
         assert.equal(game.away.peek('set_lineup_update').length, 0);
 
         // The seat is still open for a legal lineup.
