@@ -50,6 +50,14 @@ const supabase = SUPABASE_SERVICE_KEY
     ? createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY)
     : null;
 
+// Without the service key nothing is saved or restored and draft mode cannot
+// be detected. Handy for local development; in a deployment it would only
+// show up later, as lost games, so refuse to start instead.
+if (!supabase && process.env.NODE_ENV === 'production') {
+    console.error('SUPABASE_SERVICE_KEY is not set. Refusing to start in production without persistence.');
+    process.exit(1);
+}
+
 // Per-request limit on Supabase calls; fetch has no timeout of its own.
 const DB_TIMEOUT_MS = Number(process.env.DB_TIMEOUT_MS) || 8000;
 // Waits before the second and third attempt of a failed read.
@@ -1279,5 +1287,9 @@ server.on('error', (err) => {
 server.listen(PORT, () => {
     // Log the bound port, not the requested one: PORT=0 asks the OS for a free port.
     console.log(`MLB Showdown Game Server running on port ${server.address().port}`);
-    console.log(`Supabase: ${supabase ? 'connected' : 'not configured (no service key)'}`);
+    if (supabase) {
+        console.log(`Supabase: configured (${SUPABASE_URL})`);
+    } else {
+        console.warn('Supabase: not configured (no SUPABASE_SERVICE_KEY). Games are NOT saved and draft mode is unavailable.');
+    }
 });

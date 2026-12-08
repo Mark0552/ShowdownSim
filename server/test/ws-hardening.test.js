@@ -172,6 +172,30 @@ describe('hostile action payloads', () => {
     });
 });
 
+describe('startup', () => {
+    test('a production start without the Supabase service key fails fast', async () => {
+        // Running without persistence is a development convenience; deployed,
+        // it would silently accept games that are never saved.
+        await assert.rejects(
+            startServer({ NODE_ENV: 'production', SUPABASE_SERVICE_KEY: '' }),
+            /exited before listening \(code 1[\s\S]*SUPABASE_SERVICE_KEY/,
+        );
+    });
+
+    test('a production start with the key comes up', async () => {
+        const server = await startServer({
+            NODE_ENV: 'production',
+            SUPABASE_URL: 'http://127.0.0.1:9',
+            SUPABASE_SERVICE_KEY: 'test-service-key',
+        });
+        try {
+            assert.equal((await server.health()).ok, true);
+        } finally {
+            await server.stop();
+        }
+    });
+});
+
 describe('protocol-level abuse', () => {
     let server;
     before(async () => { server = await startServer(); });
