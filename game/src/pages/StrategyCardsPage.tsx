@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useCallback } from 'react';
+import { useEffect, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { fetchJson } from '../lib/fetchJson';
 import './StrategyCardsPage.css';
 
@@ -23,6 +23,14 @@ const YEAR_ORDER = ["'04", "'05"] as const;
 const EXPANSION_ORDER = ['Base Set', 'Pennant Run', 'Trading Deadline'] as const;
 const TYPE_ORDER = ['Off', 'Def', 'Util'] as const;
 const TYPE_LABELS: Record<string, string> = { Off: 'Offense', Def: 'Defense', Util: 'Utility' };
+
+/** Card text writes icons as {G}, {SB}, {20} …; show each as an icon pill. */
+function withIcons(text: string): ReactNode[] {
+    return text.split(/(\{\w+\})/).map((part, i) => {
+        const icon = /^\{(\w+)\}$/.exec(part);
+        return icon ? <span key={i} className="sc-icon">{icon[1]}</span> : part;
+    });
+}
 
 function sortCards(a: StrategyCard, b: StrategyCard): number {
     const yA = YEAR_ORDER.indexOf(a['Yr.'] as typeof YEAR_ORDER[number]);
@@ -238,11 +246,11 @@ export default function StrategyCardsPage({ onBack }: Props) {
                             </div>
                             <div className="sc-section">
                                 <h3>When Played</h3>
-                                <p>{current.WhenPlayed || '—'}</p>
+                                <p>{current.WhenPlayed ? withIcons(current.WhenPlayed) : '—'}</p>
                             </div>
                             <div className="sc-section">
                                 <h3>Description</h3>
-                                <p>{current.Description || '—'}</p>
+                                <p>{current.Description ? withIcons(current.Description) : '—'}</p>
                             </div>
                         </div>
                     </div>
