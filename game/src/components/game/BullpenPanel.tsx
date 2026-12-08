@@ -28,16 +28,21 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
     // Available bench: hitters from bench
     const availableBench = (team.bench || []);
 
+    // Players who have left the game. The server drops them from lineup /
+    // bullpen / bench / pitcher and keeps their card only in archivedPlayers.
+    const archived = team.archivedPlayers || {};
+    const usedPlayerIds = team.usedPlayers || [];
+    const usedWithInfo = usedPlayerIds.map(id => ({ id, player: archived[id] ?? null }));
+
     // Starting rotation: all starters (including active pitcher if they're a starter),
     // sorted SP1 → SP4 by their assignedPosition (Starter-1, Starter-2, etc.)
     const inactiveStarters = (team.bullpen || []).filter(p => p.role === 'Starter');
     const activeIsStarter = team.pitcher.role === 'Starter';
     // Include used starters (subbed out this game) in the rotation, not in "not available"
-    const usedStarterIds = new Set<string>();
-    const usedStarters = (team.usedPlayers || [])
-        .map(id => [...team.lineup, ...(team.bullpen || []), ...(team.bench || []), team.pitcher].find(p => p.cardId === id))
-        .filter((p): p is PlayerSlot => !!p && p.role === 'Starter');
-    usedStarters.forEach(p => usedStarterIds.add(p.cardId));
+    const usedStarters = usedWithInfo
+        .map(u => u.player)
+        .filter((p): p is PlayerSlot => !!p && p.type === 'pitcher' && p.role === 'Starter');
+    const usedStarterIds = new Set(usedStarters.map(p => p.cardId));
     const allStarters = [
         ...(activeIsStarter ? [team.pitcher] : []),
         ...inactiveStarters,
@@ -49,24 +54,27 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
     };
     const startingRotation = [...allStarters].sort((a, b) => getSpNum(a) - getSpNum(b));
 
-    // Used players — try to find names by searching lineup, bullpen, bench
-    const allKnownPlayers = [
-        ...team.lineup,
-        ...(team.bullpen || []),
-        ...(team.bench || []),
-        team.pitcher,
-    ];
-    const usedPlayerIds = team.usedPlayers || [];
+    const usedBench = usedWithInfo.filter(u => u.player?.type === 'hitter');
+    // Relievers, plus anyone with no archived card (states saved before
+    // archivedPlayers existed), who cannot be classified.
+    const usedBullpen = usedWithInfo.filter(u => u.player?.type !== 'hitter' && !usedStarterIds.has(u.id));
 
-    // Separate used players into pitchers and hitters based on known player data
-    const usedWithInfo = usedPlayerIds.map(id => {
-        const found = allKnownPlayers.find(p => p.cardId === id);
-        return { id, player: found || null };
-    });
-    const usedBullpen = usedWithInfo.filter(u => !usedStarterIds.has(u.id) && (u.player?.type === 'pitcher' || (!u.player && !team.lineup.some(p => p.cardId === u.id))));
-    const usedBench = usedWithInfo.filter(u => u.player?.type === 'hitter' || (!u.player && team.lineup.some(p => p.cardId === u.id)));
-    // Any that couldn't be classified go into bullpen section
-    const usedUnknown = usedWithInfo.filter(u => !usedBullpen.includes(u) && !usedBench.includes(u));
+    const renderUsedRow = (u: { id: string; player: PlayerSlot | null }, key: string) => {
+        const player = u.player;
+        // Card ids are "Name|Yr|Ed|#|Team": fall back to the name part when
+        // the card itself is not available.
+        const name = player?.name || u.id.split('|')[0];
+        return (
+            <div key={key} className="bp-card" style={{ opacity: 0.4 }}
+                onMouseEnter={player ? (e) => onHover(player, e) : undefined}
+                onMouseLeave={player ? onLeave : undefined}>
+                {player?.imagePath && <img src={player.imagePath} alt="" />}
+                <div className="bp-card-info">
+                    <span className="bp-card-name" style={{ color: '#666' }}>{name}</span>
+                </div>
+            </div>
+        );
+    };
 
     return (
         <ModalFrame
@@ -140,17 +148,10 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
             )}
 
             {/* Not Available Bullpen */}
-            {(usedBullpen.length > 0 || usedUnknown.length > 0) && (
+            {usedBullpen.length > 0 && (
                 <>
-                    <div className="bp-section-label" style={{ color: '#4a3030' }}>NOT AVAILABLE BULLPEN ({usedBullpen.length + usedUnknown.length})</div>
-                    {[...usedBullpen, ...usedUnknown].map((u, i) => (
-                        <div key={`ubp-${i}`} className="bp-card" style={{ opacity: 0.4 }}>
-                            {u.player?.imagePath && <img src={u.player.imagePath} alt="" />}
-                            <div className="bp-card-info">
-                                <span className="bp-card-name" style={{ color: '#666' }}>{u.player?.name || u.id}</span>
-                            </div>
-                        </div>
-                    ))}
+                    <div className="bp-section-label" style={{ color: '#4a3030' }}>NOT AVAILABLE BULLPEN ({usedBullpen.length})</div>
+                    {usedBullpen.map((u, i) => renderUsedRow(u, `ubp-${i}`))}
                 </>
             )}
 
@@ -158,14 +159,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
             {usedBench.length > 0 && (
                 <>
                     <div className="bp-section-label" style={{ color: '#4a3030' }}>NOT AVAILABLE BENCH ({usedBench.length})</div>
-                    {usedBench.map((u, i) => (
-                        <div key={`ubn-${i}`} className="bp-card" style={{ opacity: 0.4 }}>
-                            {u.player?.imagePath && <img src={u.player.imagePath} alt="" />}
-                            <div className="bp-card-info">
-                                <span className="bp-card-name" style={{ color: '#666' }}>{u.player?.name || u.id}</span>
-                            </div>
-                        </div>
-                    ))}
+                    {usedBench.map((u, i) => renderUsedRow(u, `ubn-${i}`))}
                 </>
             )}
 
