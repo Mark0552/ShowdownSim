@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
 import { getGameHistory, getCareerBattingStats, getCareerPitchingStats, comparePitchingRows } from '../lib/stats';
-import { supabase } from '../lib/supabase';
 import { getUser } from '../lib/auth';
 import { getSeriesByIds } from '../lib/series';
 import { getGame } from '../lib/games';
