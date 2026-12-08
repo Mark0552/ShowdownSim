@@ -50,7 +50,9 @@ function comparePlayedGame(play: (seed: number, options: { onAction: OnAction })
     return seen;
 }
 
-describe('runner movements: client copy against the server', () => {
+// Plays forty seeded games through the server engine: a second or two
+// alone, more under load, so the default 5 s timeout is too tight.
+describe('runner movements: client copy against the server', { timeout: 60_000 }, () => {
     it('agree after every action of seeded games', () => {
         let pairs = 0;
         let moved = 0;
