@@ -3,7 +3,11 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import type { GameRow } from '../types/game';
 
 vi.mock('../components/game/BoxScore', () => ({
-    default: (props: any) => <div data-testid="box-score">{props.homeTeam.lineup.length} hitters</div>,
+    default: (props: any) => (
+        <div data-testid="box-score" data-away={props.awayName} data-home={props.homeName}>
+            {props.homeTeam.lineup.length} hitters
+        </div>
+    ),
 }));
 vi.mock('../components/game/GameLogOverlay', () => ({ default: () => <div data-testid="game-log" /> }));
 vi.mock('../components/cards/CardTooltip', () => ({ default: () => null }));
@@ -61,6 +65,17 @@ describe('StatsPage game history', () => {
 
         expect((await screen.findByTestId('box-score')).textContent).toBe('9 hitters');
         expect(getGame).toHaveBeenCalledWith('g1');
+    });
+
+    it('labels the box score sections with the usernames shown in its title', async () => {
+        vi.mocked(getGame).mockResolvedValue({ ...fullGame, away_lineup_name: 'Small Ball', home_lineup_name: null } as GameRow);
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(await screen.findByText('View'));
+
+        const box = await screen.findByTestId('box-score');
+        expect(box.getAttribute('data-away')).toBe('Rival');
+        expect(box.getAttribute('data-home')).toBe('me');
     });
 
     it('still lists the games when the card pool for its tooltips will not load', async () => {

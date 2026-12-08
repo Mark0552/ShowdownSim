@@ -486,23 +486,29 @@
         border-radius: 0;
         border-width: 0;
     }
+    /* The × stays top-right whatever the title length; a long title
+       wraps (the date under it) instead of pushing the × to its own row. */
     .stats-game-modal-header {
         padding: 10px 12px;
         gap: 8px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
     }
     .stats-game-modal-title {
         font-size: 14px;
+        flex: 1;
+        min-width: 0;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 2px 6px;
+        overflow-wrap: anywhere;
     }
     .stats-game-modal-date { font-size: 11px; }
     /* Collapse CLOSE label to × icon, matching ModalFrame and overlay-panel. */
     .stats-game-modal-close {
         font-size: 0;
-        padding: 4px 10px;
-        min-width: 32px;
-        min-height: 32px;
+        padding: 0;
+        flex-shrink: 0;
+        min-width: 40px;
+        min-height: 40px;
         display: flex;
         align-items: center;
         justify-content: center;

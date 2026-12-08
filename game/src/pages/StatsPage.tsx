@@ -414,8 +414,8 @@ export default function StatsPage({ onBack }: Props) {
                                 <BoxScore
                                     awayTeam={selectedGame.state.awayTeam}
                                     homeTeam={selectedGame.state.homeTeam}
-                                    awayName={selectedGame.away_lineup_name || 'Away'}
-                                    homeName={selectedGame.home_lineup_name || 'Home'}
+                                    awayName={selectedGame.away_username || selectedGame.away_lineup_name || 'Away'}
+                                    homeName={selectedGame.home_username || selectedGame.home_lineup_name || 'Home'}
                                     onCardHover={showCard}
                                     onCardLeave={hideCard}
                                 />
