@@ -39,7 +39,7 @@ vi.mock('../lib/supabase', () => {
 });
 
 import LobbyPage from './LobbyPage';
-import { getMyGames, getOpenGames, getFinishedSeriesGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
+import { getMyGames, getOpenGames, getFinishedSeriesGames, deleteGame, joinGame, selectLineup, subscribeToGame, subscribeToMyGames } from '../lib/games';
 import { getLineups } from '../lib/lineups';
 import { createSeries, getSeriesByIds } from '../lib/series';
 
@@ -168,6 +168,29 @@ describe('LobbyPage: series cards', () => {
 
         fireEvent.click(screen.getByText('Resume Series'));
         expect(onGameStart).toHaveBeenCalledWith('s1-g3', 'game');
+    });
+
+    it('reads the finals again only when a series game changes status', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const live = game({ id: 's1-g2', series_id: 's1', game_number: 2, status: 'in_progress', away_user_id: 'them' });
+        vi.mocked(getMyGames).mockResolvedValue([live]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        await act(async () => { await Promise.resolve(); });
+        await vi.waitFor(() => expect(getFinishedSeriesGames).toHaveBeenCalledTimes(1));
+        const calls = vi.mocked(subscribeToMyGames).mock.calls;
+        const onChange = calls[calls.length - 1][0];
+
+        // An action in the live game: nothing about the series' games changed.
+        onChange();
+        await act(async () => { vi.advanceTimersByTime(500); });
+        await vi.waitFor(() => expect(getMyGames).toHaveBeenCalledTimes(2));
+        expect(getFinishedSeriesGames).toHaveBeenCalledTimes(1);
+
+        // The game finishes.
+        vi.mocked(getMyGames).mockResolvedValue([{ ...live, status: 'finished' }]);
+        onChange();
+        await act(async () => { vi.advanceTimersByTime(500); });
+        await vi.waitFor(() => expect(getFinishedSeriesGames).toHaveBeenCalledTimes(2));
     });
 });
 

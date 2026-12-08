@@ -95,11 +95,21 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     /** seriesId → its finished games: the FINAL rows of the series cards. */
     const [seriesFinals, setSeriesFinals] = useState<Record<string, GameRow[]>>({});
 
+    /** What the finals were last read for: which series games exist, in which status. */
+    const finalsKeyRef = useRef<string | null>(null);
     const loadSeriesFinals = useCallback(async (mine: GameRow[]) => {
         const ids = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
-        // Decoration only: on a failure the cards keep what they had.
+        // Finished rows carry the whole game in `state`, and My Games is
+        // refreshed on every change to any visible game. Read them again
+        // only when a series game appeared, finished or went away.
+        const key = mine.filter(g => g.series_id)
+            .map(g => `${g.series_id}:${g.game_number}:${g.status}`).sort().join('|');
+        if (key === finalsKeyRef.current) return;
+        finalsKeyRef.current = key;
+        // Decoration only: on a failure the cards keep what they had, and
+        // the next change tries again.
         const rows = await getFinishedSeriesGames(ids).catch(() => null);
-        if (!rows) return;
+        if (!rows) { finalsKeyRef.current = null; return; }
         const map: Record<string, GameRow[]> = {};
         for (const g of rows) if (g.series_id) (map[g.series_id] ??= []).push(g);
         setSeriesFinals(map);
