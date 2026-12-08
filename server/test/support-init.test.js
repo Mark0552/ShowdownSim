@@ -80,3 +80,76 @@ test('a short lineup is filled with distinct placeholders, not a repeated player
     assertPlayableLineup(homeTeam);
     assert.equal(homeTeam.lineup.filter(p => p.name === 'Empty').length, 2);
 });
+
+// ---------------------------------------------------------------------------
+// Malformed lineup data
+// ---------------------------------------------------------------------------
+
+test('lineup data of the wrong shape builds a game instead of throwing', () => {
+    for (const bad of [null, undefined, {}, { slots: null }, { slots: 'x' }, { slots: [{}] }, { slots: [null, 7, { card: null }, { card: {} }] }]) {
+        const state = gameWith(bad);
+        assertPlayableLineup(state.homeTeam);
+        assert.ok(state.homeTeam.pitcher, 'there is always a pitcher');
+    }
+});
+
+test('a card with malformed positions, icons, chart or slot key is tolerated', () => {
+    const data = buildLineup();
+    const mangle = (s) => ({ ...s, card: { ...s.card, positions: 'SS', icons: 'G', chart: null } });
+    let bad = { ...data, slots: data.slots.map(s => (s.assignedPosition === 'SS' ? mangle(s) : s)) };
+    bad = withSlot(bad, 'Reliever', { assignedPosition: 7 });
+    bad = { ...bad, slots: [...bad.slots, { card: { ...data.slots[0].card, id: 'p-x', type: 'pitcher', positions: [null, 3] }, assignedPosition: null }] };
+
+    let state = gameWith(bad);
+    assertPlayableLineup(state.homeTeam);
+    const ss = state.homeTeam.lineup.find(p => p.assignedPosition === 'SS');
+    assert.deepEqual([ss.positions, ss.icons, ss.chart], [[], [], {}]);
+    assert.deepEqual(state.homeTeam.bullpen.find(p => p.cardId === 'p-x').positions, []);
+    // And the game can start.
+    state = act(state, { type: 'ROLL_STARTERS' }, [1]);
+    assert.notEqual(state.phase, 'sp_roll');
+});
+
+// ---------------------------------------------------------------------------
+// Series context
+// ---------------------------------------------------------------------------
+
+test('series game 2 advances the rotation one spot from game 1', () => {
+    const state = newGame({ seriesContext: { gameNumber: 2, homeStarterOffset: 3, awayStarterOffset: 3 } });
+    assert.equal(state.homeTeam.pitcher.assignedPosition, 'Starter-4');
+    assert.equal(state.awayTeam.pitcher.assignedPosition, 'Starter-4');
+    assert.notEqual(state.phase, 'sp_roll');
+});
+
+test('a series context without starter offsets falls back to SP1 in game 1', () => {
+    const state = newGame({ seriesContext: { gameNumber: 2 } });
+    assert.equal(state.homeTeam.pitcher.assignedPosition, 'Starter-2');
+    assert.equal(state.awayTeam.pitcher.assignedPosition, 'Starter-2');
+    assert.ok(!state.gameLog.some(line => line.includes('NaN')), state.gameLog.join(' | '));
+});
+
+test('a malformed series context is treated as a single game', () => {
+    for (const seriesContext of [{ gameNumber: '2' }, { gameNumber: 2.5 }, { gameNumber: null }, 'x', 3]) {
+        assert.equal(newGame({ seriesContext }).phase, 'sp_roll');
+    }
+});
+
+test('reliever history of the wrong shape does not throw', () => {
+    const data = buildLineup();
+    const reliever = data.slots.find(s => s.assignedPosition === 'Reliever').card;
+    const state = gameWith(data, {
+        gameNumber: 3, homeStarterOffset: 1, awayStarterOffset: 1,
+        relieverHistory: { creator: { [reliever.id]: 5 }, opponent: 'x' },
+    });
+    assert.equal(state.homeTeam.bullpen.find(p => p.cardId === reliever.id).ipPenalty, undefined);
+});
+
+test('a reliever who pitched in the previous games carries an IP penalty', () => {
+    const data = buildLineup();
+    const reliever = data.slots.find(s => s.assignedPosition === 'Reliever').card;
+    const state = gameWith(data, {
+        gameNumber: 3, homeStarterOffset: 1, awayStarterOffset: 1,
+        relieverHistory: { creator: { [reliever.id]: [1, 2] }, opponent: {} },
+    });
+    assert.equal(state.homeTeam.bullpen.find(p => p.cardId === reliever.id).ipPenalty, 2);
+});

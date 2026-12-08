@@ -103,38 +103,40 @@ export function handleDefenseSetupCommit(state, action) {
     const team = { ...state[defSide] };
     const isHome = isHomeDefense(state.halfInning);
 
-    const alignment = action?.alignment || {};
+    // The alignment comes straight from the client. Only the nine slot keys
+    // are ever read from it; anything else it carries is ignored.
+    const alignment = (action?.alignment && typeof action.alignment === 'object') ? action.alignment : {};
 
-    // Gather current cards (lineup + bench) for lookup
+    // Gather current cards (lineup + bench) for lookup. A Map, not a plain
+    // object: a card id such as 'constructor' must not resolve to something
+    // inherited from Object.prototype.
     const oldLineup = team.lineup || [];
     const oldBench = team.bench || [];
     const oldLineupIds = new Set(oldLineup.map(p => p.cardId));
-    const byId = {};
-    for (const p of oldLineup) byId[p.cardId] = p;
-    for (const p of oldBench) byId[p.cardId] = p;
+    const byId = new Map();
+    for (const p of oldLineup) byId.set(p.cardId, p);
+    for (const p of oldBench) byId.set(p.cardId, p);
 
     // Validate alignment shape and cardIds
-    const seen = new Set();
+    const slotOfCard = new Map();
     for (const slotKey of ALL_SLOTS) {
         const cardId = alignment[slotKey];
         if (!cardId) {
             return { ...state, gameLog: [...state.gameLog, `Defense setup rejected: ${slotKey} unfilled`] };
         }
-        if (!byId[cardId]) {
+        if (!byId.has(cardId)) {
             return { ...state, gameLog: [...state.gameLog, `Defense setup rejected: unknown card`] };
         }
-        if (seen.has(cardId)) {
+        if (slotOfCard.has(cardId)) {
             return { ...state, gameLog: [...state.gameLog, `Defense setup rejected: duplicate card`] };
         }
-        seen.add(cardId);
+        slotOfCard.set(cardId, slotKey);
     }
 
     // Backup entry rule: any bench→lineup move must pass timing
-    for (const slotKey of ALL_SLOTS) {
-        const cardId = alignment[slotKey];
+    for (const cardId of slotOfCard.keys()) {
         if (!oldLineupIds.has(cardId)) {
-            const card = byId[cardId];
-            if (card?.isBackup && !canBackupEnter(state, isHome)) {
+            if (byId.get(cardId).isBackup && !canBackupEnter(state, isHome)) {
                 return { ...state, gameLog: [...state.gameLog, backupRejection(isHome)] };
             }
         }
@@ -150,8 +152,6 @@ export function handleDefenseSetupCommit(state, action) {
     // BUG WAS: iterating ALL_SLOTS produced an array whose index meant
     // field-slot rather than batting-position, so state.currentBatterIndex
     // ended up pointing at the wrong player after a defensive sub.
-    const newAlignmentIds = new Set(Object.values(alignment));
-    const slotOf = (cardId) => ALL_SLOTS.find(s => alignment[s] === cardId);
     const applySlot = (card, slotKey) => {
         const updated = { ...card };
         updated.assignedPosition = slotKey;
@@ -169,14 +169,13 @@ export function handleDefenseSetupCommit(state, action) {
         .filter(cardId => cardId && !oldLineupIds.has(cardId));
     let subInIdx = 0;
     const newLineup = oldLineup.map(oldPlayer => {
-        if (newAlignmentIds.has(oldPlayer.cardId)) {
+        if (slotOfCard.has(oldPlayer.cardId)) {
             // Same player keeps their batting slot, possibly at a new position.
-            return applySlot(oldPlayer, slotOf(oldPlayer.cardId));
+            return applySlot(oldPlayer, slotOfCard.get(oldPlayer.cardId));
         }
         // Subbed out — next subbed-in card takes this batting slot.
         const newCardId = subbedIn[subInIdx++];
-        const newCard = byId[newCardId];
-        return applySlot(newCard, slotOf(newCardId));
+        return applySlot(byId.get(newCardId), slotOfCard.get(newCardId));
     });
 
     // Forced-OOP rule: allow OOP placements ONLY when there is no possible
@@ -191,7 +190,7 @@ export function handleDefenseSetupCommit(state, action) {
         for (const slotKey of ALL_SLOTS) {
             const norm = slotKey.replace(/-\d+$/, '');
             if (norm === 'DH' || norm === '1B') continue;
-            const card = byId[alignment[slotKey]];
+            const card = byId.get(alignment[slotKey]);
             const { penalty } = fieldingPenalty(card, slotKey);
             if (penalty < 0) {
                 return { ...state, gameLog: [...state.gameLog, 'Defense setup rejected: a valid native arrangement exists — fix OOP positions'] };

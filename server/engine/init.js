@@ -26,13 +26,14 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
     let startPhase = 'sp_roll'; // default: wait for SP roll button
     let spRollResult = null;
 
-    if (seriesContext && seriesContext.gameNumber > 1) {
+    const gameNumber = Number.isInteger(seriesContext?.gameNumber) ? seriesContext.gameNumber : 1;
+    if (gameNumber > 1) {
         // Series game 2+: auto-select starters based on rotation
-        const homeSpNum = ((seriesContext.homeStarterOffset + seriesContext.gameNumber - 2) % 4) + 1;
-        const awaySpNum = ((seriesContext.awayStarterOffset + seriesContext.gameNumber - 2) % 4) + 1;
+        const homeSpNum = rotationSpot(seriesContext.homeStarterOffset, gameNumber);
+        const awaySpNum = rotationSpot(seriesContext.awayStarterOffset, gameNumber);
         selectStarter(homeTeam, homeSpNum);
         selectStarter(awayTeam, awaySpNum);
-        logs.push(`Series Game ${seriesContext.gameNumber}`);
+        logs.push(`Series Game ${gameNumber}`);
         logs.push(`Home: ${homeTeam.pitcher.name} (SP${homeSpNum})`);
         logs.push(`Away: ${awayTeam.pitcher.name} (SP${awaySpNum})`);
         logs.push('Play ball!');
@@ -47,8 +48,8 @@ export function initializeGame(homeLineupData, awayLineupData, homeUserId, awayU
             const opponentHistory = rh.opponent || rh.away || {};
             const creatorUserId = seriesContext.creatorUserId;
             const homeIsCreator = creatorUserId ? homeUserId === creatorUserId : true;
-            applyRelieverFatigue(homeTeam, homeIsCreator ? creatorHistory : opponentHistory, seriesContext.gameNumber);
-            applyRelieverFatigue(awayTeam, homeIsCreator ? opponentHistory : creatorHistory, seriesContext.gameNumber);
+            applyRelieverFatigue(homeTeam, homeIsCreator ? creatorHistory : opponentHistory, gameNumber);
+            applyRelieverFatigue(awayTeam, homeIsCreator ? opponentHistory : creatorHistory, gameNumber);
         }
     } else {
         // Game 1 or single game: wait for ROLL_STARTERS button
@@ -149,6 +150,16 @@ export function handleRollStarters(state) {
 }
 
 /**
+ * Rotation spot (1-4) for a series game after the first: the spot game 1's
+ * roll picked, moved on one per game. A missing offset counts as SP1 so the
+ * result is always a rotation spot.
+ */
+function rotationSpot(game1Spot, gameNumber) {
+    const start = Number.isInteger(game1Spot) ? game1Spot : 1;
+    return ((start + gameNumber - 2) % 4) + 1;
+}
+
+/**
  * Select the Nth starter (1-4) as the active pitcher.
  * Remaining starters stay in bullpen (but can't be used as relievers).
  */
@@ -199,7 +210,7 @@ function applyRelieverFatigue(team, history, currentGameNum) {
     if (!history) return;
     for (const p of team.bullpen) {
         if (p.role === 'Starter') continue;
-        const gamesPlayed = history[p.cardId] || [];
+        const gamesPlayed = Array.isArray(history[p.cardId]) ? history[p.cardId] : [];
         let consecutive = 0;
         for (let g = currentGameNum - 1; g >= 1; g--) {
             if (gamesPlayed.includes(g)) consecutive++;
@@ -212,6 +223,18 @@ function applyRelieverFatigue(team, history, currentGameNum) {
 }
 
 const LINEUP_SLOTS = ['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH'];
+
+/**
+ * Roster slots that carry a card. In lineup mode the data is whatever the
+ * client sent, so anything that is not a slot with a card object is dropped
+ * here rather than tripping the code that reads it.
+ */
+function usableSlots(data) {
+    const slots = Array.isArray(data?.slots) ? data.slots : [];
+    return slots
+        .filter(s => s && typeof s === 'object' && s.card && typeof s.card === 'object' && (s.card.id || s.card.name))
+        .map(s => (typeof s.assignedPosition === 'string' ? s : { ...s, assignedPosition: '' }));
+}
 
 /**
  * The lineup hitters in batting order. battingOrder 1-9 is a hitter's spot.
@@ -237,7 +260,7 @@ function inBattingOrder(lineupSlots) {
 }
 
 function buildTeam(data, userId) {
-    const slots = data.slots || [];
+    const slots = usableSlots(data);
 
     const batters = inBattingOrder(slots.filter(s => s.card.type === 'hitter' && s.assignedPosition !== 'bench'))
         .map(s => toPlayer(s));
@@ -313,17 +336,22 @@ function buildTeam(data, userId) {
 function toPlayer(slot) {
     const c = slot.card;
     const assignedPos = slot.assignedPosition || '';
-    const rawFielding = getFieldingFromSlot(c.positions || [], assignedPos);
+    // The engine walks these three on every play; a card that arrives with
+    // the wrong shape gets an empty one instead of throwing mid-game.
+    const positions = Array.isArray(c.positions) ? c.positions.filter(p => p && typeof p === 'object') : [];
+    const icons = Array.isArray(c.icons) ? c.icons : [];
+    const chart = c.chart && typeof c.chart === 'object' ? c.chart : {};
+    const rawFielding = getFieldingFromSlot(positions, assignedPos);
     const normalizedPos = assignedPos.replace(/-\d+$/, '');
     const isCatcher = normalizedPos === 'C';
     return {
         cardId: c.id || c.name, name: c.name, onBase: c.onBase || 0, speed: c.speed || 8,
-        chart: c.chart || {}, icons: c.icons || [], imagePath: c.imagePath || '',
+        chart, icons, imagePath: c.imagePath || '',
         type: c.type, control: c.control, ip: c.ip, role: c.role,
         assignedPosition: assignedPos,
         fielding: isCatcher ? 0 : rawFielding,
         arm: isCatcher ? rawFielding : 0,
-        positions: c.positions || [],
+        positions,
         isBackup: !!slot.isBackup,
         // Card metadata for tooltip display
         cardNumber: c.cardNum || c['#'] || c.cardNumber,
