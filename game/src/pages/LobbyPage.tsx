@@ -37,6 +37,13 @@ function targetForGame(g: GameRow): 'game' | 'draft' {
     return 'game';
 }
 
+/** 'Single game' / 'Best of 5'; just 'Series' while the series row is unknown. */
+function seriesLabel(g: GameRow, seriesById: Record<string, SeriesRow>): string {
+    if (!g.series_id) return 'Single game';
+    const bestOf = seriesById[g.series_id]?.best_of;
+    return bestOf ? `Best of ${bestOf}` : 'Series';
+}
+
 export default function LobbyPage({ onBack, onGameStart }: Props) {
     const [openGames, setOpenGames] = useState<GameRow[]>([]);
     const [myGames, setMyGames] = useState<GameRow[]>([]);
@@ -211,7 +218,8 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 const game = await createGame(pw, mode);
                 setActiveGame(game);
             } else {
-                const { game } = await createSeries(bestOf, pw, mode);
+                const { game, series } = await createSeries(bestOf, pw, mode);
+                setSeriesById(prev => ({ ...prev, [series.id]: series }));
                 setActiveGame(game);
             }
         } catch (err: any) {
@@ -397,7 +405,14 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                         <div className="lobby-waiting">
                             <div className="waiting-spinner" />
                             <p>Waiting for another player to join...</p>
-                            <p className="waiting-id">Game ID: {activeGame.id.slice(0, 8)}</p>
+                            {/* What the host set up, and the password to pass on. */}
+                            <p className="waiting-settings">
+                                {[
+                                    seriesLabel(activeGame, seriesById),
+                                    isDraft ? 'Draft' : 'Lineup',
+                                    activeGame.password ? `Password: ${activeGame.password}` : 'Public',
+                                ].join(' · ')}
+                            </p>
                             {cancelButton}
                         </div>
                     )}

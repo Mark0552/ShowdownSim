@@ -132,7 +132,7 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.waiting-id { font-size: 12px; color: var(--text-muted); margin-top: 8px; font-family: var(--font-mono); }
+.waiting-settings { font-size: 13px; color: var(--text); margin-top: 8px; }
 
 /* Deleting the game is a separate, plainly labelled action: the header's
    back button only returns to the list. */

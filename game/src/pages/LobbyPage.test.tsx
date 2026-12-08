@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
-import type { GameRow } from '../types/game';
+import type { GameRow, SeriesRow } from '../types/game';
 
 const channel = vi.hoisted(() => ({ unsubscribe: () => {} }));
 
@@ -40,6 +40,7 @@ vi.mock('../lib/supabase', () => {
 import LobbyPage from './LobbyPage';
 import { getMyGames, getOpenGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
 import { getLineups } from '../lib/lineups';
+import { createSeries } from '../lib/series';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -84,6 +85,24 @@ describe('LobbyPage: my own open game', () => {
 
         expect(screen.getByText('Waiting for Opponent')).toBeTruthy();
         expect(screen.getByText('Waiting for another player to join...')).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: creating a game', () => {
+    it('shows the host what they set up, including the password to pass on', async () => {
+        vi.mocked(createSeries).mockResolvedValue({
+            game: game({ id: 'g9-0000-0000', mode: 'draft', series_id: 's9', password: 'dugout42' }),
+            series: { id: 's9', best_of: 5 } as SeriesRow,
+        });
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Create Game'));
+        fireEvent.click(screen.getByText('Best of 5'));
+        fireEvent.click(screen.getByText('Draft Teams'));
+        fireEvent.change(screen.getByPlaceholderText('Leave empty for public game'), { target: { value: 'dugout42' } });
+        fireEvent.click(screen.getByText('CREATE'));
+
+        expect(await screen.findByText('Best of 5 · Draft · Password: dugout42')).toBeTruthy();
+        expect(createSeries).toHaveBeenCalledWith(5, 'dugout42', 'draft');
     });
 });
 
