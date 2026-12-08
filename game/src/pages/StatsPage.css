@@ -72,18 +72,23 @@
     padding: 40px 0;
 }
 
-.stats-table-wrap {
+/* Career tables. Not ".stats-table": that class is the box score's
+   (GameBoard.css), and rules here used to override it everywhere. */
+.career-table-wrap {
     overflow-x: auto;
 }
 
-.stats-table {
+.career-table {
     width: 100%;
     border-collapse: collapse;
+    font-family: 'Consolas', monospace;
     font-size: 13px;
 }
 
-.stats-table th {
-    text-align: left;
+/* Numbers are right-aligned, header labels with them, so each label sits
+   over its column; the player column reads left to right. */
+.career-table th {
+    text-align: right;
     padding: 10px 12px;
     color: var(--text-dim);
     font-size: 11px;
@@ -93,28 +98,35 @@
     white-space: nowrap;
 }
 
-.stats-table th.sortable {
+.career-table th.sortable {
     cursor: pointer;
     user-select: none;
 }
 
-.stats-table th.sortable:hover {
+.career-table th.sortable:hover {
     color: var(--accent);
 }
 
-.stats-table td {
+.career-table td {
+    text-align: right;
     padding: 10px 12px;
+    color: #8aade0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     white-space: nowrap;
 }
 
-.stats-table tbody tr:hover {
-    background: var(--bg-secondary);
+.career-table th:first-child,
+.career-table td:first-child {
+    text-align: left;
 }
 
-.stats-player-name {
-    font-weight: 600;
-    color: var(--text);
+.career-table td:first-child {
+    color: #c8d8f8;
+    font-weight: normal;
+}
+
+.career-table tbody tr:hover td {
+    background: var(--bg-secondary);
 }
 
 .stats-record-strip {
@@ -457,9 +469,9 @@
     /* Tables stay native — overflow-x on the wrapper handles narrow
        viewports. Tighten cell padding so more columns fit before
        scrolling kicks in. */
-    .stats-table { font-size: 12px; }
-    .stats-table th { padding: 8px 8px; font-size: 10px; }
-    .stats-table td { padding: 8px 8px; }
+    .career-table { font-size: 12px; }
+    .career-table th { padding: 8px 8px; font-size: 10px; }
+    .career-table td { padding: 8px 8px; }
 
     /* Game-detail modal: full-viewport on phone (matches the rest of
        the in-game modal pattern). */
@@ -512,5 +524,14 @@
         min-height: 40px;
     }
     .stats-game-modal-body { padding: 10px 12px; }
+
+    /* Box score in the game-detail modal: GameBoard.css sizes the in-game
+       box score down to 9px for the board's overlay; this full-screen view
+       has the room for the larger size it has always had here. */
+    .stats-game-modal-body .stats-table { font-size: 12px; }
+    .stats-game-modal-body .stats-table th { padding: 8px; font-size: 10px; }
+    .stats-game-modal-body .stats-table td { padding: 8px; }
+    .stats-game-modal-body .stats-table th,
+    .stats-game-modal-body .stats-table td { white-space: nowrap; }
 }
 

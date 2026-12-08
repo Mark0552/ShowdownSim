@@ -269,10 +269,10 @@ export default function StatsPage({ onBack }: Props) {
                         </div>
 
                         {careerTab === 'hitters' && (
-                            <div className="stats-table-wrap">
+                            <div className="career-table-wrap">
                                 {sortedBatting.length === 0 && <p className="stats-empty">No batting stats recorded yet.</p>}
                                 {sortedBatting.length > 0 && (
-                                    <table className="stats-table">
+                                    <table className="career-table">
                                         <thead>
                                             <tr>
                                                 <th>Player</th>
@@ -327,10 +327,10 @@ export default function StatsPage({ onBack }: Props) {
                         )}
 
                         {careerTab === 'pitchers' && (
-                            <div className="stats-table-wrap">
+                            <div className="career-table-wrap">
                                 {sortedPitching.length === 0 && <p className="stats-empty">No pitching stats recorded yet.</p>}
                                 {sortedPitching.length > 0 && (
-                                    <table className="stats-table">
+                                    <table className="career-table">
                                         <thead>
                                             <tr>
                                                 <th>Player</th>
