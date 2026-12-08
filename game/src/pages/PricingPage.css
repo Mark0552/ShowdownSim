@@ -101,13 +101,16 @@
 
 .pricing-layout {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    /* minmax(0, …): a plain 1fr track grows to the min-content width of the
+       wide card table, which pushed the page sideways. Only
+       .pricing-table-wrap scrolls horizontally. */
+    grid-template-columns: 260px minmax(0, 1fr);
     gap: 14px;
 }
 
 @media (max-width: 1100px) {
     .pricing-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -293,11 +296,14 @@
     }
 
     /* Coefs panel + table panel stack via existing 1100px rule; just
-       ensure the sticky position doesn't strand the panel off-screen. */
+       ensure the sticky position doesn't strand the panel off-screen.
+       The card table (what people come to search) goes first; the
+       30-row Feature Weights list follows it. */
     .pricing-coefs {
         position: static;
         padding: 10px 12px;
     }
+    .pricing-rows { order: -1; }
     .pricing-coef-table { font-size: 11px; }
 
     /* Card-level table: search full-width, count below. */
