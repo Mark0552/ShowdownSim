@@ -296,10 +296,15 @@ export function describeRoll(
             // play) or the batter / lead-runner average (hold).
             const dp = state.pendingDpResult;
             if (!dp) return { side: fieldingSide, label: 'FIELD', color: 'blue', result: null };
+            // On a hold the roll decides only the batter: beat the throw
+            // (ties go to him) and he is on first with a hit. Every other
+            // rolled ground-ball play records an out.
+            const batterBeatHoldThrow = dp.choice === 'hold' && !(dp.defenseTotal > dp.offenseSpeed);
             return {
                 side: fieldingSide, label: 'FIELD', color: 'blue',
-                // Out for the batter / runner — good for fielding side.
-                result: { text: dp.isDP ? 'DOUBLE PLAY' : 'GROUND OUT', goodForMe: !iAmBatting },
+                result: batterBeatHoldThrow
+                    ? { text: 'INFIELD SINGLE', goodForMe: iAmBatting }
+                    : { text: dp.isDP ? 'DOUBLE PLAY' : 'GROUND OUT', goodForMe: !iAmBatting },
                 breakdown: throwBreakdown(dp, 'IF', `vs SPD ${dp.offenseSpeed}`),
             };
         }
@@ -754,6 +759,22 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
         // so they're already current at this point. Including them would
         // force re-runs on every render for no benefit.
     }, [rollKey, myRole]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // An icon changes the outcome without a new roll (K turns a hit into a
+    // strikeout; S and HR upgrade one), so the outcome line has to follow
+    // iconChangeSequence as well as rollKey. Sits between the half-clear
+    // effect and the prevHalfInningRef sync for the same reason the routing
+    // effect does: a K for the third out flips the half in this very update,
+    // and the line describes — and is tinted for — the half that just ended.
+    const iconSeqForResultRef = useRef(state.iconChangeSequence ?? 0);
+    useEffect(() => {
+        const seq = state.iconChangeSequence ?? 0;
+        if (seq === iconSeqForResultRef.current) return;
+        iconSeqForResultRef.current = seq;
+        if (!state.lastOutcome) return;
+        const iWasBatting = (prevHalfInningRef.current === 'top') === (myRole === 'away');
+        setPersistedResult(describeOutcome(state.lastOutcome, iWasBatting));
+    }, [state.iconChangeSequence]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // prevHalfInningRef has to follow EVERY half change, not only the ones
     // that arrive with a roll: a K icon or a declined icon prompt can make

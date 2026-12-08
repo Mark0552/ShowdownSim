@@ -247,6 +247,56 @@ describe('mobile sidebar after an icon decides the play', () => {
         expect(oppBox?.querySelector('.vs')?.textContent).toBe('vs OB 12');
         expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll')?.classList.contains('empty')).toBe(true);
     });
+
+    const outcomeLine = (c: HTMLElement) => c.querySelector('.gb-m-sb-result .outcome');
+
+    it('replaces the outcome line when a K icon turns a hit into a strikeout', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(single(0))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(outcomeLine(container)?.textContent).toBe('SINGLE');
+        expect(outcomeLine(container)?.classList.contains('bad')).toBe(true);
+
+        const struckOut = makeState({
+            phase: 'pitch', outs: 1, lastRoll: 17, lastRollType: 'swing', lastSwingRoll: 17, lastOutcome: 'SO',
+            rollSequence: 1, iconChangeSequence: 1, awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(struckOut)} />);
+        act(() => { vi.advanceTimersByTime(700); });
+        expect(outcomeLine(container)?.textContent).toBe('STRIKEOUT');
+        expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
+    });
+
+    it('follows an S icon upgrade on the batting side', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(single(0), { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        const doubled = makeState({
+            phase: 'pitch', lastRoll: 17, lastRollType: 'swing', lastSwingRoll: 17, lastOutcome: 'DB',
+            rollSequence: 1, iconChangeSequence: 1, bases: { first: null, second: 'a1', third: null },
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(doubled, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(700); });
+        expect(outcomeLine(container)?.textContent).toBe('DOUBLE');
+        expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
+    });
+
+    it('shows the strikeout that ended the half when the K icon makes the third out', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(single(2))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        const flipped = makeState({
+            halfInning: 'bottom', phase: 'pitch', outs: 0, lastRoll: 17, lastRollType: 'swing',
+            lastSwingRoll: 17, lastOutcome: 'SO', rollSequence: 1, iconChangeSequence: 1,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(flipped)} />);
+        act(() => { vi.advanceTimersByTime(700); });
+        // Tinted for the half that just ended, in which home was fielding.
+        expect(outcomeLine(container)?.textContent).toBe('STRIKEOUT');
+        expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
+    });
 });
 
 describe('describeRoll', () => {
@@ -295,6 +345,17 @@ describe('describeRoll', () => {
             result: { text: 'DOUBLE PLAY', goodForMe: true },
             breakdown: { equation: '+ 8(IF)', total: 17, vs: 'vs SPD 15' },
         });
+    });
+
+    it('tells a hold throw that got the batter from one he beat', () => {
+        const hold = (defenseTotal: number) => makeState({
+            lastRoll: defenseTotal - 8, lastRollType: 'fielding',
+            pendingDpResult: { roll: defenseTotal - 8, defenseTotal, offenseSpeed: 16, isDP: false, goldGloveUsed: false, choice: 'hold' },
+        });
+        expect(describeRoll(hold(17), 'top', 'home')?.result).toEqual({ text: 'GROUND OUT', goodForMe: true });
+        // A tie goes to the batter: he is safe at first with a hit.
+        expect(describeRoll(hold(16), 'top', 'home')?.result).toEqual({ text: 'INFIELD SINGLE', goodForMe: false });
+        expect(describeRoll(hold(12), 'top', 'away')?.result).toEqual({ text: 'INFIELD SINGLE', goodForMe: true });
     });
 
     it('describes a steal throw from the steal result, not a ground-ball one', () => {
