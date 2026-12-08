@@ -2,6 +2,18 @@ import type { PlayerSlot, TeamState } from '../../engine/gameEngine';
 import ModalFrame from './ModalFrame';
 import './GameBoard.css';
 
+/** The numbers that matter when picking or scouting a sub, in the same
+ *  "A | B" style as the substitution modal's rows. */
+function statLine(p: PlayerSlot): string {
+    if (p.type === 'pitcher') {
+        // Starters are listed under STARTING ROTATION, which says it already.
+        const role = p.role !== 'Starter' ? p.role : undefined;
+        return [`Ctrl ${p.control ?? 0}`, `IP ${p.ip ?? 0}`, role].filter(Boolean).join(' | ');
+    }
+    const positions = (p.positions || []).map(x => `${x.position}+${x.fielding}`).join(' ') || 'DH';
+    return `OB ${p.onBase} | Spd ${p.speed} | ${positions}`;
+}
+
 interface BullpenPanelProps {
     team: TeamState;
     side: 'home' | 'away';
@@ -93,6 +105,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
                             <img src={p.imagePath} alt="" />
                             <div className="bp-card-info">
                                 <span className="bp-card-name">{p.name}</span>
+                                <span className="bp-card-stats">{statLine(p)}</span>
                                 {p.icons && p.icons.length > 0 && (
                                     <span className="bp-card-icons">{p.icons.join(' ')}</span>
                                 )}
@@ -111,6 +124,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
                             <img src={p.imagePath} alt="" />
                             <div className="bp-card-info">
                                 <span className="bp-card-name">{p.name}</span>
+                                <span className="bp-card-stats">{statLine(p)}</span>
                                 {p.icons && p.icons.length > 0 && (
                                     <span className="bp-card-icons">{p.icons.join(' ')}</span>
                                 )}
@@ -140,6 +154,7 @@ export default function BullpenPanel({ team, side, onClose, onHover, onLeave }: 
                                     <span className="bp-card-name" style={{ color: isActive ? '#4ade80' : isUsed ? '#e94560' : '#4a7a9a' }}>
                                         SP{spNum} — {p.name}{isActive ? ' ★' : isUsed ? ' (used)' : ''}
                                     </span>
+                                    <span className="bp-card-stats">{statLine(p)}</span>
                                 </div>
                             </div>
                         );
