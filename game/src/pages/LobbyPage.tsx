@@ -621,17 +621,9 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                 />
                             </div>
 
-                            <div className="create-modal-section create-modal-disabled">
-                                <div className="create-modal-future-row">
-                                    <span className="create-modal-label">Card Year Restrictions</span>
-                                    <span className="create-modal-badge">Coming Soon</span>
-                                </div>
-                                <div className="create-modal-future-row">
-                                    <span className="create-modal-label">Ruleset</span>
-                                    <span className="create-modal-ruleset">Advanced</span>
-                                    <span className="create-modal-badge">Coming Soon</span>
-                                </div>
-                            </div>
+                            <p className="create-modal-note">
+                                Ruleset: Advanced. Card-year restrictions and other rulesets are coming soon.
+                            </p>
 
                             <div className="create-modal-actions">
                                 <button className="create-modal-create-btn" onClick={() => handleCreate(createBestOf, createPassword, createMode)}>CREATE</button>

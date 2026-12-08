@@ -357,7 +357,7 @@
 .create-modal-series-btn.active {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(212, 160, 24, 0.1);
+    background: rgba(233, 69, 96, 0.12);
 }
 
 .create-modal-input {
@@ -380,38 +380,11 @@
     border-color: var(--accent);
 }
 
-.create-modal-disabled {
-    opacity: 0.4;
-    pointer-events: none;
-}
-
-.create-modal-future-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-}
-
-.create-modal-future-row .create-modal-label {
-    margin-bottom: 0;
-    display: inline;
-}
-
-.create-modal-badge {
-    font-size: 10px;
-    background: var(--border);
-    color: var(--text-muted);
-    padding: 2px 8px;
-    border-radius: 4px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.create-modal-ruleset {
-    font-size: 13px;
+/* What is fixed for now: one readable line, not controls that do nothing. */
+.create-modal-note {
+    font-size: 12px;
     color: var(--text-dim);
-    font-weight: 600;
+    line-height: 1.4;
 }
 
 .create-modal-actions {
