@@ -116,6 +116,9 @@ cd game
 npm install
 node scripts/setup-cards.cjs   # Link card images + data (run once)
 npx vite                       # Start dev server at localhost:5173
+npm run lint                   # ESLint (React hooks rules)
+npx tsc -p . --noEmit          # Typecheck
+npm run test:run               # Unit tests
 ```
 
 ### Server (for multiplayer)
@@ -136,9 +139,20 @@ node sim.js --at-bats 1000     # Higher precision
 npm test                       # 32 tests
 ```
 
+### Data tools
+
+The scrapers have no dependencies of their own; they load Puppeteer from `simulation/node_modules`.
+
+```bash
+cd simulation && npm install
+cd ../tools
+node scrape_images.js --set 8137   # Fills gaps in cards/; existing images are skipped
+node scrape_strategy_cards.js      # Writes simulation/strategy_cards_scraped.json for review
+```
+
 ## Deployment
 
-- **Game client:** Auto-deploys to GitHub Pages on push to main (`.github/workflows/deploy.yml`)
+- **Game client:** Auto-deploys to GitHub Pages on push to main (`.github/workflows/deploy.yml`). The deploy only runs after the game typecheck and the game, server and simulation test suites pass, and after `server/data/*.json` is confirmed identical to `simulation/*.json`.
 - **WebSocket server:** Deployed to Railway (`wss://showdownsim-production.up.railway.app`)
 - **Database:** Supabase (auth, lineups, games, game_player_stats tables)
 
@@ -201,7 +215,19 @@ Editions: UL (Unlimited), P (Promo), CC (Cooperstown Collection), SS (Super Seas
 
 ## Database Setup
 
-If setting up fresh, run these SQL files in the Supabase SQL Editor:
-1. `game/supabase-setup.sql` -- lineups table
-2. `game/supabase-game-tables.sql` -- games table + real-time
-3. `game/supabase-stats.sql` -- game_player_stats table
+All SQL is run by hand in the Supabase SQL Editor; nothing applies it automatically.
+
+**New project** (staging, local, disaster recovery):
+1. `game/supabase-migration-baseline.sql` -- every table, policy, trigger and function the app needs
+2. `game/supabase-migration-guard-game-writes.sql` -- limits which game / series columns a browser session may write
+
+Then, under Authentication > Email in the dashboard: enable "Confirm email", use `{{ .Token }}` in the confirmation and recovery templates (the app verifies a 6-digit code, not a link), and configure SMTP.
+
+The baseline was reconstructed from this repository, not dumped from the live database, which has been edited by hand over time. For an exact copy use `supabase db dump --linked --schema public`.
+
+**Existing (live) project** -- migrations to apply, each safe to re-run:
+- `game/supabase-migration-drop-legacy-usernames.sql` -- removes the leftover `usernames` table, which exposes user emails to the anon key if it is still there
+- `game/supabase-migration-stats-columns.sql` -- stats columns the client reads and writes (no-op where they already exist)
+- `game/supabase-migration-guard-game-writes.sql` -- as above; read its header first, it lists every client write that stays allowed
+
+**Historical files -- do not run these on a new project.** Every other `game/supabase-*.sql` file is a record of what was applied to the live database. They were edited afterwards and no longer run in any order: `supabase-game-tables.sql` declares a constraint on columns that only `supabase-series.sql` adds, and that file alters the table the first one fails to create. `supabase-migration-usernames-table.sql` and `supabase-migration-usernames-table-fix.sql` must never be run again; they recreate the table the first migration above removes.

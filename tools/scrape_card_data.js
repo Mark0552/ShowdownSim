@@ -4,14 +4,23 @@
  * Scrapes complete card data from showdowncards.com for 2004 and 2005.
  * This is the source of truth for all card stats, chart data, editions, etc.
  *
+ * Setup:
+ *   cd ../simulation && npm install
+ *
  * Usage:
  *   node scrape_card_data.js                # Scrape all 2004 + 2005 cards
  *   node scrape_card_data.js --year 04      # Just 2004
  *   node scrape_card_data.js --test         # Quick test (1 query only)
  */
 
-const puppeteer = require('puppeteer-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+const path = require('path');
+const { createRequire } = require('module');
+
+// tools/ has no package.json of its own; Puppeteer is declared in
+// simulation/package.json, so resolve it from there.
+const requireFromSimulation = createRequire(path.join(__dirname, '..', 'simulation', 'package.json'));
+const puppeteer = requireFromSimulation('puppeteer-extra');
+const StealthPlugin = requireFromSimulation('puppeteer-extra-plugin-stealth');
 puppeteer.use(StealthPlugin());
 const fs = require('fs');
 
