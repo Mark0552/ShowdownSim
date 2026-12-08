@@ -35,22 +35,42 @@ export async function signUp(email: string, username: string, password: string) 
             data: { username: username.trim() },
         },
     });
-    if (error) {
-        // Username uniqueness violation comes back as a trigger error; the
-        // server message contains "duplicate key value" + the index name.
-        if (error.message.includes('profiles_username_lower_idx')
-            || error.message.toLowerCase().includes('duplicate')
-            && error.message.toLowerCase().includes('username')) {
-            throw new Error('That username is already taken. Try another.');
-        }
-        if (error.message.toLowerCase().includes('already registered')) {
-            throw new Error('An account with that email already exists. Try signing in.');
-        }
-        throw error;
+    if (error) throw describeSignUpError(error);
+    // With email confirmation on, Supabase does not report an address that
+    // already has an account as an error (that would let anyone probe for
+    // registered emails through the API). It answers with a placeholder
+    // user that has no identities, and sends no code — so without this
+    // check the caller would wait on the OTP screen for an email that is
+    // never coming.
+    if (data.user?.identities && data.user.identities.length === 0) {
+        throw new Error(EMAIL_TAKEN_MESSAGE);
     }
     // data.session is null here — user must confirm email before they're
     // signed in. The caller transitions to the OTP-entry view.
     return data;
+}
+
+const USERNAME_TAKEN_MESSAGE = 'That username is already taken. Try another.';
+const EMAIL_TAKEN_MESSAGE = 'An account with that email already exists. Try signing in.';
+
+/** Turn a signUp failure into something the player can act on. */
+export function describeSignUpError(error: { message: string }): Error {
+    const message = error.message.toLowerCase();
+    // A taken username fails the profiles insert inside the
+    // on_auth_user_created trigger, which rolls the signup back. The auth
+    // server does not pass the Postgres error on: it reports a generic
+    // "Database error saving new user". That insert's unique index is the
+    // only thing in the trigger that can fail, so the generic message is
+    // the username. The other two patterns cover the raw Postgres wording.
+    if (message.includes('database error saving new user')
+        || message.includes('profiles_username_lower_idx')
+        || (message.includes('duplicate') && message.includes('username'))) {
+        return new Error(USERNAME_TAKEN_MESSAGE);
+    }
+    if (message.includes('already registered')) {
+        return new Error(EMAIL_TAKEN_MESSAGE);
+    }
+    return error instanceof Error ? error : new Error(error.message);
 }
 
 export async function signIn(identifier: string, password: string) {
