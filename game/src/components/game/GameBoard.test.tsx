@@ -474,6 +474,35 @@ describe('mobile sidebar after an icon decides the play', () => {
         expect(outcomeLine(container)?.classList.contains('good')).toBe(true);
     });
 
+    it('a roll that lands during the icon hold freezes the board until its own spin settles', () => {
+        setViewport(true);
+        const { container, rerender } = render(<GameBoard {...boardProps(single(0))} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        const struckOut = makeState({
+            phase: 'pitch', outs: 1, lastRoll: 17, lastRollType: 'swing', lastSwingRoll: 17, lastOutcome: 'SO',
+            rollSequence: 1, iconChangeSequence: 1, awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(struckOut)} />);
+        act(() => { vi.advanceTimersByTime(200); });
+
+        // The next pitch arrives while the 700ms icon hold is still on.
+        const pitched = makeState({
+            phase: 'swing', outs: 1, lastRoll: 9, lastRollType: 'pitch', lastPitchRoll: 9, lastPitchTotal: 13,
+            usedPitcherChart: true, rollSequence: 2, iconChangeSequence: 1,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(pitched)} />);
+        expect(frozenOnMobile(container)).toBe(true);
+
+        // The icon hold is over; the die is not.
+        act(() => { vi.advanceTimersByTime(600); });
+        expect(frozenOnMobile(container)).toBe(true);
+        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll .label')?.textContent).toBe('PITCH');
+
+        act(() => { vi.advanceTimersByTime(700); });
+        expect(frozenOnMobile(container)).toBe(false);
+    });
+
     it('shows the strikeout that ended the half when the K icon makes the third out', () => {
         setViewport(true);
         const { container, rerender } = render(<GameBoard {...boardProps(single(2))} />);

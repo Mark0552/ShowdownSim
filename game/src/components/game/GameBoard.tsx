@@ -557,8 +557,12 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const iconFreezeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const prevRollKeyRef = useRef('');
-    // Ref-based animation tracking — avoids useEffect timing race with setState
-    const animatingRef = useRef(false);
+    // Ref-based freeze tracking — avoids useEffect timing race with setState.
+    // Two separate flags: a dice roll and an icon change each hold the board
+    // for their own reason and release on their own schedule, and a roll
+    // that lands during the icon hold must still get a full dice freeze.
+    const animatingRef = useRef(false);     // a roll is animating
+    const iconFreezeRef = useRef(false);    // the short hold after an icon change
     const frozenRef = useRef({
         bases: state.bases, outs: state.outs, score: state.score,
         battingTeam: state.halfInning === 'top' ? state.awayTeam : state.homeTeam,
@@ -846,23 +850,27 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     const curIconSeq = state.iconChangeSequence ?? 0;
     if (curIconSeq !== prevIconChangeSeqRef.current) {
         prevIconChangeSeqRef.current = curIconSeq;
-        if (!animatingRef.current) {
-            animatingRef.current = true;
+        if (!animatingRef.current && !iconFreezeRef.current) {
+            iconFreezeRef.current = true;
             setIconFreezeActive(true);
             if (iconFreezeTimerRef.current) clearTimeout(iconFreezeTimerRef.current);
+            // Ends only the icon hold: a roll that arrived meanwhile keeps
+            // the board frozen until its own animation reports back.
             iconFreezeTimerRef.current = setTimeout(() => {
-                animatingRef.current = false;
+                iconFreezeRef.current = false;
                 setIconFreezeActive(false);
             }, 700);
         }
     }
+    // Either hold keeps the field, scoreboard and log on the frozen values.
+    const boardFrozen = animatingRef.current || iconFreezeRef.current;
     // Runner animation — driven by server-computed movements
     const BASE_ANIM_MS = 1600;
     const [runnerAnims, setRunnerAnims] = useState<RunnerMovement[]>([]);
     const runnerAnimTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     // Update frozen display values when NOT animating
-    if (!animatingRef.current) {
+    if (!boardFrozen) {
         frozenRef.current = {
             bases: state.bases, outs: state.outs, score: state.score,
             battingTeam, fieldingTeam,
@@ -1005,10 +1013,10 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
 
     // Freeze the running game log while dice is animating or icon-soft-freeze
     // is active so new log entries don't spoil the result before the dice
-    // settles. Uses animatingRef (set synchronously in the same render the
+    // settles. Uses the freeze refs (set synchronously in the same render the
     // freeze begins) instead of React state which lags one render behind.
     const displayedLogLenRef = useRef(state.gameLog?.length || 0);
-    if (!animatingRef.current) {
+    if (!boardFrozen) {
         displayedLogLenRef.current = state.gameLog?.length || 0;
     }
     const displayedGameLog = (state.gameLog || []).slice(0, displayedLogLenRef.current);
