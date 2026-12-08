@@ -154,6 +154,15 @@ export async function joinGame(gameId: string): Promise<GameRow> {
         throw new Error('That game is no longer available.');
     }
     if (error) throw error;
+    // The update reports no error when it changed nothing: someone else took
+    // the seat first, or row-level security filtered the write out. The row
+    // read back is the evidence. Without us in the away seat we have not
+    // joined, and the caller must not open the lineup screen for it.
+    if (data.away_user_id !== user.id) {
+        throw new Error(data.status === 'waiting'
+            ? 'Could not join that game. Please try again.'
+            : 'That game is no longer available.');
+    }
 
     // Mirror the opponent onto the series row when joining a series game.
     // ensureNextSeriesGame reads series.away_user_id to know who's playing
@@ -182,8 +191,15 @@ export async function markReadyForDraft(gameId: string, role: PlayerRole): Promi
     const update = role === 'home'
         ? { home_ready: true }
         : { away_ready: true };
-    const { error } = await supabase.from('games').update(update).eq('id', gameId);
+    // .select() returns the rows the update changed. A write that matched
+    // nothing (the game was cancelled, or row-level security filtered it
+    // out) is not an error, and would otherwise leave this player waiting
+    // on a ready flag that was never set.
+    const { data, error } = await supabase.from('games').update(update).eq('id', gameId).select('id');
     if (error) throw error;
+    if (!data || data.length === 0) {
+        throw new Error('Could not ready up: that game is no longer available.');
+    }
 }
 
 export async function selectLineup(gameId: string, role: PlayerRole, lineupId: string, lineupName: string, lineupData: any): Promise<void> {
