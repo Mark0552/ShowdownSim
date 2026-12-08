@@ -6,9 +6,9 @@
  *   Bottom bar: y=750..948 [Actions 0..820 (59%) | Dice 820..1180 (26%) | Result 1180..1400 (16%)]
  */
 import { useState, useRef, useCallback, useEffect } from 'react';
-import type { GameState, GameAction, PlayerSlot } from '../../engine/gameEngine';
-import { getCurrentBatter, getCurrentPitcher } from '../../engine/gameEngine';
-import { playSound, playSoundDelayed, queueSound, preloadSounds } from '../../lib/sounds';
+import type { GameState, GameAction, PlayerSlot, RollType, TeamState } from '../../engine/gameEngine';
+import { getCurrentBatter, getCurrentPitcher, getPitcherFatigue } from '../../engine/gameEngine';
+import { playSound, queueSound, preloadSounds } from '../../lib/sounds';
 import GameToast from './GameToast';
 import GameLogOverlay from './GameLogOverlay';
 import DiceRollsOverlay from './DiceRollsOverlay';
@@ -17,13 +17,13 @@ import SubstitutionModal from './SubstitutionModal';
 import DefenseSetupModal from './DefenseSetupModal';
 import BoxScore from './BoxScore';
 import ActionButtons from './ActionButtons';
-import DiceSpinner from './DiceSpinner';
+import DiceSpinner, { DICE_ANIMATION_MS } from './DiceSpinner';
 import Scoreboard from './Scoreboard';
 import LineupPanel, { buildIconItems } from './LineupPanel';
 import TopBarControls from './TopBarControls';
 import GameLogFooter from './GameLogFooter';
 import Diamond, { BASE_COORDS } from './Diamond';
-import { PW, DX, DW, HX, TOP, MAIN_TOP, MAIN_BOT, BOT_Y } from './gameBoardLayout';
+import { DX, HX, TOP, MAIN_TOP, MAIN_BOT, BOT_Y } from './gameBoardLayout';
 import CardTooltip from '../cards/CardTooltip';
 import { playerSlotToCard } from '../cards/cardAdapters';
 import './GameBoard.css';
@@ -68,6 +68,13 @@ interface Props {
     oppReadyForNext?: boolean;
     onToggleReadyForNext?: () => void;
 }
+
+/** React key for a runner overlay. RunnerAnimOverlay builds its path and
+ *  starts its animation once, on mount, so the key has to change whenever
+ *  the movement does: keyed by card alone, a runner who gets a second
+ *  movement while the first overlay is still mounted (sent home before his
+ *  first-to-third run has finished) would keep playing the old path. */
+const runnerAnimKey = (anim: RunnerMovement) => `ra-${anim.cardId}-${anim.fromBase}-${anim.toBase}`;
 
 /** Animated runner card — pure SVG with requestAnimationFrame interpolation */
 function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
@@ -163,7 +170,7 @@ function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
 
 /** Roll info displayed in the mobile sidebar's per-side roll box.
  *  Render layout (top to bottom):
- *    label (PITCH / SWING / FIELD / THROW / CATCH / BUNT)
+ *    label (STARTERS / PITCH / SWING / FIELD / THROW / CATCH / BUNT)
  *    big roll number (the d20 result)
  *    breakdown.equation     (e.g. "+ 6(C) − 1(F) + 3(20)")  ← only when breakdown present
  *    big total              (= breakdown.total)             ← only when breakdown present
@@ -183,41 +190,221 @@ interface SideRoll {
     };
 }
 
+const OUTCOME_NAMES: Record<string, string> = {
+    SO: 'STRIKEOUT', GB: 'GROUND OUT', FB: 'FLY OUT', PU: 'POPUP',
+    W: 'WALK', S: 'SINGLE', SPlus: 'SINGLE+', DB: 'DOUBLE', TR: 'TRIPLE', HR: 'HOME RUN!',
+    SAC: 'SAC BUNT', IBB: 'INTENTIONAL WALK',
+};
+
+const ROLL_TYPES: readonly string[] = ['sp', 'pitch', 'swing', 'fielding', 'extra_base', 'steal', 'bunt'];
+
+/** The roll type to draw for state.lastRoll, or null when it is not one this
+ *  client knows (a newer server) — callers must treat null as "nothing to
+ *  show", never as an error.
+ *
+ *  Servers from before the roll types were split stamped every defensive
+ *  throw as 'fielding' and could leave an older play's pending result
+ *  behind. For 'fielding' the pending result whose roll matches lastRoll
+ *  says which play this really was, so a state saved by such a server still
+ *  reads correctly. */
+export function resolveRollType(state: GameState): RollType | null {
+    const t = state.lastRollType as string | null;
+    if (!t || !ROLL_TYPES.includes(t)) return null;
+    if (t !== 'fielding') return t as RollType;
+    const roll = state.lastRoll;
+    if (state.pendingDpResult?.roll === roll) return 'fielding';
+    if (state.pendingStealResult?.roll === roll) return 'steal';
+    if (state.pendingExtraBaseResult?.roll === roll) return 'extra_base';
+    return 'fielding';
+}
+
+/** Everything the mobile sidebar shows for one roll. */
+export interface RollReadout {
+    /** Whose roll box it lands in — the team that rolled. */
+    side: 'home' | 'away';
+    label: string;
+    color: SideRoll['color'];
+    breakdown?: SideRoll['breakdown'];
+    /** Outcome line for the result box; null when this roll alone decides
+     *  nothing (sp, pitch) or the play's result is not in the state. */
+    result: { text: string; goodForMe: boolean } | null;
+}
+
+/** Outcome line for an at-bat result, tinted by whether the OUTCOME helps
+ *  me — a home run is good for the batter even off the pitcher's chart. */
+function describeOutcome(outcome: string, iAmBatting: boolean): { text: string; goodForMe: boolean } {
+    // A ground ball is refined by the fielding decision that follows it.
+    const text = outcome === 'GB' ? 'GROUND BALL' : (OUTCOME_NAMES[outcome] || outcome.toUpperCase());
+    const isOut = ['SO', 'GB', 'FB', 'PU'].includes(outcome);
+    return { text, goodForMe: iAmBatting ? !isOut : isOut };
+}
+
+/** Describe state.lastRoll for the mobile sidebar. `halfInningAtRoll` is the
+ *  half the roll was made in, which is not state.halfInning when the roll
+ *  produced the third out (the server flips the half in the same update).
+ *  Returns null for a roll type this client does not know. */
+export function describeRoll(
+    state: GameState,
+    halfInningAtRoll: 'top' | 'bottom',
+    myRole: 'home' | 'away',
+): RollReadout | null {
+    const type = resolveRollType(state);
+    if (!type || state.lastRoll == null) return null;
+
+    const fieldingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'home' : 'away';
+    const battingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'away' : 'home';
+    const fieldingTeam = halfInningAtRoll === 'top' ? state.homeTeam : state.awayTeam;
+    const battingTeam = halfInningAtRoll === 'top' ? state.awayTeam : state.homeTeam;
+    const iAmBatting = battingSide === myRole;
+    // "+ 8(IF) + 10(G)" — the bonus stack is recovered from the result's
+    // total, since the server doesn't send the fielding value it used.
+    const throwBreakdown = (
+        res: { roll: number; defenseTotal: number; goldGloveUsed?: boolean },
+        unit: string, vs: string,
+    ): SideRoll['breakdown'] => {
+        const gBonus = res.goldGloveUsed ? 10 : 0;
+        const parts = [`+ ${res.defenseTotal - res.roll - gBonus}(${unit})`];
+        if (gBonus) parts.push(`+ ${gBonus}(G)`);
+        return { equation: parts.join(' '), total: res.defenseTotal, vs };
+    };
+
+    switch (type) {
+        case 'sp':
+            // The home team rolls for both rotations.
+            return { side: 'home', label: 'STARTERS', color: 'gold', result: null };
+
+        case 'pitch': {
+            const batter = battingTeam.lineup[battingTeam.currentBatterIndex];
+            const fatigue = state.fatiguePenalty || 0;
+            const iconMod = state.lastPitchControlMod || 0;
+            // "+ 6(C) − 1(F) + 3(20)" — only include non-zero terms
+            const parts = [`+ ${fieldingTeam.pitcher.control || 0}(C)`];
+            if (fatigue > 0) parts.push(`− ${fatigue}(F)`);
+            if (iconMod > 0) parts.push(`+ ${iconMod}(20)`);
+            return {
+                side: fieldingSide, label: 'PITCH', color: 'red', result: null,
+                breakdown: {
+                    equation: parts.join(' '),
+                    total: state.lastPitchTotal || state.lastRoll,
+                    vs: batter ? `vs OB ${batter.onBase}` : undefined,
+                },
+            };
+        }
+
+        case 'swing':
+            // A raw chart roll — no math to show.
+            return {
+                side: battingSide, label: 'SWING', color: 'green',
+                result: state.lastOutcome ? describeOutcome(state.lastOutcome, iAmBatting) : null,
+            };
+
+        case 'fielding': {
+            // Ground-ball play: d20 + IF (+10 G) vs batter speed (double
+            // play) or the batter / lead-runner average (hold).
+            // Only a result made by THIS roll: an old server could stamp a
+            // bunt 'fielding' while an earlier play's result was still set.
+            const dp = state.pendingDpResult?.roll === state.lastRoll ? state.pendingDpResult : null;
+            if (!dp) return { side: fieldingSide, label: 'FIELD', color: 'blue', result: null };
+            // On a hold the roll decides only the batter: beat the throw
+            // (ties go to him) and he is on first with a hit. Every other
+            // rolled ground-ball play records an out.
+            const batterBeatHoldThrow = dp.choice === 'hold' && !(dp.defenseTotal > dp.offenseSpeed);
+            return {
+                side: fieldingSide, label: 'FIELD', color: 'blue',
+                result: batterBeatHoldThrow
+                    ? { text: 'INFIELD SINGLE', goodForMe: iAmBatting }
+                    : { text: dp.isDP ? 'DOUBLE PLAY' : 'GROUND OUT', goodForMe: !iAmBatting },
+                breakdown: throwBreakdown(dp, 'IF', `vs SPD ${dp.offenseSpeed}`),
+            };
+        }
+
+        case 'extra_base': {
+            // Outfield throw: d20 + OF (+10 G) vs the runner's target (speed + bonuses).
+            const eb = state.pendingExtraBaseResult;
+            if (!eb) return { side: fieldingSide, label: 'THROW', color: 'blue', result: null };
+            return {
+                side: fieldingSide, label: 'THROW', color: 'blue',
+                result: { text: eb.safe ? 'RUNNER SAFE' : 'RUNNER OUT', goodForMe: iAmBatting ? eb.safe : !eb.safe },
+                breakdown: throwBreakdown(eb, 'OF', `vs SPD ${eb.runnerSpeed}`),
+            };
+        }
+
+        case 'steal': {
+            // Catcher's throw: d20 + arm (+5 to third) (+10 G) vs runner speed.
+            const sr = state.pendingStealResult;
+            if (!sr) return { side: fieldingSide, label: 'CATCH', color: 'blue', result: null };
+            return {
+                side: fieldingSide, label: 'CATCH', color: 'blue',
+                result: { text: sr.safe ? 'STOLEN BASE' : 'CAUGHT STEALING', goodForMe: iAmBatting ? sr.safe : !sr.safe },
+                breakdown: throwBreakdown(sr, 'A', `vs SPD ${sr.runnerSpeed}`),
+            };
+        }
+
+        case 'bunt':
+            // One roll on the pitcher's chart, no modifiers. A popup holds
+            // the runners; anything else moves them up. The batter is out
+            // either way, which is what the tint reflects.
+            return {
+                side: battingSide, label: 'BUNT', color: 'green',
+                result: { text: state.lastOutcome === 'PU' ? 'BUNT POPUP' : 'SAC BUNT', goodForMe: !iAmBatting },
+            };
+    }
+}
+
+/** How long a mobile roll box flickers before it shows the real value. */
+const MOBILE_SPIN_MS = 600;
+/** How long the settled value (and its breakdown) then stays up before the
+ *  box reports completion. Completion unfreezes the board, and for a roll
+ *  that ends the at-bat the unfreeze is also what clears both boxes — with
+ *  no pause the real number would be on screen for a single frame. */
+const MOBILE_SETTLE_MS = 700;
+const MOBILE_ANIMATION_MS = MOBILE_SPIN_MS + MOBILE_SETTLE_MS;
+
+/** A roll freezes the board until its animation reports completion. If that
+ *  report never comes — a roll type no box or spinner draws, a spinner
+ *  unmounted or a box emptied mid-spin — nothing else would ever release the
+ *  freeze, so the board releases it itself this long after the roll: the
+ *  longest animation plus a margin for throttled timers. */
+const DICE_FREEZE_FAILSAFE_MS = Math.max(DICE_ANIMATION_MS, MOBILE_ANIMATION_MS) + 1000;
+
 /** Compact d20-roll readout in the mobile sidebar.
  *  Label → big roll → (equation → big total → vs) when a breakdown is present;
  *  swing/bunt skip the breakdown rows. While spinning, only the big roll
  *  number flickers — the equation/total/vs stay hidden so the user doesn't
  *  see stale calc lines next to a still-rolling value.
- *  Calls onSpinComplete after the flicker so the parent's diceAnimating
- *  state clears (the role the desktop SVG DiceSpinner plays). */
+ *  Calls onSpinComplete once the settled value has been held for
+ *  MOBILE_SETTLE_MS, so the parent's diceAnimating state clears (the role
+ *  the desktop SVG DiceSpinner plays). */
 function MobileRollBox({ roll, onSpinComplete }: {
     roll: SideRoll | null;
     onSpinComplete?: () => void;
 }) {
     const [spinning, setSpinning] = useState(false);
     const [display, setDisplay] = useState<number | null>(null);
-    const lastKeyRef = useRef<string | null>(null);
+    const onCompleteRef = useRef(onSpinComplete);
+    onCompleteRef.current = onSpinComplete;
+    // Keyed on the roll's triggerKey alone, with no "already spun" guard:
+    // every run owns its timers, so a cleanup followed by a re-run for the
+    // same roll starts the spin over instead of leaving it cancelled (the
+    // board is frozen until onSpinComplete runs). A box that is emptied
+    // mid-spin never completes; GameBoard's freeze failsafe covers that.
+    const triggerKey = roll?.triggerKey ?? null;
     useEffect(() => {
-        if (!roll) { setDisplay(null); lastKeyRef.current = null; return; }
-        if (roll.triggerKey === lastKeyRef.current) {
-            setDisplay(roll.roll);
-            return;
-        }
-        lastKeyRef.current = roll.triggerKey;
+        if (!roll) { setDisplay(null); setSpinning(false); return; }
         setSpinning(true);
         // Mobile sound parity with desktop's DiceSpinner. Without this,
         // mobile users heard nothing on rolls — DiceSpinner is not mounted
         // on mobile, so its own playSound call never fired.
         playSound('dice-roll');
         const interval = setInterval(() => setDisplay(1 + Math.floor(Math.random() * 20)), 60);
-        const timeout = setTimeout(() => {
+        const settle = setTimeout(() => {
             clearInterval(interval);
             setSpinning(false);
             setDisplay(roll.roll);
-            onSpinComplete?.();
-        }, 600);
-        return () => { clearInterval(interval); clearTimeout(timeout); };
-    }, [roll, onSpinComplete]);
+        }, MOBILE_SPIN_MS);
+        const done = setTimeout(() => onCompleteRef.current?.(), MOBILE_ANIMATION_MS);
+        return () => { clearInterval(interval); clearTimeout(settle); clearTimeout(done); };
+    }, [triggerKey]); // eslint-disable-line react-hooks/exhaustive-deps
     if (!roll) return <div className="gb-m-sb-roll empty"/>;
     const showBreakdown = !spinning && !!roll.breakdown;
     return (
@@ -271,7 +458,7 @@ function MobileResultBox({ advLabel, advKind, result }: {
  *  and icons line. Highlights gold when this team's pitcher is currently
  *  on the mound (their team is fielding). */
 function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, onHover, onLeave }: {
-    team: import('../../engine/gameEngine').TeamState;
+    team: TeamState;
     isFielding: boolean;
     displayInning: number;
     displayIcon20Used: boolean;
@@ -279,11 +466,7 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     onLeave: () => void;
 }) {
     const pitcher = team.pitcher;
-    const cardIp = pitcher.ip || 0;
-    const runs = team.pitcherStats?.[pitcher.cardId]?.r || 0;
-    const cyBonus = team.cyBonusInnings || 0;
-    const effIp = Math.max(0, cardIp - Math.floor(runs / 3) + cyBonus);
-    const curInn = displayInning - (team.pitcherEntryInning || 1) + 1;
+    const { effectiveIp: effIp, inningsPitching: curInn } = getPitcherFatigue(team, displayInning);
     const icons = buildIconItems(pitcher, team, isFielding, displayIcon20Used);
     const shortName = pitcher.name.includes(' ')
         ? pitcher.name.slice(pitcher.name.lastIndexOf(' ') + 1)
@@ -305,7 +488,19 @@ function SidebarPitcher({ team, isFielding, displayInning, displayIcon20Used, on
     );
 }
 
-export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onNextSeriesGame, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
+/** Guard in front of the board proper. GameBoardInner reads both lineups
+ *  unconditionally and calls ~40 hooks, so the "state isn't a full play
+ *  state yet" case has to be decided here, in a component with no hooks of
+ *  its own — an early return inside the board would change its hook count
+ *  between renders the moment a partial state is followed by a full one. */
+export default function GameBoard(props: Props) {
+    if (!props.state.awayTeam?.lineup || !props.state.homeTeam?.lineup) {
+        return <div className="game-board-wrap" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8aade0' }}>Loading game state...</div>;
+    }
+    return <GameBoardInner {...props} />;
+}
+
+function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onNextSeriesGame, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
     const [hoveredPlayer, setHoveredPlayer] = useState<PlayerSlot | null>(null);
     const [showAwayBullpen, setShowAwayBullpen] = useState(false);
     const [showHomeBullpen, setShowHomeBullpen] = useState(false);
@@ -367,21 +562,12 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
         setDiceAnimating(false);
     }, []);
 
-    if (!state.awayTeam?.lineup || !state.homeTeam?.lineup) {
-        return <div className="game-board-wrap" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#8aade0' }}>Loading game state...</div>;
-    }
-
     const batter = getCurrentBatter(state);
     const pitcher = getCurrentPitcher(state);
     const battingTeam = state.halfInning === 'top' ? state.awayTeam : state.homeTeam;
     const fieldingTeam = state.halfInning === 'top' ? state.homeTeam : state.awayTeam;
     const iAmBatting = (state.halfInning === 'top' && myRole === 'away') || (state.halfInning === 'bottom' && myRole === 'home');
 
-    const outcomeNames: Record<string, string> = {
-        SO: 'STRIKEOUT', GB: 'GROUND OUT', FB: 'FLY OUT', PU: 'POPUP',
-        W: 'WALK', S: 'SINGLE', SPlus: 'SINGLE+', DB: 'DOUBLE', TR: 'TRIPLE', HR: 'HOME RUN!',
-        SAC: 'SAC BUNT', IBB: 'INTENTIONAL WALK',
-    };
     const innings = Array.from({ length: Math.max(9, state.inning) }, (_, i) => i + 1);
 
     const handlePlayerHover = (player: PlayerSlot, _e: React.MouseEvent) => {
@@ -390,16 +576,17 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
     };
     const handlePlayerLeave = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoveredPlayer(null); };
 
-    // Series-fatigue ipPenalty (set on the player at init for relievers/closers
-    // who pitched in consecutive prior series games) reduces the card's base IP.
-    const cardIp = Math.max(0, (pitcher.ip || 0) - ((pitcher as any).ipPenalty || 0));
-    const pitcherRuns = fieldingTeam.pitcherStats?.[pitcher.cardId]?.r || 0;
-    const cyBonus = fieldingTeam.cyBonusInnings || 0;
-    const effectiveIp = Math.max(0, cardIp - Math.floor(pitcherRuns / 3) + cyBonus);
-    const inningsPitching = state.inning - (fieldingTeam.pitcherEntryInning || 1) + 1;
-    const fatigueActive = inningsPitching > effectiveIp;
-    const fatiguePenalty = Math.max(0, inningsPitching - effectiveIp);
     const hasRunners = !!(state.bases.first || state.bases.second || state.bases.third);
+
+    // The matchup the last pitch was thrown in. The desktop dice panel keeps
+    // drawing the pitch (equation, "vs OB", advantage) next to the swing, but
+    // the swing's own state update has usually moved on: the server advances
+    // the batter with it and, on a third out, flips the half-inning — so the
+    // live batter, pitcher and batting side then belong to the NEXT at-bat.
+    const pitchMatchupRef = useRef<{
+        pitchRoll: number; pitchTotal: number;
+        control: number; onBase: number; iAmBatting: boolean;
+    } | null>(null);
 
     // Roll detection + freeze logic (ref-based to avoid useEffect timing race)
     const rollKey = state.rollSequence !== undefined
@@ -407,12 +594,28 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
         : `${state.lastRollType}-${state.lastRoll}-${state.inning}-${state.halfInning}-${state.outs}-${battingTeam.currentBatterIndex}`;
     if (state.lastRoll && rollKey !== prevRollKeyRef.current) {
         prevRollKeyRef.current = rollKey;
+        if (state.lastRollType === 'pitch') {
+            // A pitch never ends the at-bat, so this is the one moment the
+            // live batter, pitcher and half are guaranteed to be the pitch's.
+            pitchMatchupRef.current = {
+                pitchRoll: state.lastPitchRoll, pitchTotal: state.lastPitchTotal,
+                control: pitcher.control || 0, onBase: batter.onBase, iAmBatting,
+            };
+        }
         if (!animatingRef.current) {
             animatingRef.current = true;
             setDiceAnimating(true);
             // frozenRef keeps its current (old) values — this is the freeze point
         }
     }
+    // Release the freeze ourselves if the animation never reports back (see
+    // DICE_FREEZE_FAILSAFE_MS). Restarted by every new roll, so it cannot
+    // cut a running animation short.
+    useEffect(() => {
+        if (!diceAnimating) return;
+        const timer = setTimeout(handleDiceComplete, DICE_FREEZE_FAILSAFE_MS);
+        return () => clearTimeout(timer);
+    }, [diceAnimating, rollKey, handleDiceComplete]);
 
     // Track whether the pitch has rolled within the current at-bat. Drives
     // the advantage-indicator state machine: AWAITING PITCH (default) →
@@ -519,7 +722,7 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
         setDisplayPersistedResult(persistedResult);
     }, [diceAnimating, pitchThisAtBat, persistedResult]);
 
-    // Track the halfInning we observed at the LAST roll routing. The server
+    // Track the halfInning as of the previous state update. The server
     // can flip halfInning in the same state update as the roll that caused
     // the 3rd out (a swing strikeout, a DP that's the 3rd out, a throw-out
     // at home, a caught-stealing, etc.) — by the time this effect runs,
@@ -530,18 +733,10 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
     const prevHalfInningRef = useRef(state.halfInning);
 
     // Route the latest roll into the per-side sidebar boxes (mobile only;
-    // SVG layout doesn't read these). Pitch/fielding/extra-base/steal go
-    // to the fielding team; swing/bunt go to the batting team.
-    //
-    // Each roll carries a `breakdown` (equation + total + vs) describing the
-    // server-side math behind it. For pitch we have full granularity (control,
-    // fatigue, icon mod). For fielding/throw/catch we recover the bonus stack
-    // from the pending result's defenseTotal − roll. Swing and bunt skip the
-    // breakdown — they're raw chart rolls with no modifiers, so just the
-    // number is shown.
+    // SVG layout doesn't read these). describeRoll decides the side, the
+    // box contents and the outcome line for every roll type.
     useEffect(() => {
         if (state.lastRoll == null || !state.lastRollType) return;
-        const t = state.lastRollType;
 
         // Determine the halfInning AT THE TIME OF THE ROLL. Half-flips happen
         // atomically with the roll that caused the 3rd out, so if we see a
@@ -553,88 +748,15 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
             : state.halfInning;
         prevHalfInningRef.current = state.halfInning;
 
-        const fieldingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'home' : 'away';
-        const battingSide: 'home' | 'away' = halfInningAtRoll === 'top' ? 'away' : 'home';
-        const fieldingTeamObj = halfInningAtRoll === 'top' ? state.homeTeam : state.awayTeam;
-        const battingTeamObj = halfInningAtRoll === 'top' ? state.awayTeam : state.homeTeam;
-        const curBatter = battingTeamObj.lineup[battingTeamObj.currentBatterIndex];
-        let side: 'home' | 'away' | null = null;
-        let label = '';
-        let color: SideRoll['color'] = 'gold';
-        let breakdown: SideRoll['breakdown'] | undefined;
-
-        if (t === 'pitch') {
-            side = fieldingSide; label = 'PITCH'; color = 'red';
-            const ctrl = fieldingTeamObj.pitcher.control || 0;
-            const fat = state.fatiguePenalty || 0;
-            const iconMod = state.lastPitchControlMod || 0;
-            const total = state.lastPitchTotal || state.lastRoll;
-            // "+ 6(C) − 1(F) + 3(20)" — only include non-zero terms
-            const parts: string[] = [`+ ${ctrl}(C)`];
-            if (fat > 0) parts.push(`− ${fat}(F)`);
-            if (iconMod > 0) parts.push(`+ ${iconMod}(20)`);
-            breakdown = {
-                equation: parts.join(' '),
-                total,
-                vs: curBatter ? `vs OB ${curBatter.onBase}` : undefined,
-            };
-        } else if (t === 'swing') {
-            side = battingSide; label = 'SWING'; color = 'green';
-            // Swing has no math — just the number.
-        } else if (t === 'fielding') {
-            // GB DP roll: d20 + IF (+10 G if used) vs batter speed.
-            side = fieldingSide; label = 'FIELD'; color = 'blue';
-            const dp = state.pendingDpResult;
-            if (dp) {
-                const gBonus = dp.goldGloveUsed ? 10 : 0;
-                const ifField = dp.defenseTotal - dp.roll - gBonus;
-                const parts: string[] = [`+ ${ifField}(IF)`];
-                if (gBonus) parts.push(`+ ${gBonus}(G)`);
-                breakdown = {
-                    equation: parts.join(' '),
-                    total: dp.defenseTotal,
-                    vs: `vs SPD ${dp.offenseSpeed}`,
-                };
-            }
-        } else if (t === 'extra_base') {
-            // OF throw: d20 + OF (+10 G if used) vs runner target (speed + bonuses).
-            side = fieldingSide; label = 'THROW'; color = 'blue';
-            const eb = state.pendingExtraBaseResult;
-            if (eb) {
-                const gBonus = eb.goldGloveUsed ? 10 : 0;
-                const ofField = eb.defenseTotal - eb.roll - gBonus;
-                const parts: string[] = [`+ ${ofField}(OF)`];
-                if (gBonus) parts.push(`+ ${gBonus}(G)`);
-                breakdown = {
-                    equation: parts.join(' '),
-                    total: eb.defenseTotal,
-                    vs: `vs SPD ${eb.runnerSpeed}`,
-                };
-            }
-        } else if (t.startsWith('steal')) {
-            // Catcher throw: d20 + arm (+5 if to 3rd) (+10 G if used) vs runner speed.
-            side = fieldingSide; label = 'CATCH'; color = 'blue';
-            const sr = state.pendingStealResult;
-            if (sr) {
-                const gBonus = sr.goldGloveUsed ? 10 : 0;
-                const armWithBonus = sr.defenseTotal - sr.roll - gBonus;
-                const parts: string[] = [`+ ${armWithBonus}(A)`];
-                if (gBonus) parts.push(`+ ${gBonus}(G)`);
-                breakdown = {
-                    equation: parts.join(' '),
-                    total: sr.defenseTotal,
-                    vs: `vs SPD ${sr.runnerSpeed}`,
-                };
-            }
-        } else if (t === 'bunt') {
-            // Single chart roll on pitcher's chart — no modifier math.
-            side = battingSide; label = 'BUNT'; color = 'green';
-        }
-        if (!side) return;
-        const next: SideRoll = { label, roll: state.lastRoll, color, triggerKey: rollKey, breakdown };
-        if (side === myRole) setMyRoll(next);
+        const readout = describeRoll(state, halfInningAtRoll, myRole);
+        if (!readout) return;
+        const next: SideRoll = {
+            label: readout.label, roll: state.lastRoll, color: readout.color,
+            triggerKey: rollKey, breakdown: readout.breakdown,
+        };
+        if (readout.side === myRole) setMyRoll(next);
         else setOppRoll(next);
-        if (t === 'pitch') {
+        if (state.lastRollType === 'pitch') {
             // Pitch landed: flip the advantage indicator from AWAITING PITCH
             // to PITCHER/BATTER ADV (gated on pitchThisAtBat below), and clear
             // any stale persistedResult from the previous at-bat so the
@@ -642,74 +764,42 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
             setPitchThisAtBat(true);
             setPersistedResult(null);
         }
-
-        // Capture this roll's outcome into persistedResult (the bottom line
-        // of the advantage box). Persists across at-bats, replaced by the
-        // next swing/fielding result, cleared on half-inning flip. Use
-        // halfInningAtRoll-based iAmBatting so 3rd-out plays attribute the
-        // good-for-me tint to the correct side.
-        const iAmBattingAtRoll = (halfInningAtRoll === 'top' && myRole === 'away')
-            || (halfInningAtRoll === 'bottom' && myRole === 'home');
-        let resultText: string | null = null;
-        let resultGood = false;
-
-        if (t === 'swing' && state.lastOutcome) {
-            // GB outcomes get refined by the subsequent fielding decision —
-            // start with a generic label that the 'fielding' case below
-            // (when GB_DECISION lands) overwrites. Non-GB outcomes are
-            // final.
-            if (state.lastOutcome === 'GB') {
-                resultText = 'GROUND BALL';
-            } else {
-                resultText = outcomeNames[state.lastOutcome] || state.lastOutcome.toUpperCase();
-            }
-            // For the swing's result tint: the chart owner won the matchup,
-            // and the chart's outcome is what happened. Tint by whether the
-            // OUTCOME helps me (e.g., HR for me as the batter is good even
-            // though pitcher had advantage in that matchup).
-            const outOutcomes = ['SO', 'GB', 'FB', 'PU'];
-            const isOut = outOutcomes.includes(state.lastOutcome);
-            resultGood = iAmBattingAtRoll ? !isOut : isOut;
-        } else if (t === 'fielding') {
-            const dp = state.pendingDpResult;
-            if (dp) {
-                if (dp.choice === 'dp') resultText = dp.isDP ? 'DOUBLE PLAY' : 'GROUND OUT';
-                else if (dp.choice === 'force_home') resultText = 'FORCE OUT AT HOME';
-                else if (dp.choice === 'hold') resultText = 'GROUND OUT';
-                else resultText = 'GROUND OUT';
-                // Out for the batter / runner — good for fielding side.
-                resultGood = !iAmBattingAtRoll;
-            }
-        } else if (t === 'extra_base') {
-            const eb = state.pendingExtraBaseResult;
-            if (eb) {
-                resultText = eb.safe ? 'RUNNER SAFE' : 'RUNNER OUT';
-                resultGood = iAmBattingAtRoll ? eb.safe : !eb.safe;
-            }
-        } else if (t.startsWith('steal')) {
-            const sr = state.pendingStealResult;
-            if (sr) {
-                resultText = sr.safe ? 'STOLEN BASE' : 'CAUGHT STEALING';
-                resultGood = iAmBattingAtRoll ? sr.safe : !sr.safe;
-            }
-        } else if (t === 'bunt') {
-            // Bunt resolves on the pitcher's chart. PU = popup, runners
-            // hold; anything else = sacrifice successful.
-            if (state.lastOutcome === 'PU') resultText = 'BUNT POPUP';
-            else resultText = 'SAC BUNT';
-            // Either way the batter is out; good for fielding side.
-            resultGood = !iAmBattingAtRoll;
-        }
-
-        if (resultText) {
-            setPersistedResult({ text: resultText, goodForMe: resultGood });
-        }
+        // The outcome line persists across at-bats, is replaced by the next
+        // play's result, and is cleared on a half-inning flip.
+        if (readout.result) setPersistedResult(readout.result);
         // rollKey is the only dep that matters here — it bumps on every
         // new roll. Other values referenced inside (state.lastPitchTotal,
         // pending* results, team objects) come from the same state update
         // so they're already current at this point. Including them would
         // force re-runs on every render for no benefit.
     }, [rollKey, myRole]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // An icon changes the outcome without a new roll (K turns a hit into a
+    // strikeout; S and HR upgrade one), so the outcome line has to follow
+    // iconChangeSequence as well as rollKey. Sits between the half-clear
+    // effect and the prevHalfInningRef sync for the same reason the routing
+    // effect does: a K for the third out flips the half in this very update,
+    // and the line describes — and is tinted for — the half that just ended.
+    const iconSeqForResultRef = useRef(state.iconChangeSequence ?? 0);
+    useEffect(() => {
+        const seq = state.iconChangeSequence ?? 0;
+        if (seq === iconSeqForResultRef.current) return;
+        iconSeqForResultRef.current = seq;
+        if (!state.lastOutcome) return;
+        const iWasBatting = (prevHalfInningRef.current === 'top') === (myRole === 'away');
+        setPersistedResult(describeOutcome(state.lastOutcome, iWasBatting));
+    }, [state.iconChangeSequence]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // prevHalfInningRef has to follow EVERY half change, not only the ones
+    // that arrive with a roll: a K icon or a declined icon prompt can make
+    // the third out with no new roll, and the next half's first pitch would
+    // otherwise look like a roll that straddles a flip and be attributed to
+    // the half before it. Declared after the routing effect, which must
+    // still read the pre-flip half for the update that does the flipping.
+    useEffect(() => {
+        prevHalfInningRef.current = state.halfInning;
+    }, [state.halfInning]);
+
     // Icon-change soft freeze: when iconChangeSequence increments, freeze the
     // lineup/state for ~700ms so the user sees the icon-driven change before
     // the highlight jumps to the next batter. No dice re-spin.
@@ -758,14 +848,13 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
     // Sound effects — all gated behind !diceAnimating so sounds play after dice settles
     const prevOutcomeRef = useRef(state.lastOutcome);
     // Use content-based keys to avoid re-triggering on new object references
-    const dpKey = (d: any) => d ? `${d.choice}-${d.roll}-${d.isDP}` : '';
-    const ebKey = (e: any) => e ? `${e.runnerId}-${e.roll}-${e.safe}` : '';
-    const stKey = (s: any) => s ? `${s.runnerId}-${s.roll}-${s.safe}` : '';
+    const dpKey = (d: GameState['pendingDpResult']) => d ? `${d.choice}-${d.roll}-${d.isDP}` : '';
+    const ebKey = (e: GameState['pendingExtraBaseResult']) => e ? `${e.runnerId}-${e.roll}-${e.safe}` : '';
+    const stKey = (s: GameState['pendingStealResult']) => s ? `${s.runnerId}-${s.roll}-${s.safe}` : '';
     const prevDpKeyRef = useRef(dpKey(state.pendingDpResult));
     const prevEbKeyRef = useRef(ebKey(state.pendingExtraBaseResult));
     const prevStealKeyRef = useRef(stKey(state.pendingStealResult));
     const prevTotalRunsRef = useRef(state.score.home + state.score.away);
-    const prevGameLogLenRef = useRef(state.gameLog?.length || 0);
     const prevRunIpLossRef = useRef<{ pitcherId: string; loss: number }>({
         pitcherId: pitcher.cardId,
         loss: Math.floor((fieldingTeam.pitcherStats?.[pitcher.cardId]?.r || 0) / 3),
@@ -823,8 +912,6 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
             playSound(state.pendingStealResult.safe ? 'safe' : 'out');
         }
         prevStealKeyRef.current = curStKey;
-
-        prevGameLogLenRef.current = state.gameLog?.length || 0;
 
         // Rack-discipline sound — every 3 runs allowed by current pitcher (-1 effective IP)
         const curRuns = fieldingTeam.pitcherStats?.[pitcher.cardId]?.r || 0;
@@ -889,14 +976,10 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
     const displayBatter = displayTeam.lineup[displayTeam.currentBatterIndex] || batter;
     const displayPitcher = displayFieldingTeam.pitcher || pitcher;
     // Frozen IP/fatigue display — uses frozen fielding team and inning
-    const dPitcher = displayPitcher;
-    const dCardIp = Math.max(0, (dPitcher.ip || 0) - ((dPitcher as any).ipPenalty || 0));
-    const dPitcherRuns = displayFieldingTeam.pitcherStats?.[dPitcher.cardId]?.r || 0;
-    const dCyBonus = displayFieldingTeam.cyBonusInnings || 0;
-    const dEffectiveIp = Math.max(0, dCardIp - Math.floor(dPitcherRuns / 3) + dCyBonus);
-    const dInningsPitching = displayInning - (displayFieldingTeam.pitcherEntryInning || 1) + 1;
+    const {
+        effectiveIp: dEffectiveIp, inningsPitching: dInningsPitching, penalty: dFatiguePenalty,
+    } = getPitcherFatigue(displayFieldingTeam, displayInning);
     const dFatigueActive = dInningsPitching > dEffectiveIp;
-    const dFatiguePenalty = Math.max(0, dInningsPitching - dEffectiveIp);
     const animTargets = new Set(runnerAnims.map(a => a.toBase));
     const animSources = new Set(runnerAnims.map(a => a.fromBase));
     const getRunner = (base: 'first' | 'second' | 'third'): PlayerSlot | null => {
@@ -910,8 +993,19 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
     const runner2 = getRunner('second');
     const runner3 = getRunner('third');
 
-
-
+    // Matchup for the dice panel's pitch readout: the one captured with the
+    // pitch while the panel is still showing that pitch (see
+    // pitchMatchupRef), otherwise live state (first render after a reload).
+    const pitchMatchup = pitchMatchupRef.current;
+    const dicePitch = (state.lastRollType === 'pitch' || state.lastRollType === 'swing')
+        && pitchMatchup
+        && pitchMatchup.pitchRoll === state.lastPitchRoll
+        && pitchMatchup.pitchTotal === state.lastPitchTotal
+        ? pitchMatchup
+        : { control: pitcher.control || 0, onBase: batter.onBase, iAmBatting };
+    // The mobile advantage indicator is held back until the dice settle, so
+    // it must be tinted for the half still on display, not the live one.
+    const iAmBattingOnDisplay = (displayHalfInning === 'top') === (myRole === 'away');
 
     if (isMobile) {
         return (
@@ -970,10 +1064,13 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                     </div>
                 )}
 
+                {/* Frozen teams and game-over flag, like every other value
+                    here: the per-inning cells read team.runsPerInning, and
+                    live teams would show a run before the dice settle. */}
                 <Scoreboard
                     layout="html"
-                    awayTeam={state.awayTeam}
-                    homeTeam={state.homeTeam}
+                    awayTeam={displayAwayTeam}
+                    homeTeam={displayHomeTeam}
                     awayName={awayName}
                     homeName={homeName}
                     innings={innings}
@@ -981,7 +1078,7 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                     displayHalfInning={displayHalfInning}
                     displayScore={displayScore}
                     displayOuts={displayOuts}
-                    isOver={state.isOver}
+                    isOver={displayIsOver}
                     onMenuClick={() => setMenuOpen(true)}
                 />
 
@@ -1033,7 +1130,7 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                                 onPlayerLeave={handlePlayerLeave}
                             />
                             {runnerAnims.map(anim => (
-                                <RunnerAnimOverlay key={`ra-${anim.cardId}`} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
+                                <RunnerAnimOverlay key={runnerAnimKey(anim)} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
                             ))}
                         </svg>
                     </div>
@@ -1078,7 +1175,7 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                             } else {
                                 const pitcherAdv = !!state.usedPitcherChart;
                                 advLabel = pitcherAdv ? 'PITCHER ADV' : 'BATTER ADV';
-                                advKind = (pitcherAdv === !iAmBatting) ? 'good' : 'bad';
+                                advKind = (pitcherAdv === !iAmBattingOnDisplay) ? 'good' : 'bad';
                             }
                             return (
                                 <MobileResultBox
@@ -1136,12 +1233,11 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                             state={state}
                             myRole={myRole}
                             isMyTurn={isMyTurn && !diceAnimating}
-                            iAmBatting={iAmBatting}
                             onAction={onAction}
                             battingTeam={battingTeam}
                             fieldingTeam={fieldingTeam}
                             hasRunners={hasRunners}
-                            outcomeNames={outcomeNames}
+                            outcomeNames={OUTCOME_NAMES}
                             onShowSubPanel={(tab) => setSubPanelTab(tab)}
                             onNextSeriesGame={onNextSeriesGame}
                             seriesStatus={seriesInfo
@@ -1222,10 +1318,12 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                     onExit={onExit}
                 />
 
-                {/* Centered scoreboard + outs */}
+                {/* Centered scoreboard + outs. Frozen teams and game-over
+                    flag: the per-inning cells read team.runsPerInning, and
+                    live teams would show a run before the dice settle. */}
                 <Scoreboard
-                    awayTeam={state.awayTeam}
-                    homeTeam={state.homeTeam}
+                    awayTeam={displayAwayTeam}
+                    homeTeam={displayHomeTeam}
                     awayName={awayName}
                     homeName={homeName}
                     innings={innings}
@@ -1233,7 +1331,7 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                     displayHalfInning={displayHalfInning}
                     displayScore={displayScore}
                     displayOuts={displayOuts}
-                    isOver={state.isOver}
+                    isOver={displayIsOver}
                 />
 
 
@@ -1297,7 +1395,7 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
 
                 {/* Animated runner overlay — CSS transition via foreignObject */}
                 {runnerAnims.map(anim => (
-                    <RunnerAnimOverlay key={`ra-${anim.cardId}`} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
+                    <RunnerAnimOverlay key={runnerAnimKey(anim)} anim={anim} baseCoords={BASE_COORDS} baseAnimMs={BASE_ANIM_MS} />
                 ))}
 
                 {/* ====== BOTTOM BAR (y=750..948) ====== */}
@@ -1313,12 +1411,11 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                     state={state}
                     myRole={myRole}
                     isMyTurn={isMyTurn && !diceAnimating}
-                    iAmBatting={iAmBatting}
                     onAction={onAction}
                     battingTeam={battingTeam}
                     fieldingTeam={fieldingTeam}
                     hasRunners={hasRunners}
-                    outcomeNames={outcomeNames}
+                    outcomeNames={OUTCOME_NAMES}
                     onShowSubPanel={(tab) => setSubPanelTab(tab)}
                     onNextSeriesGame={onNextSeriesGame}
                     seriesStatus={seriesInfo
@@ -1336,18 +1433,18 @@ export default function GameBoard({ state, myRole, isMyTurn, onAction, homeName,
                 {state.lastRoll && state.lastRollType && state.phase !== 'sp_roll' && (
                     <DiceSpinner
                         cx={1000} botY={BOT_Y}
-                        roll={state.lastRoll} rollType={state.lastRollType}
+                        roll={state.lastRoll} rollType={resolveRollType(state) ?? state.lastRollType}
                         triggerKey={rollKey}
                         onAnimationComplete={handleDiceComplete}
                         pitchRoll={state.lastPitchRoll}
-                        pitchControl={pitcher.control || 0}
+                        pitchControl={dicePitch.control}
                         fatiguePenalty={state.fatiguePenalty || 0}
                         controlModifier={state.lastPitchControlMod || 0}
                         pitchTotal={state.lastPitchTotal}
-                        batterOnBase={batter.onBase}
+                        batterOnBase={dicePitch.onBase}
                         usedPitcherChart={state.usedPitcherChart}
                         swingRoll={state.lastSwingRoll}
-                        iAmBatting={iAmBatting}
+                        iAmBatting={dicePitch.iAmBatting}
                     />
                 )}
 

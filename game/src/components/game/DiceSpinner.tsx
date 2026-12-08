@@ -1,11 +1,24 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { playSound } from '../../lib/sounds';
+import type { RollType } from '../../engine/gameEngine';
+import { BOT_H } from './gameBoardLayout';
+
+/** Header above the die for each roll type. */
+const ROLL_LABELS: Record<RollType, string> = {
+    sp: 'SP',
+    pitch: 'PITCH',
+    swing: 'SWING',
+    fielding: 'FIELDING',
+    extra_base: 'OF THROW',
+    steal: 'CATCHER THROW',
+    bunt: 'BUNT',
+};
 
 interface DiceSpinnerProps {
     cx: number;
     botY: number;
     roll: number | null;
-    rollType: string | null;
+    rollType: RollType | null;
     triggerKey: string;
     onAnimationComplete?: () => void;
     pitchRoll?: number;
@@ -18,14 +31,12 @@ interface DiceSpinnerProps {
     swingRoll?: number;
     /** True if this client is the batting team */
     iAmBatting?: boolean;
-    /** "svg" (default) renders inside the parent game-board SVG using the
-     *  cx/botY props as positioning anchors. "html" renders a compact flex
-     *  row of HTML elements (cx/botY ignored). */
-    layout?: 'svg' | 'html';
 }
 
 const SPIN_DURATION = 900;
 const SETTLE_PAUSE = 600;
+/** Time from a new roll arriving to onAnimationComplete. */
+export const DICE_ANIMATION_MS = SPIN_DURATION + SETTLE_PAUSE;
 
 function D20Hex({ x, y, r, value, color, spinning }: { x: number; y: number; r: number; value: number; color: string; spinning: boolean }) {
     // Regular hexagon (flat-top) — 6 points
@@ -62,43 +73,44 @@ export default function DiceSpinner({
     pitchRoll, pitchControl = 0, fatiguePenalty = 0, controlModifier = 0,
     pitchTotal, batterOnBase, usedPitcherChart, swingRoll,
     iAmBatting = false,
-    layout = 'svg',
 }: DiceSpinnerProps) {
     const [displayValue, setDisplayValue] = useState<number>(roll || 1);
     const [spinning, setSpinning] = useState(false);
     const [settled, setSettled] = useState(true);
-    const prevKeyRef = useRef('');
-    const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-    const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    // Read when the timer fires, so the effect below restarts for a new roll
+    // only — not because the parent handed over a new function.
+    const onCompleteRef = useRef(onAnimationComplete);
+    onCompleteRef.current = onAnimationComplete;
 
-    const cleanup = useCallback(() => {
-        if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
-        timersRef.current.forEach(t => clearTimeout(t));
-        timersRef.current = [];
-    }, []);
-
+    // The board stays frozen until onAnimationComplete runs, so a spin must
+    // never be cancelled without being started again. Each run owns its
+    // timers and its cleanup cancels exactly those; there is deliberately no
+    // "already spun this key" guard, because a cleanup followed by a re-run
+    // for the same roll (StrictMode's mount check, a remount) would then
+    // skip the restart and leave the completion cancelled for good.
     useEffect(() => {
-        if (!roll || triggerKey === prevKeyRef.current) return;
-        prevKeyRef.current = triggerKey;
-        cleanup();
+        if (!roll) return;
         setSpinning(true);
-        playSound('dice-roll');
         setSettled(false);
-        intervalRef.current = setInterval(() => {
+        playSound('dice-roll');
+        const flicker = setInterval(() => {
             setDisplayValue(Math.floor(Math.random() * 20) + 1);
         }, 50);
-        const t1 = setTimeout(() => {
-            if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
+        const settle = setTimeout(() => {
+            clearInterval(flicker);
             setDisplayValue(roll);
             setSettled(true);
         }, SPIN_DURATION);
-        const t2 = setTimeout(() => {
+        const done = setTimeout(() => {
             setSpinning(false);
-            onAnimationComplete?.();
-        }, SPIN_DURATION + SETTLE_PAUSE);
-        timersRef.current = [t1, t2];
-        return cleanup;
-    }, [triggerKey, roll, onAnimationComplete, cleanup]);
+            onCompleteRef.current?.();
+        }, DICE_ANIMATION_MS);
+        return () => {
+            clearInterval(flicker);
+            clearTimeout(settle);
+            clearTimeout(done);
+        };
+    }, [triggerKey, roll]);
 
     useEffect(() => {
         if (!spinning && roll) setDisplayValue(roll);
@@ -115,10 +127,20 @@ export default function DiceSpinner({
     // User-perspective colors: green = my action, red = opponent's action
     const pitchColor = iAmBatting ? '#e94560' : '#4ade80';  // pitcher's action: red if I'm batting, green if I'm pitching
     const swingColor = iAmBatting ? '#4ade80' : '#e94560';  // batter's action: green if I'm batting, red if I'm pitching
-    const rollColor = (type: string) =>
-        type === 'pitch' ? pitchColor : type === 'swing' ? swingColor : type === 'fielding' ? '#60a5fa' : '#d4a018';
+    // Pitch, swing and bunt belong to one side of the matchup; the defensive
+    // throws share the neutral fielding blue.
+    const rollColor = (type: RollType) => {
+        switch (type) {
+            case 'pitch': return pitchColor;
+            case 'swing': case 'bunt': return swingColor;
+            case 'fielding': case 'extra_base': case 'steal': return '#60a5fa';
+            default: return '#d4a018';
+        }
+    };
 
     const color = rollColor(rollType);
+    // A roll type this build doesn't know still gets a die and a readable header.
+    const label = ROLL_LABELS[rollType] ?? String(rollType).toUpperCase();
 
     // Advantage colors: green = good for this user, red = bad
     // Pitcher chart = pitcher advantage (good for fielding team)
@@ -131,52 +153,7 @@ export default function DiceSpinner({
 
     // Advantage bar: full width of dice section at bottom, solid color, white text
     const advH = 32;
-    const advY = botY + 178 - advH - 4; // 4px from bottom edge
-
-    // ============ HTML mobile mode ============
-    if (layout === 'html') {
-        const label = isPitch ? 'PITCH' : isSwing ? 'SWING' : rollType === 'fielding' ? 'FIELDING' : rollType.toUpperCase();
-        const dieClass = (c: string) => c === '#e94560' ? 'red' : c === '#4ade80' ? 'green' : c === '#60a5fa' ? 'blue' : 'gold';
-        return (
-            <div className="gb-m-dice-inner">
-                <div className="gb-m-dice-row">
-                    {showDual ? (
-                        <>
-                            <div className="gb-m-die-cell">
-                                <div className="gb-m-die-label" style={{ color: pitchColor }}>PITCH</div>
-                                <div className={`gb-m-die ${dieClass(pitchColor)}`}>{pitchRoll}</div>
-                            </div>
-                            <div className="gb-m-die-eq">
-                                <div>{buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, pitchTotal!)}</div>
-                                <div>vs OB {batterOnBase}</div>
-                            </div>
-                            <div className="gb-m-die-cell">
-                                <div className="gb-m-die-label" style={{ color: swingColor }}>SWING</div>
-                                <div className={`gb-m-die ${dieClass(swingColor)}`}>{swingRoll}</div>
-                            </div>
-                        </>
-                    ) : (
-                        <>
-                            <div className="gb-m-die-cell">
-                                <div className="gb-m-die-label" style={{ color }}>{label}</div>
-                                <div className={`gb-m-die ${dieClass(color)}${spinning && !settled ? ' spinning' : ''}`}>{displayValue}</div>
-                            </div>
-                            {isPitch && settled && !spinning && hasPitchData && (
-                                <div className="gb-m-die-eq">
-                                    <div>{buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, pitchTotal!)}</div>
-                                    <div>vs OB {batterOnBase}</div>
-                                </div>
-                            )}
-                        </>
-                    )}
-                </div>
-                {((isPitch && settled && !spinning && hasPitchData) || (isSwing && settled && !spinning)) && (
-                    <div className={`gb-m-die-adv ${advantageGreen ? 'green' : 'red'}`}>{advantageText}</div>
-                )}
-            </div>
-        );
-    }
-    // ============ END HTML mode ============
+    const advY = botY + BOT_H - advH - 4; // 4px from bottom edge
 
     // ======== DUAL PITCH + SWING LAYOUT (side by side) ========
     if (showDual) {
@@ -221,7 +198,6 @@ export default function DiceSpinner({
     const dieX = cx;
     const dieY = botY + 64;
     const dieR = 32;
-    const label = isPitch ? 'PITCH' : isSwing ? 'SWING' : rollType === 'fielding' ? 'FIELDING' : rollType!.toUpperCase();
 
     return (
         <g>
