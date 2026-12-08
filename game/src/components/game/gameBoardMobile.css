@@ -53,8 +53,14 @@
 /* ---------- Action bar (HTML mode) ----------
  * Bottom bar at the bottom of the mobile board. Dice + advantage
  * indicator moved out into the sidebar's per-side roll boxes; this
- * bar is now action buttons only, big tap targets, fixed height so
- * the layout doesn't jitter between phases. */
+ * bar is now action buttons only, big tap targets.
+ *
+ * Everything above it has a fixed or width-driven height (~545px on a
+ * 390px-wide phone), so the bar takes whatever the screen has left:
+ * ~120px in a Safari tab with its toolbars showing, ~250px installed to
+ * the Home Screen. A fixed 150px was cut off at the bottom in the tab and
+ * left a dead band under it when installed. The height depends on the
+ * screen only, never on the phase, so nothing shifts between phases. */
 
 .gb-m-action-bar {
     display: flex;
@@ -64,9 +70,11 @@
     border-top: 1.5px solid #d4a018;
     width: 100%;
     box-sizing: border-box;
-    flex-shrink: 0;
-    flex-grow: 0;
-    height: 150px;
+    flex: 1 1 150px;
+    min-height: 110px;
+    /* Clear the home indicator when the page runs edge to edge (only
+       non-zero with viewport-fit=cover). */
+    padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .gb-m-action-bar-actions {
@@ -324,7 +332,8 @@
    tiny buttons floating in a half-empty bar. */
 .gb-m-actions-main {
     flex: 1 1 0;
-    min-height: 0;
+    /* Main choices keep a thumb-sized row even in the shortest bar. */
+    min-height: 40px;
     display: grid;
     gap: 6px;
     /* Default fallback for 7+ buttons: 3 columns, auto rows, scrollable

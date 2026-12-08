@@ -1,6 +1,9 @@
 .game-page {
     width: 100vw;
     height: 100vh;
+    /* The visible height: in a Safari tab 100vh is the height with the
+       toolbars hidden, so the bottom of the board sat behind them. */
+    height: 100dvh;
     overflow: hidden;
     background: #030810;
     position: relative;
