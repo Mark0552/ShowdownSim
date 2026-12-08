@@ -1,3 +1,13 @@
+import { classifyLogEntry, type LogKind } from './GameLogOverlay';
+
+const KIND_COLOR: Partial<Record<LogKind, string>> = {
+    inning: '#d4a018',
+    icon: '#4ade80',
+    homer: '#e94560',
+    score: '#e94560',
+    out: '#ff6060',
+};
+
 interface Props {
     /** SVG coordinates for the foreignObject wrapper. */
     x?: number;
@@ -43,15 +53,9 @@ export default function GameLogFooter({
                     scrollbarWidth: 'thin', scrollbarColor: '#d4a01840 transparent',
                 }}>
                     {displayedGameLog.slice(-12).map((entry: string, i: number) => {
-                        const isInning = /^--- /.test(entry);
-                        const isIcon = /icon/i.test(entry);
-                        const isScore = /scores|homer|run/i.test(entry);
-                        const isOut = /strikeout|ground|fly|popup|Double Play|DP|caught|thrown out|Batter out|Force out/i.test(entry);
-                        let color = '#8aade0';
-                        if (isInning) color = '#d4a018';
-                        else if (isIcon) color = '#4ade80';
-                        else if (isScore) color = '#e94560';
-                        else if (isOut) color = '#ff6060';
+                        const kind = classifyLogEntry(entry);
+                        const isInning = kind === 'inning';
+                        const color = KIND_COLOR[kind] ?? '#8aade0';
                         return (
                             <div key={`gl-${i}`} style={{
                                 fontSize: isInning ? '11px' : '10px',

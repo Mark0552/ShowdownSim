@@ -1,0 +1,141 @@
+import { describe, expect, it, vi } from 'vitest';
+import { render } from '@testing-library/react';
+import GameLogOverlay, { classifyLogEntry, type LogKind } from './GameLogOverlay';
+import GameLogFooter from './GameLogFooter';
+import { toastType } from './GameToast';
+
+// Lines exactly as the server engine writes them.
+const SERVER_LINES: [string, LogKind][] = [
+    ['--- Top of 3 ---', 'inning'],
+    ['--- Bottom of 10 ---', 'inning'],
+
+    ['K icon used! Result changed to Strikeout', 'icon'],
+    ['HR icon used! Result upgraded to Home Run!', 'icon'],
+    ['S (Silver Slugger) icon! Single upgraded to Double', 'icon'],
+    ['20 icon: +3 control for this pitch', 'icon'],
+    ['Ichiro Suzuki steals third! (SB icon)', 'icon'],
+
+    ['Swing: 20 -> HOME RUN', 'homer'],
+    ['2-run homer!', 'homer'],
+    ['Solo home run!', 'homer'],
+
+    ['Runner scores from 3rd on groundout', 'score'],
+    ['Derek Jeter scores! Spd 20 vs d20(3)+OF(2)=5', 'score'],
+    ["Jorge Posada thrown out at 3rd, but Derek Jeter's run still scores!", 'score'],
+
+    ['Swing: 3 -> Strikeout', 'out'],
+    ['Swing: 7 -> Ground Ball', 'out'],
+    ['Swing: 9 -> Fly Ball', 'out'],
+    ['Swing: 2 -> Popup', 'out'],
+    ['Ground Ball — defense decides...', 'out'],
+    ['Double Play! d20(12) + IF(3) = 15 > Speed 12', 'out'],
+    ['DP avoided — batter safe. d20(2) + IF(3) = 5 <= Speed 12', 'out'],
+    ['Batter out at 1st. d20(15) + IF(3) = 18 > Avg Spd 14. Runners held.', 'out'],
+    ['Force out at home! Run prevented. Batter reaches 1st (FC).', 'out'],
+    ['Derek Jeter caught stealing! Spd 15 vs d20(14)+Arm(4)=18', 'out'],
+    ['Derek Jeter thrown out! Target 20 vs d20(18)+OF(4)=22', 'out'],
+    ['Bunt popped up — runners hold.', 'out'],
+
+    ['Swing: 12 -> Single', 'hit'],
+    ['Swing: 13 -> Single+', 'hit'],
+    ['Swing: 16 -> Double', 'hit'],
+    ['Swing: 18 -> Triple', 'hit'],
+
+    ['Derek Jeter steals second! Spd 15 vs d20(3)+Arm(4)=7', 'play'],
+    ['Batter safe at 1st! d20(2) + IF(3) = 5 <= Avg Spd 14. Runners held.', 'play'],
+    ['Runner on 2nd advances to 3rd', 'play'],
+    ['Walk-off! Home team wins!', 'play'],
+
+    ['Ruben Sierra pinch-hits for Tony Clark', 'sub'],
+    ['Homer Bush pinch-runs for Jason Giambi at first', 'sub'],
+    ['Mariano Rivera replaces Mike Mussina on the mound', 'sub'],
+
+    ['Swing: 15 -> Walk', 'other'],
+    ['Pitch: 12 + 4 = 16 vs OB 10 -> Runelvys Hernandez\'s chart', 'other'],
+    ['Derek Jeter vs Runelvys Hernandez', 'other'],
+    ['Sacrifice successful — runners advance.', 'other'],
+    ['Runner on 3rd held — 3rd out', 'other'],
+    ['Pinch runner not on bench', 'other'],
+    ["Starter can't be removed before inning 5 (unless 10+ runs scored)", 'other'],
+    ['Derek Jeter attempts to steal second!', 'other'],
+    ['Game Over! Home team wins 5-3', 'other'],
+];
+
+describe('classifyLogEntry', () => {
+    it.each(SERVER_LINES)('%s -> %s', (line, kind) => {
+        expect(classifyLogEntry(line)).toBe(kind);
+    });
+});
+
+describe('full game log', () => {
+    const classOf = (line: string) => {
+        const { container } = render(<GameLogOverlay gameLog={[line]} onClose={vi.fn()} />);
+        return container.querySelector('.game-log-entries > div')?.className;
+    };
+
+    it('does not colour a double play as a hit', () => {
+        expect(classOf('Double Play! d20(12) + IF(3) = 15 > Speed 12')).toBe('log-entry-out');
+        expect(classOf('Swing: 16 -> Double')).toBe('log-entry-hit');
+    });
+
+    it('colours home runs, runs and innings', () => {
+        expect(classOf('Swing: 20 -> HOME RUN')).toBe('log-entry-hr');
+        expect(classOf('Solo home run!')).toBe('log-entry-hr');
+        expect(classOf('Runner scores from third')).toBe('log-entry-hit');
+        expect(classOf('--- Top of 3 ---')).toBe('log-entry-inning');
+        expect(classOf('Derek Jeter vs Runelvys Hernandez')).toBe('log-entry');
+    });
+});
+
+describe('game log footer', () => {
+    const DEFAULT = 'rgb(138, 173, 224)';
+    const SCORE = 'rgb(233, 69, 96)';
+    const OUT = 'rgb(255, 96, 96)';
+
+    const colorOf = (line: string) => {
+        const { getByText, unmount } = render(
+            <svg><GameLogFooter displayedGameLog={[line]} onShowDiceRolls={vi.fn()} onShowFullLog={vi.fn()} /></svg>,
+        );
+        const color = getByText(line).style.color;
+        unmount();
+        return color;
+    };
+
+    it('does not colour "Runner" / "Runelvys" lines as runs', () => {
+        expect(colorOf('Runner on 2nd advances to 3rd')).toBe(DEFAULT);
+        expect(colorOf('Homer Bush pinch-runs for Jason Giambi at first')).toBe(DEFAULT);
+        expect(colorOf('Derek Jeter vs Runelvys Hernandez')).toBe(DEFAULT);
+        expect(colorOf('Batter safe at 1st! d20(2) + IF(3) = 5 <= Avg Spd 14. Runners held.')).toBe(DEFAULT);
+    });
+
+    it('colours outs as outs even when the line mentions runners', () => {
+        expect(colorOf('Batter out at 1st. d20(15) + IF(3) = 18 > Avg Spd 14. Runners held.')).toBe(OUT);
+        expect(colorOf('Force out at home! Run prevented. Batter reaches 1st (FC).')).toBe(OUT);
+    });
+
+    it('still colours real scoring plays', () => {
+        expect(colorOf('Runner scores from 3rd on groundout')).toBe(SCORE);
+        expect(colorOf('Swing: 20 -> HOME RUN')).toBe(SCORE);
+        expect(colorOf('2-run homer!')).toBe(SCORE);
+    });
+});
+
+describe('toast colour', () => {
+    it('marks results, actions and defensive decisions', () => {
+        expect(toastType('Double Play! d20(12) + IF(3) = 15 > Speed 12')).toBe('result');
+        expect(toastType('Runner scores from third')).toBe('result');
+        expect(toastType('Solo home run!')).toBe('result');
+        expect(toastType('Derek Jeter steals second! Spd 15 vs d20(3)+Arm(4)=7')).toBe('result');
+        expect(toastType('K icon used! Result changed to Strikeout')).toBe('action');
+        expect(toastType('Mariano Rivera replaces Mike Mussina on the mound')).toBe('action');
+        expect(toastType('Ground Ball — defense decides...')).toBe('opponent');
+        expect(toastType('Swing: 7 -> Ground Ball')).toBe('opponent');
+    });
+
+    it('keeps swing, matchup and inning lines neutral', () => {
+        expect(toastType('Swing: 3 -> Strikeout')).toBe('info');
+        expect(toastType('Swing: 20 -> HOME RUN')).toBe('info');
+        expect(toastType('Derek Jeter vs Runelvys Hernandez')).toBe('info');
+        expect(toastType('--- Top of 3 ---')).toBe('info');
+    });
+});
