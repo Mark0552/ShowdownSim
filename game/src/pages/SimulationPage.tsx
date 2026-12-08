@@ -12,6 +12,7 @@ import type { Card } from '../types/cards';
 import CardTooltip from '../components/cards/CardTooltip';
 import { hitterFinalToCard, pitcherFinalToCard } from '../components/cards/cardAdapters';
 import { fitPriceResiduals } from '../pricing/pricingRegression';
+import { fetchJson } from '../lib/fetchJson';
 import './SimulationPage.css';
 
 const BASE = import.meta.env.BASE_URL || '/';
@@ -24,14 +25,6 @@ interface ProgressMsg { type: 'progress'; phase: 'icons-on' | 'icons-off'; done:
 interface DoneMsg { type: 'done'; data: SimExportData; seed: string; elapsedMs: number }
 interface ErrorMsg { type: 'error'; message: string }
 type WorkerOut = ProgressMsg | DoneMsg | ErrorMsg;
-
-/** GET a JSON file. A failed response becomes an error that names the status,
- *  rather than a JSON parse failure on the body of an error page. */
-async function fetchJson<T>(url: string): Promise<T> {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
-    return res.json() as Promise<T>;
-}
 
 function sortRows<T extends Record<string, any>>(rows: T[], key: keyof T, dir: 'asc' | 'desc'): T[] {
     const mult = dir === 'desc' ? -1 : 1;
