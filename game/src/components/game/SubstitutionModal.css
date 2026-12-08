@@ -94,12 +94,13 @@
 .sm-player-meta { color: #8aade0; font-size: 11px; font-family: 'Consolas', monospace; }
 .sm-player-icons { color: #d4a018; font-weight: 600; }
 
-/* Lineup list */
+/* Lineup list — tall enough for all nine slots on desktop (at 280px the
+   ninth, often the batter selected by default, was cut off). */
 .sm-lineup-list {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    max-height: 280px;
+    max-height: 320px;
     overflow-y: auto;
 }
 
@@ -223,7 +224,9 @@
     bottom: -16px; /* offsets ModalFrame's mf-body-default 16px bottom padding */
     margin: 12px -18px -16px;
     padding: 10px 18px 14px;
-    background: linear-gradient(to bottom, rgba(10, 22, 40, 0), rgba(10, 22, 40, 0.97) 30%, rgba(10, 22, 40, 1) 100%);
+    /* Solid: a gradient starting transparent let the rule and the IN label
+       cut through the list rows scrolling underneath. */
+    background: #0a1628;
     border-top: 1px solid #1f4068;
     z-index: 1;
 }
@@ -239,32 +242,45 @@
     .sm-section-title { font-size: 11px; margin-bottom: 6px; }
     .sm-section-body { font-size: 12px; }
 
-    /* Shorter lists so the sticky footer doesn't shove sections off-screen.
-       The lists themselves still scroll internally — user can flick through
-       options without losing the Confirm button. */
-    .sm-player-list { max-height: 180px; }
-    .sm-lineup-list { max-height: 220px; }
+    /* No inner scrolling on the phone: a list scrolling inside the
+       scrolling modal body hid rows (the lineup slot selected by default
+       among them) and fought the body for the thumb. The body is the
+       only scroller; the sticky footer keeps Confirm in reach. */
+    .sm-player-list,
+    .sm-lineup-list { max-height: none; overflow-y: visible; }
 
-    /* Bigger tap targets — 32px minimum vertical hit area for thumb tapping. */
-    .sm-player-row { padding: 10px 12px; font-size: 12px; }
-    .sm-lineup-row { padding: 8px 12px; font-size: 12px; }
+    /* Thumb-sized rows (40px). */
+    .sm-player-row { padding: 10px 12px; font-size: 12px; min-height: 40px; }
+    .sm-lineup-row { padding: 10px 12px; font-size: 12px; min-height: 40px; }
     .sm-base-btn { padding: 12px 8px; font-size: 13px; }
 
-    /* Stack the preview-swap vertically — at narrow widths the side-by-side
-       layout (140px × 2 + arrow) doesn't fit cleanly, names truncate, and
-       the → looks like a stray arrow. Vertical reads better and lets us
-       use a ↓ arrow which is unambiguous. */
+    /* One line, "IN Ortiz → OUT Matheny": the stacked IN / ↓ / OUT
+       preview plus Confirm took about a quarter of the screen. Long names
+       end in an ellipsis instead of wrapping. */
     .sm-preview {
-        flex-direction: column;
-        gap: 4px;
-        padding: 6px 0;
+        gap: 8px;
+        padding: 2px 0;
         margin-bottom: 8px;
     }
-    .sm-preview-side { min-width: 0; }
+    .sm-preview-side {
+        flex: 1 1 0;
+        min-width: 0;
+        display: flex;
+        align-items: baseline;
+        justify-content: center;
+        gap: 6px;
+    }
+    .sm-preview-label { flex: 0 0 auto; font-size: 10px; }
+    .sm-preview-name {
+        margin-top: 0;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
     .sm-preview-arrow {
         font-size: 18px;
         line-height: 1;
-        transform: rotate(90deg);
     }
 
     /* Sticky-bottom Confirm — adjusted offsets to match ModalFrame's mobile
