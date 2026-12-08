@@ -231,13 +231,20 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const logs = [];
     let battingTeam = { ...state[battingSide] };
 
-    // 1. SB-icon advances first — those runners are auto-safe regardless of throw.
+    // Lift every runner who is going off his base before putting anyone
+    // down. On a double steal the trailing runner's target is the base the
+    // lead runner is leaving, so moving them one at a time lets whichever
+    // goes first overwrite (or later be cleared in place of) the other.
+    const caught = target && !safe ? target : null;
+    const going = [...sbTargets, ...stealTargets];
+    for (const t of going) bases[t.fromBase] = null;
+    for (const t of going) {
+        if (t !== caught) bases[t.toBase] = t.runnerId;
+    }
+
+    // 1. SB-icon runners are safe whatever the catcher does.
     for (const sbT of sbTargets) {
         battingTeam = recordIconUse(battingTeam, sbT.runnerId, 'SB');
-        if (bases[sbT.fromBase] === sbT.runnerId) {
-            bases[sbT.toBase] = bases[sbT.fromBase];
-            bases[sbT.fromBase] = null;
-        }
         logs.push(`SB icon used! ${sbT.runnerName} automatically reaches ${sbT.toBase}.`);
     }
 
@@ -248,14 +255,9 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     } : null;
     if (target) {
         if (safe) {
-            if (bases[target.fromBase] === target.runnerId) {
-                bases[target.toBase] = bases[target.fromBase];
-                bases[target.fromBase] = null;
-            }
             logs.push(`${target.runnerName} steals ${target.toBase}! Spd ${target.runnerSpeed} vs d20(${roll})+Arm(${armTotal})=${defenseTotal}`);
         } else {
             outs++;
-            bases[target.fromBase] = null;
             logs.push(`${target.runnerName} caught stealing! Spd ${target.runnerSpeed} vs d20(${roll})+Arm(${armTotal})=${defenseTotal}`);
             fieldingTeam = { ...fieldingTeam, outsRecordedByCurrentPitcher: (fieldingTeam.outsRecordedByCurrentPitcher || 0) + 1 };
         }
@@ -263,11 +265,7 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
 
     // 3. Other 'steal' targets (catcher didn't throw at them) reach safely.
     for (const other of otherStealTargets) {
-        if (bases[other.fromBase] === other.runnerId) {
-            bases[other.toBase] = bases[other.fromBase];
-            bases[other.fromBase] = null;
-            logs.push(`${other.runnerName} reaches ${other.toBase} on the throw.`);
-        }
+        logs.push(`${other.runnerName} reaches ${other.toBase} on the throw.`);
     }
 
     // 'stay' outcomes: do nothing.
