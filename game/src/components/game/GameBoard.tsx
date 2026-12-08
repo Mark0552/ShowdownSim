@@ -1104,7 +1104,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         onToggleBoxScore={() => setShowStats(s => !s)} onToggleLog={() => setShowFullLog(s => !s)}
                         onToggleDiceRolls={() => setShowDiceRolls(s => !s)} onExit={onExit} />
                 )}
-                <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} />
+                <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} myRole={myRole} />
                 {/* The log, dice-roll and box-score overlays read the frozen
                     log and teams, like the board behind them: live ones
                     would show a roll's result while its die is still
@@ -1565,7 +1565,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             </svg>
 
             {/* Toast notifications */}
-            <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} />
+            <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} myRole={myRole} />
 
             {/* Frozen log and teams, as on mobile: see there. */}
             {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}

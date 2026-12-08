@@ -321,12 +321,15 @@
         min-width: 0;
         max-width: 100%;
         box-sizing: border-box;
-        padding: 6px 14px;
+        padding: 6px 12px;
         border-width: 2px;
         border-radius: 8px;
-        font-size: 17px;
+        font-size: 16px;
         letter-spacing: 1px;
     }
+    /* The two newest only: a longer stack covered the strip and the
+       diamond for the whole three seconds. */
+    .game-toast:nth-last-child(n+3) { display: none; }
 
     /* A full-screen sheet, like ModalFrame's panels on a phone: a panel
        floating over the board left the action bar tappable around it.
