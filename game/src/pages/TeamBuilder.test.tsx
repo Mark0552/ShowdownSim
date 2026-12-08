@@ -76,6 +76,12 @@ function renderBuilder(setup: TeamAction[] = [], cards: Card[] = POOL) {
             if (!tile) throw new Error(`${name} is not in the catalog`);
             return tile;
         },
+        /** The lineup cell for a position label (C, 1B, ... DH). */
+        lineupSlot: (label: string) => {
+            const cell = all('.lineup-card').find(el => el.querySelector('.lineup-pos')?.textContent === label);
+            if (!cell) throw new Error(`no lineup slot labelled ${label}`);
+            return cell;
+        },
         /** Pick an option in the catalog's position/type dropdown. */
         filterPosition: (value: string) => fireEvent.change(one('.filter-bar select'), { target: { value } }),
         /** Names on the roster, by panel. */
@@ -105,6 +111,33 @@ function fakeDataTransfer() {
         dropEffect: 'none',
     };
 }
+
+describe('filling first base', () => {
+    const FIRST_BASEMAN = hitter('First Baseman', '1B', 200);
+    const SLUGGER = hitter('DH Slugger', 'DH', 400);
+    const OUTFIELDER = hitter('Outfielder', 'CF', 300);
+    const pool: Card[] = [OUTFIELDER, SLUGGER, FIRST_BASEMAN, ACE];
+
+    test('tapping the 1B slot offers every hitter, natural first basemen first', () => {
+        const { catalog, lineupSlot } = renderBuilder([], pool);
+        fireEvent.click(lineupSlot('1B'));
+        expect(catalog()).toEqual(['First Baseman', 'DH Slugger', 'Outfielder']);
+    });
+
+    test('a hitter without 1B on his card can be tapped into the slot, flagged out of position', () => {
+        const { catalogTile, lineupSlot, roster } = renderBuilder([], pool);
+        fireEvent.click(lineupSlot('1B'));
+        fireEvent.click(catalogTile('Outfielder'));
+        expect(roster().lineup).toEqual(['Outfielder']);
+        expect(lineupSlot('1B').textContent).toContain('OOP -1');
+    });
+
+    test('other field slots still list only hitters who play there', () => {
+        const { catalog, lineupSlot } = renderBuilder([], pool);
+        fireEvent.click(lineupSlot('CF'));
+        expect(catalog()).toEqual(['Outfielder']);
+    });
+});
 
 describe('filling the bench', () => {
     test('tapping the bench slot lists hitters only', () => {

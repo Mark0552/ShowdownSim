@@ -8,6 +8,7 @@ import type { SlotSelection } from '../components/roster/RosterPanel';
 import type { SavedLineup } from '../lib/lineups';
 import { createLineup, updateLineup } from '../lib/lineups';
 import { FilterState, DEFAULT_FILTERS, filterCards, getFilterOptions } from '../data/filters';
+import { canPlayPosition } from '../data/parsePosition';
 import FilterBar from '../components/catalog/FilterBar';
 import CardCatalog from '../components/catalog/CardCatalog';
 import RosterPanel from '../components/roster/RosterPanel';
@@ -66,12 +67,16 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
 
     const filterOptions = useMemo(() => getFilterOptions(cards), [cards]);
 
+    // Any hitter may play first base (at a fielding penalty if it isn't on
+    // his card), so the 1B slot offers every hitter, as dragging does.
+    const pickingFirstBase = activeSlot?.type === 'field' && activeSlot.filterPos === '1B';
+
     const effectiveFilters = useMemo(() => {
         if (!activeSlot) return filters;
         const f = { ...filters };
         if (activeSlot.type === 'field') {
             f.type = 'hitter';
-            f.position = activeSlot.filterPos;
+            f.position = activeSlot.filterPos === '1B' ? 'AllHitters' : activeSlot.filterPos;
         } else if (activeSlot.type === 'starter') {
             f.type = 'pitcher';
             f.position = 'Starter';
@@ -87,7 +92,14 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         return f;
     }, [filters, activeSlot]);
 
-    const filteredCards = useMemo(() => filterCards(cards, effectiveFilters), [cards, effectiveFilters]);
+    const filteredCards = useMemo(() => {
+        const result = filterCards(cards, effectiveFilters);
+        if (!pickingFirstBase) return result;
+        // Natural first basemen (no penalty) lead the list; the chosen sort
+        // still applies within each group.
+        const isNatural = (c: Card) => c.type === 'hitter' && canPlayPosition(c.positions, '1B');
+        return [...result.filter(isNatural), ...result.filter(c => !isNatural(c))];
+    }, [cards, effectiveFilters, pickingFirstBase]);
 
     const updateFilter = (key: keyof FilterState, value: string | number) => {
         setFilters(prev => ({ ...prev, [key]: value }));
@@ -168,7 +180,8 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     }, []);
 
     const slotLabel = activeSlot
-        ? activeSlot.type === 'field' ? `Picking for: ${activeSlot.filterPos}`
+        ? pickingFirstBase ? 'Picking for: 1B (any hitter; fielding penalty if not a 1B)'
+        : activeSlot.type === 'field' ? `Picking for: ${activeSlot.filterPos}`
         : activeSlot.type === 'starter' ? `Picking: ${activeSlot.slotKey.replace('-', ' ')}`
         : activeSlot.type === 'bullpen' ? 'Picking: Reliever / Closer'
         : 'Picking: Bench Player'
