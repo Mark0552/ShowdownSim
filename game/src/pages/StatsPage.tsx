@@ -17,8 +17,23 @@ import './StatsPage.css';
 
 interface Props {
     onBack: () => void;
-    /** Where an empty history points: the lobby. The button shows only when given. */
+    /** Where an empty history or career points: the lobby. The button shows only when given. */
     onPlay?: () => void;
+}
+
+/** The one empty state of the page, for Game History and both Career
+ *  tables alike: the message on the page itself, and the next step. */
+function StatsEmpty({ message, onPlay }: { message: string; onPlay?: () => void }) {
+    return (
+        <>
+            <p className="stats-empty">{message}</p>
+            {onPlay && (
+                <div className="stats-empty-action">
+                    <button className="stats-play-btn" onClick={onPlay}>Find a game</button>
+                </div>
+            )}
+        </>
+    );
 }
 
 type Tab = 'history' | 'career';
@@ -240,12 +255,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                     if (games.length === 0) {
                         return (
                             <div className="stats-history">
-                                <p className="stats-empty">No finished games yet.</p>
-                                {onPlay && (
-                                    <div className="stats-empty-action">
-                                        <button className="stats-play-btn" onClick={onPlay}>Find a game</button>
-                                    </div>
-                                )}
+                                <StatsEmpty message="No finished games yet." onPlay={onPlay} />
                             </div>
                         );
                     }
@@ -352,115 +362,118 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                             <button className={`stats-career-tab ${careerTab === 'pitchers' ? 'active' : ''}`} onClick={() => { setCareerTab('pitchers'); setSortKey('wins'); setSortDir('desc'); }}>Pitchers</button>
                         </div>
 
-                        {careerTab === 'hitters' && (
+                        {/* The empty message sits on the page, not in the table
+                            wrapper: on a phone that wrapper is an opaque slab
+                            behind the sticky player column. */}
+                        {careerTab === 'hitters' && sortedBatting.length === 0 && (
+                            <StatsEmpty message="No batting stats recorded yet." onPlay={onPlay} />
+                        )}
+                        {careerTab === 'hitters' && sortedBatting.length > 0 && (
                             <div className="career-table-wrap">
-                                {sortedBatting.length === 0 && <p className="stats-empty">No batting stats recorded yet.</p>}
-                                {sortedBatting.length > 0 && (
-                                    <table className="career-table">
-                                        <thead>
-                                            <tr>
-                                                <th>Player</th>
-                                                <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('pa')} onClick={() => handleSort('pa')}>PA{sortIndicator('pa')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('ab')} onClick={() => handleSort('ab')}>AB{sortIndicator('ab')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('db')} onClick={() => handleSort('db')}>2B{sortIndicator('db')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('tr')} onClick={() => handleSort('tr')}>3B{sortIndicator('tr')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('rbi')} onClick={() => handleSort('rbi')}>RBI{sortIndicator('rbi')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('sb')} onClick={() => handleSort('sb')}>SB{sortIndicator('sb')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('avg')} onClick={() => handleSort('avg')}>AVG{sortIndicator('avg')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('obp')} onClick={() => handleSort('obp')}>OBP{sortIndicator('obp')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('slg')} onClick={() => handleSort('slg')}>SLG{sortIndicator('slg')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('ops')} onClick={() => handleSort('ops')}>OPS{sortIndicator('ops')}</th>
+                                <table className="career-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Player</th>
+                                            <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('pa')} onClick={() => handleSort('pa')}>PA{sortIndicator('pa')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('ab')} onClick={() => handleSort('ab')}>AB{sortIndicator('ab')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('db')} onClick={() => handleSort('db')}>2B{sortIndicator('db')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('tr')} onClick={() => handleSort('tr')}>3B{sortIndicator('tr')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('rbi')} onClick={() => handleSort('rbi')}>RBI{sortIndicator('rbi')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('sb')} onClick={() => handleSort('sb')}>SB{sortIndicator('sb')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('avg')} onClick={() => handleSort('avg')}>AVG{sortIndicator('avg')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('obp')} onClick={() => handleSort('obp')}>OBP{sortIndicator('obp')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('slg')} onClick={() => handleSort('slg')}>SLG{sortIndicator('slg')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('ops')} onClick={() => handleSort('ops')}>OPS{sortIndicator('ops')}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {sortedBatting.map(s => (
+                                            <tr key={s.card_id}>
+                                                <td className="stats-player-name stats-card-hover"
+                                                    onMouseEnter={() => showCard(s.card_id)}
+                                                    onMouseLeave={leaveCard}
+                                                    onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
+                                                <td>{s.games}</td>
+                                                <td>{s.pa}</td>
+                                                <td>{s.ab}</td>
+                                                <td>{s.h}</td>
+                                                <td>{s.db}</td>
+                                                <td>{s.tr}</td>
+                                                <td>{s.hr}</td>
+                                                <td>{s.r}</td>
+                                                <td>{s.rbi}</td>
+                                                <td>{s.sb}</td>
+                                                <td>{s.bb}</td>
+                                                <td>{s.ibb}</td>
+                                                <td>{s.so}</td>
+                                                <td>{fmtAvg(s.h, s.ab)}</td>
+                                                <td>{fmtObp(s)}</td>
+                                                <td>{fmtSlg(s)}</td>
+                                                <td>{fmtOps(s)}</td>
                                             </tr>
-                                        </thead>
-                                        <tbody>
-                                            {sortedBatting.map(s => (
-                                                <tr key={s.card_id}>
-                                                    <td className="stats-player-name stats-card-hover"
-                                                        onMouseEnter={() => showCard(s.card_id)}
-                                                        onMouseLeave={leaveCard}
-                                                        onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
-                                                    <td>{s.games}</td>
-                                                    <td>{s.pa}</td>
-                                                    <td>{s.ab}</td>
-                                                    <td>{s.h}</td>
-                                                    <td>{s.db}</td>
-                                                    <td>{s.tr}</td>
-                                                    <td>{s.hr}</td>
-                                                    <td>{s.r}</td>
-                                                    <td>{s.rbi}</td>
-                                                    <td>{s.sb}</td>
-                                                    <td>{s.bb}</td>
-                                                    <td>{s.ibb}</td>
-                                                    <td>{s.so}</td>
-                                                    <td>{fmtAvg(s.h, s.ab)}</td>
-                                                    <td>{fmtObp(s)}</td>
-                                                    <td>{fmtSlg(s)}</td>
-                                                    <td>{fmtOps(s)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
                         )}
 
-                        {careerTab === 'pitchers' && (
+                        {careerTab === 'pitchers' && sortedPitching.length === 0 && (
+                            <StatsEmpty message="No pitching stats recorded yet." onPlay={onPlay} />
+                        )}
+                        {careerTab === 'pitchers' && sortedPitching.length > 0 && (
                             <div className="career-table-wrap">
-                                {sortedPitching.length === 0 && <p className="stats-empty">No pitching stats recorded yet.</p>}
-                                {sortedPitching.length > 0 && (
-                                    <table className="career-table">
-                                        <thead>
-                                            <tr>
-                                                <th>Player</th>
-                                                <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('wins')} onClick={() => handleSort('wins')}>W{sortIndicator('wins')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('losses')} onClick={() => handleSort('losses')}>L{sortIndicator('losses')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('saves')} onClick={() => handleSort('saves')}>SV{sortIndicator('saves')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('ip')} onClick={() => handleSort('ip')}>IP{sortIndicator('ip')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('bf')} onClick={() => handleSort('bf')}>BF{sortIndicator('bf')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('era')} onClick={() => handleSort('era')}>ERA{sortIndicator('era')}</th>
-                                                <th className="sortable" aria-sort={ariaSort('whip')} onClick={() => handleSort('whip')}>WHIP{sortIndicator('whip')}</th>
+                                <table className="career-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Player</th>
+                                            <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('wins')} onClick={() => handleSort('wins')}>W{sortIndicator('wins')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('losses')} onClick={() => handleSort('losses')}>L{sortIndicator('losses')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('saves')} onClick={() => handleSort('saves')}>SV{sortIndicator('saves')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('ip')} onClick={() => handleSort('ip')}>IP{sortIndicator('ip')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('bf')} onClick={() => handleSort('bf')}>BF{sortIndicator('bf')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('era')} onClick={() => handleSort('era')}>ERA{sortIndicator('era')}</th>
+                                            <th className="sortable" aria-sort={ariaSort('whip')} onClick={() => handleSort('whip')}>WHIP{sortIndicator('whip')}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {sortedPitching.map(s => (
+                                            <tr key={s.card_id}>
+                                                <td className="stats-player-name stats-card-hover"
+                                                    onMouseEnter={() => showCard(s.card_id)}
+                                                    onMouseLeave={leaveCard}
+                                                    onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
+                                                <td>{s.games}</td>
+                                                <td>{s.wins}</td>
+                                                <td>{s.losses}</td>
+                                                <td>{s.saves}</td>
+                                                <td>{fmtIp(s.ip)}</td>
+                                                <td>{s.h}</td>
+                                                <td>{s.r}</td>
+                                                <td>{s.bb}</td>
+                                                <td>{s.ibb}</td>
+                                                <td>{s.so}</td>
+                                                <td>{s.hr}</td>
+                                                <td>{s.bf}</td>
+                                                <td>{fmtEra(s.r, s.ip)}</td>
+                                                <td>{fmtWhip(s)}</td>
                                             </tr>
-                                        </thead>
-                                        <tbody>
-                                            {sortedPitching.map(s => (
-                                                <tr key={s.card_id}>
-                                                    <td className="stats-player-name stats-card-hover"
-                                                        onMouseEnter={() => showCard(s.card_id)}
-                                                        onMouseLeave={leaveCard}
-                                                        onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
-                                                    <td>{s.games}</td>
-                                                    <td>{s.wins}</td>
-                                                    <td>{s.losses}</td>
-                                                    <td>{s.saves}</td>
-                                                    <td>{fmtIp(s.ip)}</td>
-                                                    <td>{s.h}</td>
-                                                    <td>{s.r}</td>
-                                                    <td>{s.bb}</td>
-                                                    <td>{s.ibb}</td>
-                                                    <td>{s.so}</td>
-                                                    <td>{s.hr}</td>
-                                                    <td>{s.bf}</td>
-                                                    <td>{fmtEra(s.r, s.ip)}</td>
-                                                    <td>{fmtWhip(s)}</td>
-                                                </tr>
-                                            ))}
-                                        </tbody>
-                                    </table>
-                                )}
+                                        ))}
+                                    </tbody>
+                                </table>
                             </div>
                         )}
                     </div>

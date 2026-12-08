@@ -242,3 +242,23 @@ describe('StatsPage empty history', () => {
         expect(onPlay).toHaveBeenCalled();
     });
 });
+
+describe('StatsPage empty career', () => {
+    it('shows each empty career table like the empty history: on the page, with the way to a game', async () => {
+        const onPlay = vi.fn();
+        render(<StatsPage onBack={vi.fn()} onPlay={onPlay} />);
+        await screen.findByText('W 5-2');
+        fireEvent.click(screen.getByText('Career Stats'));
+
+        for (const [tab, message] of [['Hitters', 'No batting stats recorded yet.'], ['Pitchers', 'No pitching stats recorded yet.']]) {
+            fireEvent.click(await screen.findByRole('button', { name: tab }));
+            const empty = await screen.findByText(message);
+            // Not inside the table wrapper, which is an opaque slab on a phone.
+            expect(empty.closest('.career-table-wrap')).toBeNull();
+            expect(document.querySelector('.career-table-wrap')).toBeNull();
+            onPlay.mockClear();
+            fireEvent.click(screen.getByRole('button', { name: 'Find a game' }));
+            expect(onPlay).toHaveBeenCalledTimes(1);
+        }
+    });
+});
