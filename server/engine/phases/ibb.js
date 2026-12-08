@@ -5,8 +5,8 @@
  * Tracked as IBB stat (separate from BB).
  */
 
-import { addBatterStat, addPitcherStat, updateWLTracker } from '../stats.js';
-import { advanceBatter, endHalfInning } from './baserunning.js';
+import { addBatterStat, addPitcherStat } from '../stats.js';
+import { scoreRuns, finishPlay } from './baserunning.js';
 
 export function handleIntentionalWalk(state) {
     if (state.phase !== 'defense_sub') return state;
@@ -19,43 +19,28 @@ export function handleIntentionalWalk(state) {
     const pitcher = fieldingTeamUpdated.pitcher;
 
     const bases = { ...state.bases };
-    let runs = 0;
     const logs = [`Intentional walk to ${batter.name}`];
-    const side = state.halfInning === 'top' ? 'away' : 'home';
 
     // Walk baserunning: force advancement
-    let scoringRunnerId = null;
+    const runnersScored = [];
     if (bases.first) {
         if (bases.second) {
-            if (bases.third) { runs++; scoringRunnerId = bases.third; logs.push('Runner scores on intentional walk (bases loaded)'); }
+            if (bases.third) { runnersScored.push(bases.third); logs.push('Runner scores on intentional walk (bases loaded)'); }
             bases.third = bases.second;
         }
         bases.second = bases.first;
     }
     bases.first = batter.cardId;
 
-    // Update score
-    const newScore = { ...state.score };
-    newScore[side] += runs;
-
-    // Update runs per inning
-    const rpi = [...battingTeam.runsPerInning];
-    while (rpi.length < state.inning) rpi.push(0);
-    rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + runs;
-    battingTeam.runsPerInning = rpi;
-
     // Record stats: IBB tracked strictly separately from BB (not double-counted)
     battingTeam = addBatterStat(battingTeam, batter.cardId, 'pa');
     battingTeam = addBatterStat(battingTeam, batter.cardId, 'ibb');
-    if (runs > 0) battingTeam = addBatterStat(battingTeam, batter.cardId, 'rbi', runs);
-    if (scoringRunnerId) battingTeam = addBatterStat(battingTeam, scoringRunnerId, 'r');
     fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcher.cardId, 'ibb');
     fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcher.cardId, 'bf');
-    if (runs > 0) fieldingTeamUpdated = addPitcherStat(fieldingTeamUpdated, pitcher.cardId, 'r', runs);
 
-    let newState = {
+    const newState = scoreRuns({
         ...state,
-        bases, score: newScore,
+        bases,
         lastOutcome: 'IBB',
         lastRoll: null, lastRollType: null, lastPitchRoll: 0, lastSwingRoll: 0,
         // No pitch is thrown on an intentional walk, so an earlier fielding
@@ -65,19 +50,9 @@ export function handleIntentionalWalk(state) {
         [battingSide]: battingTeam,
         [fieldingSide]: fieldingTeamUpdated,
         gameLog: [...state.gameLog, ...logs],
-    };
+    }, runnersScored, { batterId: batter.cardId });
 
-    if (runs > 0) newState = updateWLTracker(newState, state.score.home, state.score.away);
-
-    // Walk-off check
-    if (state.inning >= 9 && state.halfInning === 'bottom' && newScore.home > newScore.away) {
-        return {
-            ...newState, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId,
-            gameLog: [...newState.gameLog, 'Walk-off intentional walk! Home team wins!'],
-        };
-    }
-
-    return advanceBatter(newState);
+    return finishPlay(newState, 'Walk-off intentional walk! Home team wins!');
 }
 
 export function handleSkipBunt(state) {

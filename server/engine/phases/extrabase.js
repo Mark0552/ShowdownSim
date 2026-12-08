@@ -5,8 +5,8 @@
 import { rollD20 } from '../dice.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 import { OUTFIELD_POSITIONS, gIconEligible } from '../fielding.js';
-import { addBatterStat, addPitcherStat, updateWLTracker } from '../stats.js';
-import { advanceBatter, endHalfInning } from './baserunning.js';
+import { addBatterStat } from '../stats.js';
+import { advanceBatter, scoreRuns, finishPlay } from './baserunning.js';
 
 export function checkExtraBaseEligible(state, outcome) {
     const bases = state.bases;
@@ -111,7 +111,6 @@ export function handleExtraBaseThrow(state, action) {
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     let fieldingTeam = { ...state[fieldingSide] };
-    const side = state.halfInning === 'top' ? 'away' : 'home';
 
     const roll = rollD20();
     let ofFielding = fieldingTeam.totalOutfieldFielding;
@@ -138,9 +137,10 @@ export function handleExtraBaseThrow(state, action) {
     const safe = !(defenseTotal > target.targetWithBonuses);
 
     const bases = { ...state.bases };
-    const newScore = { ...state.score };
     const logs = [];
     let outs = state.outs;
+    // Runners who cross the plate on this play, in the order it happens
+    const scored = [];
 
     // Snapshot each sent runner's cardId AT THEIR FROM-BASE before any mutation,
     // and pre-clear those from-bases. This prevents a collision when the target
@@ -156,9 +156,10 @@ export function handleExtraBaseThrow(state, action) {
         bases[e.fromBase] = null;
     }
 
+    let scoredOnOutAtThird = null;
     if (safe) {
         if (target.toBase === 'home') {
-            newScore[side]++;
+            scored.push(target.runnerId);
             logs.push(`${target.runnerName} scores! Spd ${target.targetWithBonuses} vs d20(${roll})+OF(${ofFielding})=${defenseTotal}`);
         } else {
             bases[target.toBase] = runnerIdAtFromBase[target.fromBase];
@@ -170,7 +171,8 @@ export function handleExtraBaseThrow(state, action) {
         const otherHomeRunner = eligible.find(e => e.runnerId !== target.runnerId && e.toBase === 'home');
         if (target.toBase === 'third' && otherHomeRunner) {
             // The home runner scores even if this out is the 3rd out
-            newScore[side]++;
+            scoredOnOutAtThird = otherHomeRunner.runnerId;
+            scored.push(otherHomeRunner.runnerId);
             logs.push(`${target.runnerName} thrown out at 3rd, but ${otherHomeRunner.runnerName}'s run still scores!`);
         } else {
             logs.push(`${target.runnerName} thrown out! Target ${target.targetWithBonuses} vs d20(${roll})+OF(${ofFielding})=${defenseTotal}`);
@@ -178,88 +180,13 @@ export function handleExtraBaseThrow(state, action) {
         // Target's from-base was already cleared by the pre-clear above.
     }
 
-    const pendingExtraBaseResult = {
-        runnerId: target.runnerId, runnerName: target.runnerName,
-        roll, defenseTotal, runnerSpeed: target.targetWithBonuses, safe, goldGloveUsed,
-    };
-
-    let battingTeam = { ...state[battingSide] };
-    const batterId = battingTeam.lineup[battingTeam.currentBatterIndex]?.cardId;
-    // Guard so SF is credited at most once per play (physically there's only
-    // ever one tag-up from 3rd on a given FB, but belt-and-suspenders).
-    let sfCreditedThisPlay = false;
-    if (safe && target.toBase === 'home') {
-        const rpi = [...battingTeam.runsPerInning];
-        while (rpi.length < state.inning) rpi.push(0);
-        rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + 1;
-        battingTeam.runsPerInning = rpi;
-        battingTeam = addBatterStat(battingTeam, target.runnerId, 'r');
-        // RBI for any runner scored by the batter's extra-base play
-        if (batterId) battingTeam = addBatterStat(battingTeam, batterId, 'rbi');
-        // SF: runner scores from 3rd on a fly ball tag-up (at most one per FB)
-        if (state.lastOutcome === 'FB' && target.fromBase === 'third' && !sfCreditedThisPlay) {
-            if (batterId) battingTeam = addBatterStat(battingTeam, batterId, 'sf');
-            sfCreditedThisPlay = true;
-        }
-    }
-
-    // Track thrown-out-at-3rd scenario where home runner still scores.
-    // The newScore[side]++ for that run was already done above (line ~152),
-    // so here we only credit stats. This runner must ALSO be excluded from
-    // the "remaining" auto-advance loop below to prevent double counting.
-    let alreadyScoredRunnerId = null;
-    if (!safe && target.toBase === 'third') {
-        const otherHomeRunner = eligible.find(e => e.runnerId !== target.runnerId && e.toBase === 'home');
-        if (otherHomeRunner) {
-            alreadyScoredRunnerId = otherHomeRunner.runnerId;
-            battingTeam = addBatterStat(battingTeam, otherHomeRunner.runnerId, 'r');
-            // RBI to batter for the run produced by their action
-            if (batterId) battingTeam = addBatterStat(battingTeam, batterId, 'rbi');
-            const rpi2 = [...battingTeam.runsPerInning];
-            while (rpi2.length < state.inning) rpi2.push(0);
-            rpi2[state.inning - 1] = (rpi2[state.inning - 1] || 0) + 1;
-            battingTeam.runsPerInning = rpi2;
-        }
-    }
-
-    // Track outs recorded by current pitcher for IP credit
-    const outsThisPlay = outs - state.outs;
-    if (outsThisPlay > 0) {
-        fieldingTeam.outsRecordedByCurrentPitcher = (fieldingTeam.outsRecordedByCurrentPitcher || 0) + outsThisPlay;
-    }
-
-    let newState = {
-        ...state, bases, outs, score: newScore,
-        // One pending result at a time: it describes the latest fielding play.
-        pendingExtraBaseResult, pendingDpResult: null, pendingStealResult: null,
-        [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
-        lastRoll: roll, lastRollType: 'extra_base',
-        gameLog: [...state.gameLog, ...logs],
-    };
-
     // Remaining sent runners advance automatically (defense only gets ONE throw).
-    // Exclude the home runner already credited above when the thrown-out-at-3rd
-    // path ran — otherwise their score, R, RBI, and RPI would be double counted.
-    const remaining = eligible.filter(e =>
-        e.runnerId !== target.runnerId && e.runnerId !== alreadyScoredRunnerId
-    );
-    for (const runner of remaining) {
+    for (const runner of eligible) {
+        if (runner.runnerId === target.runnerId || scored.includes(runner.runnerId)) continue;
         if (runner.toBase === 'home') {
-            newScore[side]++;
             // from-base already cleared by the pre-clear loop above.
+            scored.push(runner.runnerId);
             logs.push(`${runner.runnerName} scores (no throw)`);
-            battingTeam = addBatterStat(battingTeam, runner.runnerId, 'r');
-            // RBI to batter for any run produced by their at-bat / extra-base play
-            if (batterId) battingTeam = addBatterStat(battingTeam, batterId, 'rbi');
-            // SF: tag-up from 3rd on FB, if not already credited for this play
-            if (state.lastOutcome === 'FB' && runner.fromBase === 'third' && !sfCreditedThisPlay) {
-                if (batterId) battingTeam = addBatterStat(battingTeam, batterId, 'sf');
-                sfCreditedThisPlay = true;
-            }
-            const rpi = [...battingTeam.runsPerInning];
-            while (rpi.length < state.inning) rpi.push(0);
-            rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + 1;
-            battingTeam.runsPerInning = rpi;
         } else {
             // Use snapshot instead of `bases[runner.fromBase]` — that value is
             // null after the pre-clear, so without the snapshot we'd place
@@ -268,24 +195,34 @@ export function handleExtraBaseThrow(state, action) {
             logs.push(`${runner.runnerName} advances to ${runner.toBase} (no throw)`);
         }
     }
-    // Credit pitcher with all runs scored during extra base play
-    const totalRunsThisPlay = newScore[side] - (state.score[side] || 0);
-    if (totalRunsThisPlay > 0) {
-        fieldingTeam = addPitcherStat(fieldingTeam, fieldingTeam.pitcher.cardId, 'r', totalRunsThisPlay);
+
+    const pendingExtraBaseResult = {
+        runnerId: target.runnerId, runnerName: target.runnerName,
+        roll, defenseTotal, runnerSpeed: target.targetWithBonuses, safe, goldGloveUsed,
+    };
+
+    let battingTeam = { ...state[battingSide] };
+    // The batter whose hit or fly ball started this play gets the RBIs.
+    const batterId = battingTeam.lineup[battingTeam.currentBatterIndex]?.cardId;
+    // SF: a runner tags up from 3rd and scores on a fly ball
+    const tagUpRun = state.lastOutcome === 'FB' && eligible.some(e =>
+        e.fromBase === 'third' && scored.includes(e.runnerId) && e.runnerId !== scoredOnOutAtThird);
+    if (tagUpRun && batterId) battingTeam = addBatterStat(battingTeam, batterId, 'sf');
+
+    // Track outs recorded by current pitcher for IP credit
+    const outsThisPlay = outs - state.outs;
+    if (outsThisPlay > 0) {
+        fieldingTeam.outsRecordedByCurrentPitcher = (fieldingTeam.outsRecordedByCurrentPitcher || 0) + outsThisPlay;
     }
 
-    // Re-apply updated bases/score/teams. `logs` holds every line of this
-    // play, so rebuild the log from the pre-play state rather than appending
-    // to newState.gameLog, which already has the lines pushed before the loop.
-    newState = { ...newState, bases, score: newScore, [fieldingSide]: fieldingTeam, [battingSide]: battingTeam, gameLog: [...state.gameLog, ...logs] };
+    const newState = scoreRuns({
+        ...state, bases, outs, extraBaseEligible: null,
+        // One pending result at a time: it describes the latest fielding play.
+        pendingExtraBaseResult, pendingDpResult: null, pendingStealResult: null,
+        [fieldingSide]: fieldingTeam, [battingSide]: battingTeam,
+        lastRoll: roll, lastRollType: 'extra_base',
+        gameLog: [...state.gameLog, ...logs],
+    }, scored, { batterId });
 
-    if (newScore.home !== state.score.home || newScore.away !== state.score.away) {
-        newState = updateWLTracker(newState, state.score.home, state.score.away);
-    }
-
-    if (outs >= 3) return endHalfInning(newState);
-    if (state.inning >= 9 && state.halfInning === 'bottom' && newScore.home > newScore.away) {
-        return { ...newState, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...newState.gameLog, 'Walk-off! Home team wins!'] };
-    }
-    return advanceBatter({ ...newState, extraBaseEligible: null });
+    return finishPlay(newState);
 }
