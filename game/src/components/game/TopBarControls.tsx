@@ -40,8 +40,9 @@ export default function TopBarControls({
                     <text x="108" y="59" textAnchor="middle" fontSize="10" fill="#d4a018" fontWeight="normal" letterSpacing="1" fontFamily="Impact">
                         SERIES — GAME {seriesInfo.gameNumber} of {seriesInfo.bestOf}
                     </text>
+                    {/* Away first, as on the scoreboard beside it. */}
                     <text x="108" y="71" textAnchor="middle" fontSize="11" fill="#fff" fontWeight="normal" fontFamily="Arial">
-                        {homeName} {seriesInfo.homeWins} {'–'} {seriesInfo.awayWins} {awayName}
+                        {awayName} {seriesInfo.awayWins} {'–'} {seriesInfo.homeWins} {homeName}
                     </text>
                 </g>
             )}
