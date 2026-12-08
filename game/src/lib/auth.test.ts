@@ -92,6 +92,11 @@ describe('describeSignUpError', () => {
         const original = new Error('Password should be at least 6 characters');
         expect(describeSignUpError(original)).toBe(original);
     });
+
+    it('names the input a taken username or email is about', () => {
+        expect(describeSignUpError({ message: 'Database error saving new user' })).toHaveProperty('field', 'username');
+        expect(describeSignUpError({ message: 'User already registered' })).toHaveProperty('field', 'email');
+    });
 });
 
 describe('code verification errors', () => {
@@ -115,5 +120,9 @@ describe('code verification errors', () => {
     it('passes other errors through unchanged', () => {
         const original = new Error('Failed to fetch');
         expect(describeOtpError(original)).toBe(original);
+    });
+
+    it('names the code input as the one at fault', () => {
+        expect(describeOtpError({ message: 'Token has expired or is invalid' })).toHaveProperty('field', 'code');
     });
 });

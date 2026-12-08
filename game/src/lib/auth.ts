@@ -43,7 +43,7 @@ export async function signUp(email: string, username: string, password: string) 
     // check the caller would wait on the OTP screen for an email that is
     // never coming.
     if (data.user?.identities && data.user.identities.length === 0) {
-        throw new Error(EMAIL_TAKEN_MESSAGE);
+        throw fieldError(EMAIL_TAKEN_MESSAGE, 'email');
     }
     // data.session is null here — user must confirm email before they're
     // signed in. The caller transitions to the OTP-entry view.
@@ -52,6 +52,11 @@ export async function signUp(email: string, username: string, password: string) 
 
 const USERNAME_TAKEN_MESSAGE = 'That username is already taken. Try another.';
 const EMAIL_TAKEN_MESSAGE = 'An account with that email already exists. Try signing in.';
+
+/** An error about one input, named in `field` so the login page can outline it. */
+function fieldError(message: string, field: 'email' | 'username' | 'code'): Error & { field: string } {
+    return Object.assign(new Error(message), { field });
+}
 
 /** Turn a signUp failure into something the player can act on. */
 export function describeSignUpError(error: { message: string }): Error {
@@ -65,10 +70,10 @@ export function describeSignUpError(error: { message: string }): Error {
     if (message.includes('database error saving new user')
         || message.includes('profiles_username_lower_idx')
         || (message.includes('duplicate') && message.includes('username'))) {
-        return new Error(USERNAME_TAKEN_MESSAGE);
+        return fieldError(USERNAME_TAKEN_MESSAGE, 'username');
     }
     if (message.includes('already registered')) {
-        return new Error(EMAIL_TAKEN_MESSAGE);
+        return fieldError(EMAIL_TAKEN_MESSAGE, 'email');
     }
     return error instanceof Error ? error : new Error(error.message);
 }
@@ -143,7 +148,7 @@ const BAD_CODE_MESSAGE = 'That code is wrong or has expired. Check it, or use "R
 export function describeOtpError(error: { message: string }): Error {
     const message = error.message.toLowerCase();
     if (message.includes('expired') || message.includes('invalid')) {
-        return new Error(BAD_CODE_MESSAGE);
+        return fieldError(BAD_CODE_MESSAGE, 'code');
     }
     return error instanceof Error ? error : new Error(error.message);
 }

@@ -11,6 +11,9 @@ interface Props {
 
 type View = 'signin' | 'signup' | 'verify-otp' | 'forgot' | 'reset-verify';
 
+/** An input an error can be about. */
+type Field = 'identifier' | 'email' | 'username' | 'password' | 'confirm' | 'code';
+
 /** Persisted across page reload so a user who closes the browser mid-OTP
  *  can come back and finish. Cleared on successful verification. */
 const PENDING_VERIFY_KEY = 'showdown_pending_verify_email';
@@ -33,6 +36,8 @@ export default function LoginPage({ onLogin }: Props) {
     const [otpCode, setOtpCode] = useState('');
 
     const [error, setError] = useState('');
+    // The inputs the error is about, outlined so the player can find them.
+    const [errorFields, setErrorFields] = useState<Field[]>([]);
     const [info, setInfo] = useState('');
     const [loading, setLoading] = useState(false);
     // The recovery code is single-use. Once it has been accepted it is spent
@@ -41,13 +46,28 @@ export default function LoginPage({ onLogin }: Props) {
     // code again would fail as expired.
     const [recoveryVerified, setRecoveryVerified] = useState(false);
 
+    /** Show an error and mark the inputs it is about. */
+    const fail = (message: string, ...fields: Field[]) => {
+        setError(message);
+        setErrorFields(fields);
+    };
+    /** A rejection from the auth helpers, which name the input when there is one. */
+    const failWith = (err: any, fallback: string) =>
+        fail(err?.message || fallback, ...(err?.field ? [err.field as Field] : []));
+    /** Forget what the last attempt said. */
+    const clearFeedback = () => {
+        setError('');
+        setErrorFields([]);
+        setInfo('');
+    };
+    const invalid = (field: Field) => errorFields.includes(field) || undefined;
+
     const switchView = (next: View) => {
         // Feedback belongs to the view being left. It is cleared here, on
         // navigation the user asked for, and not in an effect on `view`:
         // the submit handlers move the user forward together with a message
         // explaining why, and an effect would wipe that message as it lands.
-        setError('');
-        setInfo('');
+        clearFeedback();
         setRecoveryVerified(false);
         // Don't blow away `email` when transitioning into verify-otp from
         // signup or forgot — those flows depend on it. Same for username
@@ -66,10 +86,11 @@ export default function LoginPage({ onLogin }: Props) {
     const handleSignIn = async (e: React.FormEvent) => {
         e.preventDefault();
         // A new attempt replaces whatever the last one said.
-        setError('');
-        setInfo('');
+        clearFeedback();
         if (!identifier.trim() || !password) {
-            setError('Enter your email/username and password.');
+            fail('Enter your email/username and password.',
+                ...(identifier.trim() ? [] : ['identifier' as const]),
+                ...(password ? [] : ['password' as const]));
             return;
         }
         setLoading(true);
@@ -86,7 +107,7 @@ export default function LoginPage({ onLogin }: Props) {
                 setView('verify-otp');
                 return;
             }
-            setError(err.message || 'Sign in failed.');
+            failWith(err, 'Sign in failed.');
         } finally {
             setLoading(false);
         }
@@ -95,27 +116,29 @@ export default function LoginPage({ onLogin }: Props) {
     const handleSignUp = async (e: React.FormEvent) => {
         e.preventDefault();
         // A new attempt replaces whatever the last one said.
-        setError('');
-        setInfo('');
+        clearFeedback();
         if (!email.trim() || !username.trim() || !password) {
-            setError('Fill in all fields.');
+            fail('Fill in all fields.',
+                ...(email.trim() ? [] : ['email' as const]),
+                ...(username.trim() ? [] : ['username' as const]),
+                ...(password ? [] : ['password' as const]));
             return;
         }
         // Loose email shape check — Supabase will fully validate server-side.
         if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-            setError('Enter a valid email address.');
+            fail('Enter a valid email address.', 'email');
             return;
         }
         if (!/^[a-zA-Z0-9._-]{3,20}$/.test(username.trim())) {
-            setError('Username must be 3-20 characters. Letters, numbers, periods, hyphens, and underscores only.');
+            fail('Username must be 3-20 characters. Letters, numbers, periods, hyphens, and underscores only.', 'username');
             return;
         }
         if (password.length < 8) {
-            setError('Password must be at least 8 characters.');
+            fail('Password must be at least 8 characters.', 'password');
             return;
         }
         if (password !== confirmPassword) {
-            setError('Passwords do not match.');
+            fail('Passwords do not match.', 'confirm');
             return;
         }
         setLoading(true);
@@ -126,7 +149,7 @@ export default function LoginPage({ onLogin }: Props) {
             setInfo("Account created. Check your email for a 6-digit code.");
             setView('verify-otp');
         } catch (err: any) {
-            setError(err.message || 'Sign up failed.');
+            failWith(err, 'Sign up failed.');
         } finally {
             setLoading(false);
         }
@@ -135,10 +158,9 @@ export default function LoginPage({ onLogin }: Props) {
     const handleVerifyOtp = async (e: React.FormEvent) => {
         e.preventDefault();
         // A new attempt replaces whatever the last one said.
-        setError('');
-        setInfo('');
+        clearFeedback();
         if (!/^\d{6,10}$/.test(otpCode.trim())) {
-            setError('Enter the code from your email.');
+            fail('Enter the code from your email.', 'code');
             return;
         }
         setLoading(true);
@@ -147,7 +169,7 @@ export default function LoginPage({ onLogin }: Props) {
             localStorage.removeItem(PENDING_VERIFY_KEY);
             onLogin();
         } catch (err: any) {
-            setError(err.message || 'Verification failed.');
+            failWith(err, 'Verification failed.');
         } finally {
             setLoading(false);
         }
@@ -155,14 +177,13 @@ export default function LoginPage({ onLogin }: Props) {
 
     /** "Resend code" on either code screen: the sign-up code or the reset code. */
     const handleResend = async (send: (email: string) => Promise<void>) => {
-        setError('');
-        setInfo('');
+        clearFeedback();
         setLoading(true);
         try {
             await send(email);
             setInfo('New code sent. Check your email.');
         } catch (err: any) {
-            setError(err.message || 'Could not resend code.');
+            failWith(err, 'Could not resend code.');
         } finally {
             setLoading(false);
         }
@@ -171,10 +192,9 @@ export default function LoginPage({ onLogin }: Props) {
     const handleForgot = async (e: React.FormEvent) => {
         e.preventDefault();
         // A new attempt replaces whatever the last one said.
-        setError('');
-        setInfo('');
+        clearFeedback();
         if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) {
-            setError('Enter the email address for your account.');
+            fail('Enter the email address for your account.', 'email');
             return;
         }
         setLoading(true);
@@ -184,7 +204,7 @@ export default function LoginPage({ onLogin }: Props) {
             // The new-password view's own card says a code is on its way.
             setView('reset-verify');
         } catch (err: any) {
-            setError(err.message || 'Could not send reset code.');
+            failWith(err, 'Could not send reset code.');
         } finally {
             setLoading(false);
         }
@@ -193,18 +213,17 @@ export default function LoginPage({ onLogin }: Props) {
     const handleResetVerify = async (e: React.FormEvent) => {
         e.preventDefault();
         // A new attempt replaces whatever the last one said.
-        setError('');
-        setInfo('');
+        clearFeedback();
         if (!recoveryVerified && !/^\d{6,10}$/.test(otpCode.trim())) {
-            setError('Enter the code from your email.');
+            fail('Enter the code from your email.', 'code');
             return;
         }
         if (password.length < 8) {
-            setError('New password must be at least 8 characters.');
+            fail('New password must be at least 8 characters.', 'password');
             return;
         }
         if (password !== confirmPassword) {
-            setError('Passwords do not match.');
+            fail('Passwords do not match.', 'confirm');
             return;
         }
         setLoading(true);
@@ -219,7 +238,7 @@ export default function LoginPage({ onLogin }: Props) {
             await updatePassword(password);
             onLogin();
         } catch (err: any) {
-            setError(err.message || 'Reset failed.');
+            failWith(err, 'Reset failed.');
         } finally {
             setLoading(false);
         }
@@ -248,6 +267,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="text"
                             placeholder="Email or username"
+                            aria-invalid={invalid('identifier')}
                             value={identifier}
                             onChange={e => setIdentifier(e.target.value)}
                             required
@@ -260,6 +280,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Password"
+                            aria-invalid={invalid('password')}
                             value={password}
                             onChange={e => setPassword(e.target.value)}
                             required
@@ -286,6 +307,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="email"
                             placeholder="Email"
+                            aria-invalid={invalid('email')}
                             value={email}
                             onChange={e => setEmail(e.target.value)}
                             required
@@ -294,6 +316,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="text"
                             placeholder="Username"
+                            aria-invalid={invalid('username')}
                             value={username}
                             onChange={e => setUsername(e.target.value)}
                             required
@@ -306,6 +329,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Password (min 8 characters)"
+                            aria-invalid={invalid('password')}
                             value={password}
                             onChange={e => setPassword(e.target.value)}
                             required
@@ -315,6 +339,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Confirm password"
+                            aria-invalid={invalid('confirm')}
                             value={confirmPassword}
                             onChange={e => setConfirmPassword(e.target.value)}
                             required
@@ -344,6 +369,7 @@ export default function LoginPage({ onLogin }: Props) {
                             inputMode="numeric"
                             pattern="\d{6,10}"
                             placeholder="Verification code"
+                            aria-invalid={invalid('code')}
                             value={otpCode}
                             onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
                             required
@@ -377,6 +403,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="email"
                             placeholder="Email"
+                            aria-invalid={invalid('email')}
                             value={email}
                             onChange={e => setEmail(e.target.value)}
                             required
@@ -404,6 +431,7 @@ export default function LoginPage({ onLogin }: Props) {
                             inputMode="numeric"
                             pattern="\d{6,10}"
                             placeholder="Verification code"
+                            aria-invalid={invalid('code')}
                             value={otpCode}
                             onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
                             required
@@ -415,6 +443,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="New password (min 8 characters)"
+                            aria-invalid={invalid('password')}
                             value={password}
                             onChange={e => setPassword(e.target.value)}
                             required
@@ -424,6 +453,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Confirm new password"
+                            aria-invalid={invalid('confirm')}
                             value={confirmPassword}
                             onChange={e => setConfirmPassword(e.target.value)}
                             required

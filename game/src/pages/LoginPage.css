@@ -43,7 +43,14 @@
     outline: none;
 }
 
-.login-card input:focus { border-color: var(--accent); }
+/* Focus is a neutral blue: the accent red read as an error on a form
+   whose errors are red. Inputs an error is about are outlined in red. */
+.login-card input:focus {
+    border-color: #5b9bd5;
+    box-shadow: 0 0 0 2px rgba(91, 155, 213, 0.3);
+}
+.login-card input[aria-invalid="true"] { border-color: var(--error); }
+.login-card input[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.3); }
 .login-card input::placeholder { color: var(--text-muted); }
 
 .login-btn {

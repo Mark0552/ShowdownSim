@@ -242,3 +242,57 @@ describe('LoginPage validation', () => {
         expect(signIn).not.toHaveBeenCalled();
     });
 });
+
+describe('LoginPage marks the inputs an error is about', () => {
+    const invalidInputs = () =>
+        Array.from(document.querySelectorAll('input[aria-invalid="true"]')).map(i => i.getAttribute('placeholder'));
+
+    function fillSignUp(confirm = 'hunter222') {
+        render(<LoginPage onLogin={vi.fn()} />);
+        fireEvent.click(screen.getByText('Create account'));
+        type('Email', 'new@player.co');
+        type('Username', 'newplayer');
+        type('Password (min 8 characters)', 'hunter222');
+        type('Confirm password', confirm);
+    }
+
+    it('marks the confirmation when the passwords differ', async () => {
+        fillSignUp('hunter223');
+        submit('Username');
+
+        await screen.findByText('Passwords do not match.');
+        expect(invalidInputs()).toEqual(['Confirm password']);
+    });
+
+    it('marks the username the server says is taken', async () => {
+        vi.mocked(signUp).mockRejectedValue(Object.assign(new Error('That username is already taken. Try another.'), { field: 'username' }));
+        fillSignUp();
+        submit('Username');
+
+        await screen.findByText(/already taken/);
+        expect(invalidInputs()).toEqual(['Username']);
+    });
+
+    it('marks only the empty sign-in field', async () => {
+        render(<LoginPage onLogin={vi.fn()} />);
+        type('Email or username', 'someone');
+        submit('Password');
+
+        await screen.findByRole('alert');
+        expect(invalidInputs()).toEqual(['Password']);
+    });
+
+    it('marks nothing for a generic sign-in failure, clearing the earlier marks', async () => {
+        vi.mocked(signIn).mockRejectedValue(new Error('Invalid login. Check your email/username and password.'));
+        render(<LoginPage onLogin={vi.fn()} />);
+        submit('Password');
+        await screen.findByRole('alert');
+        expect(invalidInputs()).toHaveLength(2);
+
+        type('Email or username', 'someone');
+        type('Password', 'wrong');
+        submit('Password');
+        await screen.findByText(/Invalid login/);
+        expect(invalidInputs()).toEqual([]);
+    });
+});
