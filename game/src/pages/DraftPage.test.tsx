@@ -70,6 +70,7 @@ vi.mock('../lib/auth', () => ({
     getUser: vi.fn(async () => ({ id: 'user-home' })),
 }));
 vi.mock('../lib/games', () => ({
+    GAME_SERVER_URL: 'ws://game-server.test',
     getGame: vi.fn(async () => ({ id: 'game-1', home_user_id: 'user-home', away_user_id: 'user-away' })),
     getMyRole: (game: { home_user_id: string; away_user_id: string }, userId: string) =>
         game.home_user_id === userId ? 'home' : game.away_user_id === userId ? 'away' : null,
@@ -566,6 +567,11 @@ describe('connection', () => {
     test('joins the game as soon as the socket opens', async () => {
         const { socket } = await mountDraft();
         expect(socket.sent[0]).toEqual({ type: 'join_game', gameId: 'game-1', userId: 'user-home', role: 'home' });
+    });
+
+    test('connects to the configured game server', async () => {
+        const { socket } = await mountDraft();
+        expect(socket.url).toBe('ws://game-server.test');
     });
 
     test('a parent re-render with new callbacks keeps the same socket', async () => {

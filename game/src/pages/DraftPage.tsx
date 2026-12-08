@@ -3,7 +3,7 @@ import type { Card, HitterCard } from '../types/cards';
 import type { DraftState, DraftBucket } from '../types/draft';
 import type { PlayerRole } from '../types/game';
 import type { Team, RosterSlot } from '../types/team';
-import { getGame, getMyRole } from '../lib/games';
+import { getGame, getMyRole, GAME_SERVER_URL } from '../lib/games';
 import { getUser } from '../lib/auth';
 import { loadCards } from '../data/cardData';
 import { teamEligibility, hitterFitsSlot, effectiveCost, type EligibilityResult } from '../logic/draftConstraints';
@@ -13,7 +13,6 @@ import FilterBar from '../components/catalog/FilterBar';
 import CardTooltip from '../components/cards/CardTooltip';
 import './DraftPage.css';
 
-const WS_URL = 'wss://showdownsim-production.up.railway.app';
 const MAX_RECONNECT_ATTEMPTS = 10;
 const RECONNECT_BASE_DELAY = 1000;
 const HOVER_DELAY_MS = 400;
@@ -92,7 +91,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
             wsRef.current.onclose = null;
             wsRef.current.close();
         }
-        const ws = new WebSocket(WS_URL);
+        const ws = new WebSocket(GAME_SERVER_URL);
         wsRef.current = ws;
 
         ws.onopen = () => {
