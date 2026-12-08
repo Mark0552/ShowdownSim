@@ -17,7 +17,7 @@ import SubstitutionModal from './SubstitutionModal';
 import DefenseSetupModal from './DefenseSetupModal';
 import BoxScore from './BoxScore';
 import ActionButtons from './ActionButtons';
-import DiceSpinner from './DiceSpinner';
+import DiceSpinner, { DICE_ANIMATION_MS } from './DiceSpinner';
 import Scoreboard from './Scoreboard';
 import LineupPanel, { buildIconItems } from './LineupPanel';
 import TopBarControls from './TopBarControls';
@@ -337,6 +337,17 @@ export function describeRoll(
     }
 }
 
+/** How long a mobile roll box flickers before it shows the real value and
+ *  reports completion. */
+const MOBILE_SPIN_MS = 600;
+
+/** A roll freezes the board until its animation reports completion. If that
+ *  report never comes — a roll type no box or spinner draws, a spinner
+ *  unmounted or a box emptied mid-spin — nothing else would ever release the
+ *  freeze, so the board releases it itself this long after the roll: the
+ *  longest animation plus a margin for throttled timers. */
+const DICE_FREEZE_FAILSAFE_MS = Math.max(DICE_ANIMATION_MS, MOBILE_SPIN_MS) + 1000;
+
 /** Compact d20-roll readout in the mobile sidebar.
  *  Label → big roll → (equation → big total → vs) when a breakdown is present;
  *  swing/bunt skip the breakdown rows. While spinning, only the big roll
@@ -350,14 +361,16 @@ function MobileRollBox({ roll, onSpinComplete }: {
 }) {
     const [spinning, setSpinning] = useState(false);
     const [display, setDisplay] = useState<number | null>(null);
-    const lastKeyRef = useRef<string | null>(null);
+    const onCompleteRef = useRef(onSpinComplete);
+    onCompleteRef.current = onSpinComplete;
+    // Keyed on the roll's triggerKey alone, with no "already spun" guard:
+    // every run owns its timers, so a cleanup followed by a re-run for the
+    // same roll starts the spin over instead of leaving it cancelled (the
+    // board is frozen until onSpinComplete runs). A box that is emptied
+    // mid-spin never completes; GameBoard's freeze failsafe covers that.
+    const triggerKey = roll?.triggerKey ?? null;
     useEffect(() => {
-        if (!roll) { setDisplay(null); lastKeyRef.current = null; return; }
-        if (roll.triggerKey === lastKeyRef.current) {
-            setDisplay(roll.roll);
-            return;
-        }
-        lastKeyRef.current = roll.triggerKey;
+        if (!roll) { setDisplay(null); setSpinning(false); return; }
         setSpinning(true);
         // Mobile sound parity with desktop's DiceSpinner. Without this,
         // mobile users heard nothing on rolls — DiceSpinner is not mounted
@@ -368,10 +381,10 @@ function MobileRollBox({ roll, onSpinComplete }: {
             clearInterval(interval);
             setSpinning(false);
             setDisplay(roll.roll);
-            onSpinComplete?.();
-        }, 600);
+            onCompleteRef.current?.();
+        }, MOBILE_SPIN_MS);
         return () => { clearInterval(interval); clearTimeout(timeout); };
-    }, [roll, onSpinComplete]);
+    }, [triggerKey]); // eslint-disable-line react-hooks/exhaustive-deps
     if (!roll) return <div className="gb-m-sb-roll empty"/>;
     const showBreakdown = !spinning && !!roll.breakdown;
     return (
@@ -570,6 +583,14 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             // frozenRef keeps its current (old) values — this is the freeze point
         }
     }
+    // Release the freeze ourselves if the animation never reports back (see
+    // DICE_FREEZE_FAILSAFE_MS). Restarted by every new roll, so it cannot
+    // cut a running animation short.
+    useEffect(() => {
+        if (!diceAnimating) return;
+        const timer = setTimeout(handleDiceComplete, DICE_FREEZE_FAILSAFE_MS);
+        return () => clearTimeout(timer);
+    }, [diceAnimating, rollKey, handleDiceComplete]);
 
     // Track whether the pitch has rolled within the current at-bat. Drives
     // the advantage-indicator state machine: AWAITING PITCH (default) →

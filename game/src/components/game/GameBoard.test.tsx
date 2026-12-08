@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render } from '@testing-library/react';
+import { render, act } from '@testing-library/react';
 import type { GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
 
@@ -112,6 +112,64 @@ describe('GameBoard loading guard', () => {
 
         expect(() => rerender(<GameBoard {...boardProps(partial)} />)).not.toThrow();
         expect(container.textContent).toContain('Loading game state');
+    });
+});
+
+/** The board hands ActionButtons `isMyTurn && !diceAnimating`, so "it is my
+ *  turn but I see a waiting message" means the dice freeze is still on. */
+const frozenOnMobile = (c: HTMLElement) => c.querySelector('.gb-m-actions-wait') !== null;
+const frozenOnDesktop = (c: HTMLElement) => /Pitcher rolling|Batter swinging|Waiting for/.test(c.textContent || '');
+
+describe('dice freeze', () => {
+    const afterSpRoll = () => makeState({ phase: 'pitch', spRoll: 13, lastRoll: 13, lastRollType: 'sp', rollSequence: 1 });
+
+    it('mobile: releases after the starting-pitcher roll has spun in the home box', () => {
+        setViewport(true);
+        const { container } = render(<GameBoard {...boardProps(afterSpRoll())} />);
+        expect(frozenOnMobile(container)).toBe(true);
+        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll .label')?.textContent).toBe('STARTERS');
+
+        act(() => { vi.advanceTimersByTime(600); });
+        expect(frozenOnMobile(container)).toBe(false);
+        expect(container.querySelector('.gb-m-act-btn-label')?.textContent).toBe('ROLL PITCH');
+        expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll .roll-big')?.textContent).toBe('13');
+    });
+
+    it('mobile: releases on its own when no box draws the roll', () => {
+        setViewport(true);
+        const state = makeState({ phase: 'pitch', lastRoll: 7, lastRollType: 'coin_flip' as never, rollSequence: 1 });
+        const { container } = render(<GameBoard {...boardProps(state)} />);
+        expect(container.querySelectorAll('.gb-m-sb-roll.empty')).toHaveLength(2);
+
+        act(() => { vi.advanceTimersByTime(2000); });
+        expect(frozenOnMobile(container)).toBe(true);
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(frozenOnMobile(container)).toBe(false);
+    });
+
+    it('desktop: releases on its own when the spinner unmounts mid-spin', () => {
+        const pitch = makeState({ phase: 'swing', lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 16, rollSequence: 1 });
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        expect(frozenOnDesktop(container)).toBe(true);
+
+        // An intentional walk clears lastRoll, which unmounts the spinner
+        // before it can report completion.
+        act(() => { vi.advanceTimersByTime(500); });
+        const walked = makeState({ phase: 'swing', lastRoll: null, lastRollType: null, rollSequence: 1 });
+        rerender(<GameBoard {...boardProps(walked, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        expect(frozenOnDesktop(container)).toBe(true);
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(frozenOnDesktop(container)).toBe(false);
+    });
+
+    it('desktop: a normal roll releases when the spinner finishes, not at the failsafe', () => {
+        const pitch = makeState({ phase: 'swing', lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 16, rollSequence: 1 });
+        const { container } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1499); });
+        expect(frozenOnDesktop(container)).toBe(true);
+        act(() => { vi.advanceTimersByTime(1); });
+        expect(frozenOnDesktop(container)).toBe(false);
     });
 });
 

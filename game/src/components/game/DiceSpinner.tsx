@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { playSound } from '../../lib/sounds';
 import type { RollType } from '../../engine/gameEngine';
 
@@ -38,6 +38,8 @@ interface DiceSpinnerProps {
 
 const SPIN_DURATION = 900;
 const SETTLE_PAUSE = 600;
+/** Time from a new roll arriving to onAnimationComplete. */
+export const DICE_ANIMATION_MS = SPIN_DURATION + SETTLE_PAUSE;
 
 function D20Hex({ x, y, r, value, color, spinning }: { x: number; y: number; r: number; value: number; color: string; spinning: boolean }) {
     // Regular hexagon (flat-top) — 6 points
@@ -79,38 +81,40 @@ export default function DiceSpinner({
     const [displayValue, setDisplayValue] = useState<number>(roll || 1);
     const [spinning, setSpinning] = useState(false);
     const [settled, setSettled] = useState(true);
-    const prevKeyRef = useRef('');
-    const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-    const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+    // Read when the timer fires, so the effect below restarts for a new roll
+    // only — not because the parent handed over a new function.
+    const onCompleteRef = useRef(onAnimationComplete);
+    onCompleteRef.current = onAnimationComplete;
 
-    const cleanup = useCallback(() => {
-        if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
-        timersRef.current.forEach(t => clearTimeout(t));
-        timersRef.current = [];
-    }, []);
-
+    // The board stays frozen until onAnimationComplete runs, so a spin must
+    // never be cancelled without being started again. Each run owns its
+    // timers and its cleanup cancels exactly those; there is deliberately no
+    // "already spun this key" guard, because a cleanup followed by a re-run
+    // for the same roll (StrictMode's mount check, a remount) would then
+    // skip the restart and leave the completion cancelled for good.
     useEffect(() => {
-        if (!roll || triggerKey === prevKeyRef.current) return;
-        prevKeyRef.current = triggerKey;
-        cleanup();
+        if (!roll) return;
         setSpinning(true);
-        playSound('dice-roll');
         setSettled(false);
-        intervalRef.current = setInterval(() => {
+        playSound('dice-roll');
+        const flicker = setInterval(() => {
             setDisplayValue(Math.floor(Math.random() * 20) + 1);
         }, 50);
-        const t1 = setTimeout(() => {
-            if (intervalRef.current) { clearInterval(intervalRef.current); intervalRef.current = null; }
+        const settle = setTimeout(() => {
+            clearInterval(flicker);
             setDisplayValue(roll);
             setSettled(true);
         }, SPIN_DURATION);
-        const t2 = setTimeout(() => {
+        const done = setTimeout(() => {
             setSpinning(false);
-            onAnimationComplete?.();
-        }, SPIN_DURATION + SETTLE_PAUSE);
-        timersRef.current = [t1, t2];
-        return cleanup;
-    }, [triggerKey, roll, onAnimationComplete, cleanup]);
+            onCompleteRef.current?.();
+        }, DICE_ANIMATION_MS);
+        return () => {
+            clearInterval(flicker);
+            clearTimeout(settle);
+            clearTimeout(done);
+        };
+    }, [triggerKey, roll]);
 
     useEffect(() => {
         if (!spinning && roll) setDisplayValue(roll);
