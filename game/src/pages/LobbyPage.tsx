@@ -178,6 +178,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     const [createMode, setCreateMode] = useState<GameMode>('lineup');
 
     const handleCreate = async (bestOf: number, password?: string, mode: GameMode = 'lineup') => {
+        setError('');
         try {
             setShowCreateModal(false);
             setCreateBestOf(1);
@@ -200,6 +201,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         if (!activeGame || !userId) return;
         const role = getMyRole(activeGame, userId);
         if (!role) return;
+        setError('');
         try {
             await markReadyForDraft(activeGame.id, role);
             const { data } = await supabase.from('games').select('*').eq('id', activeGame.id).single();
@@ -218,6 +220,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     };
 
     const handleJoin = async (game: GameRow) => {
+        setError('');
         try {
             if (game.password) {
                 const entered = window.prompt('This game is password-protected. Enter password:');
@@ -243,6 +246,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         if (!activeGame || !userId) return;
         const role = getMyRole(activeGame, userId);
         if (!role) return;
+        setError('');
         try {
             await selectLineup(activeGame.id, role, lineup.id, lineup.name, lineup.data);
             // Refresh
@@ -259,6 +263,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     };
 
     const handleCancelGame = async () => {
+        setError('');
         if (activeGame) {
             const game = activeGame;
             selfDeletingRef.current = true;
@@ -283,6 +288,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
     };
 
     const handleResumeGame = (game: GameRow) => {
+        setError('');
         // Series games 2+ are pre-populated with both lineups + both ready=true
         // by ensureNextSeriesGame. Skip the lineup-select UI in that case and
         // go straight into the game.
@@ -314,6 +320,15 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     };
 
+    // Shown on both views. It stays until dismissed or until the next thing
+    // the user does, which clears it before trying.
+    const errorBanner = error && (
+        <div className="lobby-error" role="alert">
+            <span>{error}</span>
+            <button className="lobby-error-dismiss" onClick={() => setError('')} aria-label="Dismiss">✕</button>
+        </div>
+    );
+
     // Lineup selection view
     if (activeGame) {
         const role = getMyRole(activeGame, userId);
@@ -335,6 +350,8 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                         <h1>{headerLabel}{isDraft && <span style={{ fontSize: 14, color: '#8aade0', marginLeft: 12 }}>DRAFT MODE</span>}</h1>
                         <div />
                     </div>
+
+                    {errorBanner}
 
                     {waiting && (
                         <div className="lobby-waiting">
@@ -530,7 +547,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                     </div>
                 )}
 
-                {error && <div className="lobby-error">{error}</div>}
+                {errorBanner}
 
                 {/* My active games — grouped by series, standalone below */}
                 {myGames.length > 0 && (
@@ -577,6 +594,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                 }}
                                                 onDeleteSeries={async () => {
                                                     if (!confirm(`Delete this entire series (${games.length} game${games.length === 1 ? '' : 's'})? All associated stats will be removed.`)) return;
+                                                    setError('');
                                                     try {
                                                         await deleteSeries(sid);
                                                         setMyGames(prev => prev.filter(g => g.series_id !== sid));
@@ -624,6 +642,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                             {isCreator && (
                                                                 <button className="game-delete" onClick={async () => {
                                                                     if (confirm('Delete this game?')) {
+                                                                        setError('');
                                                                         try {
                                                                             await deleteGame(game.id);
                                                                             setMyGames(prev => prev.filter(g => g.id !== game.id));

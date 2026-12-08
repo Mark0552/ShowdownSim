@@ -24,6 +24,10 @@ vi.mock('../lib/series', () => ({
     deleteSeries: vi.fn(),
 }));
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
+// Every saved lineup counts as playable: these tests are about the lobby.
+vi.mock('../logic/teamRules', () => ({
+    validateTeam: () => ({ valid: true, errors: [], totalPoints: 4800, playerCount: 20 }),
+}));
 vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 vi.mock('../lib/supabase', () => {
     const query: any = {};
@@ -34,7 +38,8 @@ vi.mock('../lib/supabase', () => {
 });
 
 import LobbyPage from './LobbyPage';
-import { getMyGames, deleteGame, subscribeToGame } from '../lib/games';
+import { getMyGames, getOpenGames, deleteGame, joinGame, selectLineup, subscribeToGame } from '../lib/games';
+import { getLineups } from '../lib/lineups';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -60,6 +65,8 @@ beforeEach(() => {
     vi.mocked(getMyGames).mockReset().mockResolvedValue([]);
     vi.mocked(deleteGame).mockReset().mockResolvedValue(undefined);
     vi.mocked(subscribeToGame).mockClear();
+    vi.mocked(getOpenGames).mockReset().mockResolvedValue([]);
+    vi.mocked(getLineups).mockReset().mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -146,5 +153,57 @@ describe('LobbyPage: watching the game being set up', () => {
 
         expect(latest).toHaveBeenCalledWith('g1-0000-0000', 'game');
         expect(first).not.toHaveBeenCalled();
+    });
+});
+
+describe('LobbyPage: error banner', () => {
+    const openGame = game({ id: 'g2-0000-0000', home_user_id: 'host', home_username: 'Host' });
+
+    it('can be dismissed', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([openGame]);
+        vi.mocked(joinGame).mockRejectedValue(new Error('That game is no longer available.'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Join'));
+        expect(await screen.findByText('That game is no longer available.')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+
+        expect(screen.queryByText('That game is no longer available.')).toBeNull();
+    });
+
+    it('does not outlive the next thing the user does', async () => {
+        vi.mocked(getOpenGames).mockResolvedValue([openGame]);
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        vi.mocked(joinGame).mockRejectedValue(new Error('That game is no longer available.'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Join'));
+        expect(await screen.findByText('That game is no longer available.')).toBeTruthy();
+
+        // Open my own waiting game, then come back to the list.
+        fireEvent.click(screen.getByText('Continue'));
+        expect(screen.getByText('Waiting for Opponent')).toBeTruthy();
+        expect(screen.queryByText('That game is no longer available.')).toBeNull();
+        fireEvent.click(screen.getByText(/Cancel/));
+        await screen.findByText('Game Lobby');
+
+        expect(screen.queryByText('That game is no longer available.')).toBeNull();
+    });
+
+    it('shows a lineup that could not be saved on the lineup screen itself', async () => {
+        const joined = game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        vi.mocked(getLineups).mockResolvedValue([{
+            id: 'l1', name: 'My Nine', created_at: '', updated_at: '',
+            data: { name: 'My Nine', slots: [], rules: 'AL' },
+        }]);
+        vi.mocked(selectLineup).mockRejectedValue(new Error('Failed to save lineup: offline'));
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText('My Nine'));
+        fireEvent.click(screen.getByText('READY'));
+
+        expect((await screen.findByRole('alert')).textContent).toContain('Failed to save lineup: offline');
+        expect(screen.getByText('Select Lineup')).toBeTruthy();
     });
 });
