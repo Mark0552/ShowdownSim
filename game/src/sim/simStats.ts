@@ -36,7 +36,7 @@ export interface HitterFinal {
     combinedScore?: number;
 }
 
-export interface PitcherFinal extends Omit<PitcherState, 'iconImpact' | 'iconCounts' | 'ranges'> {
+export interface PitcherFinal extends Omit<PitcherState, 'iconImpact' | 'iconLastUsed' | 'ranges'> {
     kPct: number; bbPct: number; kBbRatio: number; hr9: number; gbPct: number;
     oppAvg: number; oppOps: number;
     kIconHRsBlocked: number; kIconTBSaved: number; kIconSlgImpact: number;
@@ -222,8 +222,8 @@ export function calculatePitcherFinalStats(pitchers: PitcherState[], _weights: S
         const twentyIconSwingRate = p.twentyUsed > 0 ? (p.iconImpact.twenty.advantageSwings / p.twentyUsed) : 0;
         const rpIconSwingRate = p.RPused > 0 ? (p.iconImpact.RP.advantageSwings / p.RPused) : 0;
 
-        const { iconImpact: _ii, iconCounts: _ic, ranges: _rg, ...rest } = p;
-        void _ii; void _ic; void _rg;
+        const { iconImpact: _ii, iconLastUsed: _il, ranges: _rg, ...rest } = p;
+        void _ii; void _il; void _rg;
 
         return {
             ...rest,

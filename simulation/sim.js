@@ -276,7 +276,9 @@ function initializePitcher(pitcher) {
         kused: 0,
         twentyUsed: 0,
         RPused: 0,
-        iconCounts: { '20': 0, 'K': 0, 'RP': 0 },
+        // Inning (20) and game (K, RP) in which each limited icon was last spent,
+        // counted on this pitcher's own outs: 3 to an inning, 27 to a game.
+        iconLastUsed: { twentyInning: -1, kGame: -1, rpGame: -1 },
         hasRP: pitcher.Icons?.includes('RP') || false,
         has20: pitcher.Icons?.includes('20') || false,
         hasK: pitcher.Icons?.includes('K') || false,
@@ -433,24 +435,31 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true, rol
 
     const wouldUsePitcherChartWithoutIcons = baseRoll > hitter.onBase;
 
+    // The outs recorded before this at-bat say which inning and game it
+    // belongs to; a limited icon is available when it was last spent in an
+    // earlier one.
+    const inning = Math.floor(pitcher.outs / 3);
+    const game = Math.floor(pitcher.outs / 27);
+    const lastUsed = pitcher.iconLastUsed;
+
     // Pitcher icons (RP, 20, K) — only when icons enabled
     if (iconsEnabled) {
-        const outsInCurrentGame = pitcher.outs % 27;
-        if (pitcher.hasRP && outsInCurrentGame < 3) {
+        // RP: +3 through the first inning of each game.
+        if (pitcher.hasRP && inning % 9 === 0) {
             pitcherRoll += 3;
-            if (pitcher.iconCounts['RP'] === 0) {
+            if (lastUsed.rpGame !== game) {
                 pitcher.RPused++;
-                pitcher.iconCounts['RP'] = 1;
+                lastUsed.rpGame = game;
             }
             if (!wouldUsePitcherChartWithoutIcons && pitcherRoll > hitter.onBase) {
                 pitcher.iconImpact.RP.advantageSwings++;
             }
         }
 
-        if (pitcher.has20 && pitcher.iconCounts['20'] < 1) {
+        if (pitcher.has20 && lastUsed.twentyInning !== inning) {
             const rollBefore20 = pitcherRoll;
             pitcherRoll += 3;
-            pitcher.iconCounts['20']++;
+            lastUsed.twentyInning = inning;
             pitcher.twentyUsed++;
             if (rollBefore20 <= hitter.onBase && pitcherRoll > hitter.onBase) {
                 pitcher.iconImpact.twenty.advantageSwings++;
@@ -470,10 +479,10 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true, rol
         // As in the game, the defense answers the chart result first: K is
         // spent on a rolled home run, never on one the HR icon produces, and
         // the strikeout it makes is final (no hitter icon follows it).
-        if (iconsEnabled && raw === OUTCOME.HOMERUN && pitcher.hasK && pitcher.iconCounts['K'] < 1) {
+        if (iconsEnabled && raw === OUTCOME.HOMERUN && pitcher.hasK && lastUsed.kGame !== game) {
             outcome = OUTCOME.STRIKEOUT;
             pitcher.kused++;
-            pitcher.iconCounts['K']++;
+            lastUsed.kGame = game;
             pitcher.iconImpact.K.hrsBlocked++;
             pitcher.iconImpact.K.tbSaved += 4;
         } else {
@@ -489,15 +498,6 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true, rol
             }
         }
     } while (outcome === null);
-
-    // Icon cooldown resets (still track outs even with icons off)
-    if (pitcher.outs > 0 && pitcher.outs % 27 === 0) {
-        pitcher.iconCounts['K'] = 0;
-        pitcher.iconCounts['RP'] = 0;
-    }
-    if (pitcher.outs > 0 && pitcher.outs % 3 === 0) {
-        pitcher.iconCounts['20'] = 0;
-    }
 
     return outcome;
 }
@@ -754,7 +754,7 @@ function calculatePitcherFinalStats(pitchers, weights) {
         }
 
         delete p.iconImpact;
-        delete p.iconCounts;
+        delete p.iconLastUsed;
         delete p.ranges;
     });
 }
@@ -1366,8 +1366,6 @@ function runSingleSim(hitters, pitchers, config, seed, iconsEnabled, label, star
         const stats = createHitterStats(hitter);
 
         for (const pitcher of pitcherData) {
-            pitcher.iconCounts = { '20': 0, 'K': 0, 'RP': 0 };
-
             for (let i = 0; i < config.AT_BATS_PER_MATCHUP; i++) {
                 const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled, rollReroll);
                 updateHitterStats(stats, outcome);

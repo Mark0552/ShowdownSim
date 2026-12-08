@@ -184,7 +184,10 @@ export interface PitcherState {
     strikeouts: number; popups: number; groundballs: number; flyballs: number;
     walks: number; singles: number; singlepluses: number; doubles: number; triples: number; homeruns: number;
     kused: number; twentyUsed: number; RPused: number;
-    iconCounts: { '20': number; K: number; RP: number };
+    /** Inning (20) and game (K, RP) in which each limited icon was last spent,
+     *  counted on this pitcher's own outs: 3 to an inning, 27 to a game.
+     *  -1 until first use. */
+    iconLastUsed: { twentyInning: number; kGame: number; rpGame: number };
     hasRP: boolean; has20: boolean; hasK: boolean;
     iconImpact: {
         K: { hrsBlocked: number; tbSaved: number };
@@ -241,7 +244,7 @@ export function initializePitcher(pitcher: PreparedPitcher): PitcherState {
         strikeouts: 0, popups: 0, groundballs: 0, flyballs: 0,
         walks: 0, singles: 0, singlepluses: 0, doubles: 0, triples: 0, homeruns: 0,
         kused: 0, twentyUsed: 0, RPused: 0,
-        iconCounts: { '20': 0, K: 0, RP: 0 },
+        iconLastUsed: { twentyInning: -1, kGame: -1, rpGame: -1 },
         hasRP: pitcher.Icons?.includes('RP') || false,
         has20: pitcher.Icons?.includes('20') || false,
         hasK: pitcher.Icons?.includes('K') || false,
@@ -373,22 +376,29 @@ export function simulateAtBat(
 
     const wouldUsePitcherChartWithoutIcons = baseRoll > hitter.onBase;
 
+    // The outs recorded before this at-bat say which inning and game it
+    // belongs to; a limited icon is available when it was last spent in an
+    // earlier one.
+    const inning = Math.floor(pitcher.outs / 3);
+    const game = Math.floor(pitcher.outs / 27);
+    const lastUsed = pitcher.iconLastUsed;
+
     if (iconsEnabled) {
-        const outsInCurrentGame = pitcher.outs % 27;
-        if (pitcher.hasRP && outsInCurrentGame < 3) {
+        // RP: +3 through the first inning of each game.
+        if (pitcher.hasRP && inning % 9 === 0) {
             pitcherRoll += 3;
-            if (pitcher.iconCounts.RP === 0) {
+            if (lastUsed.rpGame !== game) {
                 pitcher.RPused++;
-                pitcher.iconCounts.RP = 1;
+                lastUsed.rpGame = game;
             }
             if (!wouldUsePitcherChartWithoutIcons && pitcherRoll > hitter.onBase) {
                 pitcher.iconImpact.RP.advantageSwings++;
             }
         }
-        if (pitcher.has20 && pitcher.iconCounts['20'] < 1) {
+        if (pitcher.has20 && lastUsed.twentyInning !== inning) {
             const rollBefore20 = pitcherRoll;
             pitcherRoll += 3;
-            pitcher.iconCounts['20']++;
+            lastUsed.twentyInning = inning;
             pitcher.twentyUsed++;
             if (rollBefore20 <= hitter.onBase && pitcherRoll > hitter.onBase) {
                 pitcher.iconImpact.twenty.advantageSwings++;
@@ -408,10 +418,10 @@ export function simulateAtBat(
         // As in the game, the defense answers the chart result first: K is
         // spent on a rolled home run, never on one the HR icon produces, and
         // the strikeout it makes is final (no hitter icon follows it).
-        if (iconsEnabled && raw === OUTCOME.HOMERUN && pitcher.hasK && pitcher.iconCounts.K < 1) {
+        if (iconsEnabled && raw === OUTCOME.HOMERUN && pitcher.hasK && lastUsed.kGame !== game) {
             outcome = OUTCOME.STRIKEOUT;
             pitcher.kused++;
-            pitcher.iconCounts.K++;
+            lastUsed.kGame = game;
             pitcher.iconImpact.K.hrsBlocked++;
             pitcher.iconImpact.K.tbSaved += 4;
         } else {
@@ -427,14 +437,6 @@ export function simulateAtBat(
             }
         }
     } while (outcome === null);
-
-    if (pitcher.outs > 0 && pitcher.outs % 27 === 0) {
-        pitcher.iconCounts.K = 0;
-        pitcher.iconCounts.RP = 0;
-    }
-    if (pitcher.outs > 0 && pitcher.outs % 3 === 0) {
-        pitcher.iconCounts['20'] = 0;
-    }
 
     return outcome;
 }

@@ -12,7 +12,7 @@ import {
     DEFAULT_CONFIG, precomputeRanges, initializePitcher, createHitterStats,
     simulateAtBat, updateHitterStats, updatePitcherStats,
     type RawHitter, type RawPitcher, type PreparedHitter, type PreparedPitcher,
-    type IconsMode, type OutcomeName,
+    type PitcherState, type IconsMode, type OutcomeName,
 } from './simEngine';
 import { calculateFinalStats } from './simStats';
 
@@ -186,5 +186,71 @@ describe('V icon', () => {
         expect(onFinal.vIconOutsAvoided).toBe(avoided);
         expect(onFinal.vIconObpImpact).toBeCloseTo(onFinal.onBasePercentage - offFinal.onBasePercentage, 12);
         expect(onFinal.totalIconWobaImpact).toBeCloseTo(onFinal.woba - offFinal.woba, 12);
+    });
+});
+
+describe('pitcher icon limits', () => {
+    const lineup = [
+        realHitter('Albert Pujols', "'04", 314),
+        realHitter('Orlando Cepeda', "'04", 122),
+        realHitter('David Eckstein', "'04", 2),
+    ];
+
+    /**
+     * Pitch to the lineup in turn, the way a pitcher meets hitter after hitter
+     * in a full run, and tally how often `counter` rises in each period of
+     * `outsPerPeriod` outs (3 = an inning, 27 = a game).
+     */
+    function usesPerPeriod(card: PreparedPitcher, outsPerPeriod: number, counter: (p: PitcherState) => number) {
+        const pitcher = initializePitcher(card);
+        const rollDie = seededDie('limits');
+        const stats = lineup.map(createHitterStats);
+        const uses = new Map<number, number>();
+        const started = new Set<number>();
+        for (let i = 0; i < 30000; i++) {
+            const h = i % lineup.length;
+            const period = Math.floor(pitcher.outs / outsPerPeriod);
+            started.add(period);
+            const before = counter(pitcher);
+            const outcome = simulateAtBat(lineup[h], pitcher, stats[h], rollDie, 'on');
+            updatePitcherStats(pitcher, outcome, DEFAULT_CONFIG.WEIGHTS);
+            const spent = counter(pitcher) - before;
+            if (spent > 0) uses.set(period, (uses.get(period) ?? 0) + spent);
+        }
+        return { uses: [...uses.values()], periods: started.size };
+    }
+
+    test('the 20 icon is spent exactly once in every inning', () => {
+        const ortiz = realPitcher('Russ Ortiz', "'04", 31); // 20 only
+        const { uses, periods } = usesPerPeriod(ortiz, 3, p => p.twentyUsed);
+        expect(uses).toHaveLength(periods);
+        expect(Math.max(...uses)).toBe(1);
+    });
+
+    test('the K icon blocks at most one home run per 27 outs', () => {
+        const pedro = realPitcher('Pedro Martinez', "'04", 50); // K only
+        const { uses, periods } = usesPerPeriod(pedro, 27, p => p.kused);
+        expect(Math.max(...uses)).toBe(1);
+        // This lineup homers often enough off its own charts that a working
+        // K icon is spent in most games.
+        expect(uses.length).toBeGreaterThan(periods * 0.5);
+    });
+
+    test('the RP icon is counted once per game', () => {
+        const foulke = realPitcher('Keith Foulke', "'04", 242); // RP only
+        const { uses, periods } = usesPerPeriod(foulke, 27, p => p.RPused);
+        expect(uses).toHaveLength(periods);
+        expect(Math.max(...uses)).toBe(1);
+    });
+
+    test('the RP bonus applies in the first inning of a game and not after it', () => {
+        const foulke = realPitcher('Keith Foulke', "'04", 242); // Control 6, PU on 1-3
+        const eckstein = lineup[2];                             // OB 9, GB on 2-4, no icons
+        // Pitch 3 + 6 = 9 loses to OB 9 without the +3 and wins with it.
+        const first = initializePitcher(foulke);
+        expect(simulateAtBat(eckstein, first, createHitterStats(eckstein), scriptedDie(3, 3), 'on')).toBe('popup');
+        const second = initializePitcher(foulke);
+        second.outs = 3;
+        expect(simulateAtBat(eckstein, second, createHitterStats(eckstein), scriptedDie(3, 3), 'on')).toBe('groundball');
     });
 });

@@ -73,7 +73,6 @@ function runPhase(
         const stats = createHitterStats(hitter);
 
         for (const pitcher of pitcherData) {
-            pitcher.iconCounts = { '20': 0, K: 0, RP: 0 };
             for (let ab = 0; ab < config.AT_BATS_PER_MATCHUP; ab++) {
                 const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, mode, rollReroll);
                 updateHitterStats(stats, outcome);

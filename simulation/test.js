@@ -460,6 +460,68 @@ test('icons on beats icons off by exactly the outs V avoided', () => {
     assert.ok(Math.abs(onFinal.totalIconWobaImpact - (onFinal.woba - offFinal.woba)) < 1e-12);
 });
 
+console.log('\nPitcher icon limits:');
+
+/**
+ * Pitch to a three-man lineup in turn, the way a pitcher meets hitter after
+ * hitter in a full run, and tally how often `counter` rises in each period of
+ * `outsPerPeriod` outs (3 = an inning, 27 = a game).
+ */
+function usesPerPeriod(pitcherCard, outsPerPeriod, counter) {
+    const lineup = [
+        realHitter('Albert Pujols', "'04", 314),
+        realHitter('Orlando Cepeda', "'04", 122),
+        realHitter('David Eckstein', "'04", 2),
+    ];
+    const pitcher = initializePitcher(pitcherCard);
+    const rollDie = seededDie('limits');
+    const stats = lineup.map(createHitterStats);
+    const uses = new Map();
+    const started = new Set();
+    for (let i = 0; i < 30000; i++) {
+        const h = i % lineup.length;
+        const period = Math.floor(pitcher.outs / outsPerPeriod);
+        started.add(period);
+        const before = counter(pitcher);
+        const outcome = simulateAtBat(lineup[h], pitcher, stats[h], rollDie, true);
+        updatePitcherStats(pitcher, outcome, config.WEIGHTS);
+        const spent = counter(pitcher) - before;
+        if (spent > 0) uses.set(period, (uses.get(period) || 0) + spent);
+    }
+    return { uses: [...uses.values()], periods: started.size };
+}
+
+test('the 20 icon is spent exactly once in every inning', () => {
+    const { uses, periods } = usesPerPeriod(realPitcher('Russ Ortiz', "'04", 31), 3, p => p.twentyUsed);
+    assert.strictEqual(uses.length, periods);
+    assert.strictEqual(Math.max(...uses), 1);
+});
+
+test('the K icon blocks at most one home run per 27 outs', () => {
+    const { uses, periods } = usesPerPeriod(realPitcher('Pedro Martinez', "'04", 50), 27, p => p.kused);
+    assert.strictEqual(Math.max(...uses), 1);
+    // This lineup homers often enough off its own charts that a working
+    // K icon is spent in most games.
+    assert.ok(uses.length > periods * 0.5);
+});
+
+test('the RP icon is counted once per game', () => {
+    const { uses, periods } = usesPerPeriod(realPitcher('Keith Foulke', "'04", 242), 27, p => p.RPused);
+    assert.strictEqual(uses.length, periods);
+    assert.strictEqual(Math.max(...uses), 1);
+});
+
+test('the RP bonus applies in the first inning of a game and not after it', () => {
+    const foulke = realPitcher('Keith Foulke', "'04", 242);  // Control 6, PU on 1-3
+    const eckstein = realHitter('David Eckstein', "'04", 2); // OB 9, GB on 2-4, no icons
+    // Pitch 3 + 6 = 9 loses to OB 9 without the +3 and wins with it.
+    const first = initializePitcher(foulke);
+    assert.strictEqual(simulateAtBat(eckstein, first, createHitterStats(eckstein), scriptedDie(3, 3), true), 'popup');
+    const second = initializePitcher(foulke);
+    second.outs = 3;
+    assert.strictEqual(simulateAtBat(eckstein, second, createHitterStats(eckstein), scriptedDie(3, 3), true), 'groundball');
+});
+
 // ============================================================================
 // Report grouping
 // ============================================================================
