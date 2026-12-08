@@ -65,6 +65,8 @@ interface Props {
     myReadyForNext?: boolean;
     oppReadyForNext?: boolean;
     onToggleReadyForNext?: () => void;
+    /** The opponent's connection is gone (GamePage shows its own notice). */
+    opponentDisconnected?: boolean;
 }
 
 /** React key for a runner overlay. RunnerAnimOverlay builds its path and
@@ -527,7 +529,7 @@ export default function GameBoard(props: Props) {
     return <GameBoardInner {...props} />;
 }
 
-function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
+function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext, opponentDisconnected }: Props) {
     const [hoveredPlayer, setHoveredPlayer] = useState<PlayerSlot | null>(null);
     const [showAwayBullpen, setShowAwayBullpen] = useState(false);
     const [showHomeBullpen, setShowHomeBullpen] = useState(false);
@@ -1094,8 +1096,8 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     use position: fixed/absolute with explicit z-index so DOM
                     order doesn't affect stacking. */}
                 {hoveredPlayer && <CardTooltip card={playerSlotToCard(hoveredPlayer)} onClose={closeTooltip} />}
-                {showAwayBullpen && <BullpenPanel team={state.awayTeam} side="away" onClose={() => setShowAwayBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
-                {showHomeBullpen && <BullpenPanel team={state.homeTeam} side="home" onClose={() => setShowHomeBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
+                {showAwayBullpen && <BullpenPanel team={state.awayTeam} side="away" myRole={myRole} onClose={() => setShowAwayBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
+                {showHomeBullpen && <BullpenPanel team={state.homeTeam} side="home" myRole={myRole} onClose={() => setShowHomeBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
                 {subPanelTab !== null && isMyTurn && (
                     <SubstitutionModal state={state} myRole={myRole} onAction={onAction} initialTab={subPanelTab} onClose={() => setSubPanelTab(null)} />
                 )}
@@ -1104,15 +1106,15 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                         onToggleBoxScore={() => setShowStats(s => !s)} onToggleLog={() => setShowFullLog(s => !s)}
                         onToggleDiceRolls={() => setShowDiceRolls(s => !s)} onExit={onExit} />
                 )}
-                <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} />
+                <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} myRole={myRole} />
                 {/* The log, dice-roll and box-score overlays read the frozen
                     log and teams, like the board behind them: live ones
                     would show a roll's result while its die is still
                     spinning. */}
                 {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
-                {showDiceRolls && <DiceRollsOverlay gameLog={displayedGameLog} homeName={homeName} awayName={awayName} onClose={() => setShowDiceRolls(false)} />}
+                {showDiceRolls && <DiceRollsOverlay gameLog={displayedGameLog} homeName={homeName} awayName={awayName} myRole={myRole} onClose={() => setShowDiceRolls(false)} />}
                 {showStats && (
-                    <div className="overlay-panel" style={{ minWidth: 'min(1200px, 95vw)', maxWidth: '95vw', maxHeight: '90vh' }}>
+                    <div className="overlay-panel box-score-panel">
                         <div className="overlay-panel-header">
                             <span className="overlay-panel-title">BOX SCORE</span>
                             <button className="overlay-close" onClick={() => setShowStats(false)}>CLOSE</button>
@@ -1133,10 +1135,11 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             {seriesInfo && (
                                 <div className="gb-m-menu-series">
                                     <div className="gb-m-menu-series-game">Game {seriesInfo.gameNumber}/{seriesInfo.bestOf}</div>
+                                    {/* Away first, as on the scoreboard. */}
                                     <div className="gb-m-menu-series-score">
-                                        <span title={homeName}>{homeName}</span>
-                                        <span> {seriesInfo.homeWins}{'–'}{seriesInfo.awayWins} </span>
-                                        <span title={awayName}>{awayName}</span>
+                                        <span title={awayName}>{awayName}{myRole === 'away' && ' (you)'}</span>
+                                        <span> {seriesInfo.awayWins}{'–'}{seriesInfo.homeWins} </span>
+                                        <span title={homeName}>{homeName}{myRole === 'home' && ' (you)'}</span>
                                     </div>
                                 </div>
                             )}
@@ -1347,6 +1350,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             onExit={onExit}
                             onShowBoxScore={() => setShowStats(true)}
                             recentLog={displayedGameLog.slice(-3)}
+                            opponentDisconnected={opponentDisconnected}
                         />
                     </div>
                 </div>
@@ -1360,8 +1364,8 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             {hoveredPlayer && <CardTooltip card={playerSlotToCard(hoveredPlayer)} />}
 
             {/* Bullpen/Sub panels (HTML overlays) */}
-            {showAwayBullpen && <BullpenPanel team={state.awayTeam} side="away" onClose={() => setShowAwayBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
-            {showHomeBullpen && <BullpenPanel team={state.homeTeam} side="home" onClose={() => setShowHomeBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
+            {showAwayBullpen && <BullpenPanel team={state.awayTeam} side="away" myRole={myRole} onClose={() => setShowAwayBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
+            {showHomeBullpen && <BullpenPanel team={state.homeTeam} side="home" myRole={myRole} onClose={() => setShowHomeBullpen(false)} onHover={handlePlayerHover} onLeave={handlePlayerLeave} />}
             {subPanelTab !== null && isMyTurn && (
                 <SubstitutionModal
                     state={state}
@@ -1526,6 +1530,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     onToggleReadyForNext={onToggleReadyForNext}
                     oppName={myRole === 'home' ? awayName : homeName}
                     onExit={onExit}
+                    opponentDisconnected={opponentDisconnected}
                 />
 
                 {/* DICE SECTION (26%: x=820..1180) — spinner + settled display */}
@@ -1564,7 +1569,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
             </svg>
 
             {/* Toast notifications */}
-            <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} />
+            <GameToast gameLog={state.gameLog} diceAnimating={diceAnimating} myRole={myRole} />
 
             {/* Frozen log and teams, as on mobile: see there. */}
             {showFullLog && <GameLogOverlay gameLog={displayedGameLog} onClose={() => setShowFullLog(false)} />}
@@ -1573,12 +1578,13 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     gameLog={displayedGameLog}
                     homeName={homeName}
                     awayName={awayName}
+                    myRole={myRole}
                     onClose={() => setShowDiceRolls(false)}
                 />
             )}
 
             {showStats && (
-                <div className="overlay-panel" style={{ minWidth: 'min(1200px, 95vw)', maxWidth: '95vw', maxHeight: '90vh' }}>
+                <div className="overlay-panel box-score-panel">
                     <div className="overlay-panel-header">
                         <span className="overlay-panel-title">BOX SCORE</span>
                         <button className="overlay-close" onClick={() => setShowStats(false)}>CLOSE</button>

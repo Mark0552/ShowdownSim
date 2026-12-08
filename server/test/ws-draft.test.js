@@ -152,6 +152,18 @@ describe('draft picks', () => {
         away.close();
     });
 
+    test('readying up again once the draft has started is answered with an empty refusal', async () => {
+        const { home, away } = await startedDraft();
+        home.action({ type: 'READY_FOR_DRAFT' });
+        assert.equal((await home.next('action_rejected')).message, '', 'a duplicate has nothing to show');
+        await home.sync();
+        await away.sync();
+        assert.equal(home.peek('error').length, 0);
+        assert.equal(home.peek('draft_state').length + away.peek('draft_state').length, 0, 'the draft did not move');
+        home.close();
+        away.close();
+    });
+
     test('picks pause while the opponent is away, without an error', async () => {
         const { home, away } = await startedDraft();
         away.close();

@@ -159,7 +159,8 @@ export async function join(server, fields, wsOptions) {
  * `fake.tables.games` / `fake.tables.series` are plain arrays of rows.
  * `fake.intercept` may be set to an async function called with
  * `{ method, table, body }` before each request is served; return 'fail' to
- * answer 503 instead (await inside it to delay the request).
+ * answer 503 instead, or 'reject' to answer 400 (await inside it to delay
+ * the request).
  * `fake.requests` records every request in arrival order.
  */
 export async function startFakeSupabase() {
@@ -183,6 +184,13 @@ export async function startFakeSupabase() {
             if (verdict === 'fail') {
                 res.writeHead(503, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ message: 'fake outage', code: '503' }));
+                return;
+            }
+            if (verdict === 'reject') {
+                // What PostgREST says to a request it can never serve, such
+                // as an id that is not a uuid.
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ message: 'invalid input syntax for type uuid', code: '22P02' }));
                 return;
             }
 

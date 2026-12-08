@@ -383,10 +383,10 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                 setMyGames(prev => prev.filter(g => g.id !== game.id));
             } catch (err: any) {
                 // The game still exists, so don't leave the user believing
-                // it was cancelled. It stays reachable under My Games.
-                setError(game.home_user_id === userId
-                    ? (err?.message || 'Could not cancel the game.')
-                    : 'Only the host can cancel this game. It stays in My Games until they do.');
+                // it was cancelled. It stays reachable under My Games. The
+                // reason is deleteGame's own: a network failure is worth
+                // retrying, a refused delete says it was not permitted.
+                setError(err?.message || 'Could not cancel the game.');
             }
             // Clear shortly after — long enough for the realtime DELETE
             // handler to no-op, short enough not to swallow a truly
@@ -538,7 +538,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             usable team. Within each group, the original updated_at order
                                             from getLineups() is preserved (stable sort). */}
                                         {[...myLineups]
-                                            .map(l => ({ l, v: l.data?.slots ? validateTeam(l.data) : { valid: false, errors: ['Empty lineup'], totalPoints: 0, playerCount: 0 } }))
+                                            .map(l => ({ l, v: l.data?.slots ? validateTeam(l.data) : { valid: false, errors: ['Empty lineup'], warnings: [], totalPoints: 0, playerCount: 0 } }))
                                             .sort((a, b) => Number(b.v.valid) - Number(a.v.valid))
                                             .map(({ l: lineup, v: validation }) => {
                                             const count = lineup.data?.slots?.length || 0;
@@ -546,7 +546,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                             return (
                                                 <button
                                                     key={lineup.id}
-                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''} ${validation.valid ? '' : 'invalid'}`}
+                                                    className={`lineup-pick-btn ${isSelected ? 'selected' : ''} ${validation.valid ? '' : 'invalid'} ${validation.valid && validation.warnings.length > 0 ? 'warned' : ''}`}
                                                     onClick={() => validation.valid ? setSelectedLineup(isSelected ? null : lineup) : undefined}
                                                     disabled={!validation.valid}
                                                 >
@@ -565,6 +565,14 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                         <span className="pick-reason">
                                                             Can't play {'\u2014'} {validation.errors[0] || 'invalid'}
                                                             {validation.errors.length > 1 && ` (+${validation.errors.length - 1} more)`}
+                                                        </span>
+                                                    )}
+                                                    {/* Playable, but saved by an older builder
+                                                        with something to tidy up. */}
+                                                    {validation.valid && validation.warnings.length > 0 && (
+                                                        <span className="pick-warning">
+                                                            {validation.warnings[0]}
+                                                            {validation.warnings.length > 1 && ` (+${validation.warnings.length - 1} more)`}
                                                         </span>
                                                     )}
                                                 </button>

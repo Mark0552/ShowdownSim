@@ -20,6 +20,8 @@ export interface Team {
 export interface TeamValidation {
     valid: boolean;
     errors: string[];
+    /** Worth fixing, but the game plays the lineup as it is. */
+    warnings: string[];
     totalPoints: number;
     playerCount: number;
 }

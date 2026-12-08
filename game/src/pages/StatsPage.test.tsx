@@ -26,13 +26,16 @@ vi.mock('../lib/games', () => ({ getGame: vi.fn() }));
 vi.mock('../lib/stats', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../lib/stats')>()),
     getGameHistory: vi.fn(),
+    getGameLineups: vi.fn().mockResolvedValue({}),
     getCareerBattingStats: vi.fn().mockResolvedValue([]),
     getCareerPitchingStats: vi.fn().mockResolvedValue([]),
 }));
 
 import StatsPage from './StatsPage';
 import { getGame } from '../lib/games';
-import { getGameHistory, getCareerBattingStats, toHistoryGame } from '../lib/stats';
+import { getGameHistory, getGameLineups, getCareerBattingStats, toHistoryGame } from '../lib/stats';
+import { getSeriesByIds } from '../lib/series';
+import type { SeriesRow } from '../types/game';
 import { loadCards } from '../data/cardData';
 
 /** A history row as getGameHistory returns it: summary state only. */
@@ -56,6 +59,8 @@ const fullGame = {
 beforeEach(() => {
     vi.mocked(getGameHistory).mockReset().mockResolvedValue([historyGame]);
     vi.mocked(getGame).mockReset();
+    vi.mocked(getSeriesByIds).mockReset().mockResolvedValue([]);
+    vi.mocked(getGameLineups).mockReset().mockResolvedValue({});
 });
 
 afterEach(() => cleanup());
@@ -90,6 +95,33 @@ describe('StatsPage game history', () => {
         render(<StatsPage onBack={vi.fn()} />);
 
         expect(await screen.findByText('W 5-2')).toBeTruthy();
+    });
+
+    it('does not open a game whose loading the player dismissed', async () => {
+        let resolve!: (game: GameRow) => void;
+        vi.mocked(getGame).mockReturnValue(new Promise(r => { resolve = r; }));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(await screen.findByText('View'));
+        fireEvent.click(screen.getByText('Loading game...'));
+        await act(async () => { resolve(fullGame); });
+
+        expect(screen.queryByTestId('box-score')).toBeNull();
+    });
+
+    it('shows the game asked for last when an earlier request comes back after it', async () => {
+        const requests: ((game: GameRow) => void)[] = [];
+        vi.mocked(getGame).mockImplementation(() => new Promise(r => { requests.push(r); }));
+        render(<StatsPage onBack={vi.fn()} />);
+
+        fireEvent.click(await screen.findByText('View'));
+        fireEvent.click(screen.getByText('Loading game...'));
+        fireEvent.click(screen.getByText('View'));
+        await act(async () => { requests[1](fullGame); });
+        const stale = { ...fullGame, state: { ...fullGame.state, homeTeam: { lineup: [{}], pitcher: {} } } } as GameRow;
+        await act(async () => { requests[0](stale); });
+
+        expect(screen.getByTestId('box-score').textContent).toBe('9 hitters');
     });
 
     it('says so when the full game cannot be loaded', async () => {
@@ -156,6 +188,47 @@ describe('StatsPage tab switch', () => {
         await act(async () => resolveBatting([]));
         expect(screen.queryByText('Loading...')).toBeNull();
         expect(screen.getByText('No batting stats recorded yet.')).toBeTruthy();
+    });
+});
+
+describe('StatsPage series in history', () => {
+    const lineup = (prefix: string) => ({
+        slots: [1, 2, 3, 4].map(n => ({ assignedPosition: `Starter-${n}`, card: { name: `${prefix} SP${n}` } })),
+    });
+    const series = {
+        id: 's1', home_user_id: 'me', away_user_id: 'them', home_username: 'me', away_username: 'Rival',
+        best_of: 3, home_wins: 1, away_wins: 0, status: 'in_progress', starter_offset: 1,
+    } as SeriesRow;
+    const game1 = toHistoryGame({
+        id: 'sg1', status: 'finished', home_user_id: 'me', away_user_id: 'them',
+        home_username: 'me', away_username: 'Rival', winner_user_id: 'me',
+        series_id: 's1', game_number: 1, created_at: '2026-01-02T00:00:00Z',
+        score: { home: 4, away: 1 }, home_pitcher: 'My SP1', away_pitcher: 'Their SP1',
+    });
+
+    it('lists the games still to come of an undecided series, with their projected starters', async () => {
+        vi.mocked(getGameHistory).mockReset().mockResolvedValue([game1]);
+        vi.mocked(getSeriesByIds).mockResolvedValue([series]);
+        vi.mocked(getGameLineups).mockResolvedValue({ sg1: { homeLineup: lineup('My'), awayLineup: lineup('Their') } });
+        render(<StatsPage onBack={vi.fn()} />);
+
+        expect(await screen.findByText('G2')).toBeTruthy();
+        expect(screen.getByText('G3')).toBeTruthy();
+        expect(screen.getAllByText('UPCOMING')).toHaveLength(2);
+        expect(screen.getByText('· My SP2')).toBeTruthy();
+        expect(getGameLineups).toHaveBeenCalledTimes(1);
+        expect(getGameLineups).toHaveBeenCalledWith(['sg1']);
+    });
+
+    it('does not fetch lineups for a decided series', async () => {
+        vi.mocked(getGameHistory).mockReset().mockResolvedValue([game1]);
+        vi.mocked(getSeriesByIds).mockResolvedValue([{ ...series, status: 'finished', home_wins: 2, winner_user_id: 'me' }]);
+        vi.mocked(getGameLineups).mockClear();
+        render(<StatsPage onBack={vi.fn()} />);
+
+        expect(await screen.findByText('G1')).toBeTruthy();
+        expect(screen.queryByText('UPCOMING')).toBeNull();
+        expect(getGameLineups).not.toHaveBeenCalled();
     });
 });
 

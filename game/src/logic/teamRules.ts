@@ -20,9 +20,14 @@ export function calculateTotalPoints(slots: RosterSlot[]): number {
 
 /** What still blocks play, in display order. `unfinished` marks the issues
  *  that only say the roster is not filled yet (as opposed to something on
- *  it that has to change). */
-function collectIssues(team: Team): { issues: { text: string; unfinished: boolean }[]; totalPoints: number } {
+ *  it that has to change). `warnings` do not block play. */
+function collectIssues(team: Team): {
+    issues: { text: string; unfinished: boolean }[];
+    warnings: string[];
+    totalPoints: number;
+} {
     const issues: { text: string; unfinished: boolean }[] = [];
+    const warnings: string[] = [];
     /** Something on the roster that has to change. */
     const problem = (text: string) => { issues.push({ text, unfinished: false }); };
     const slots = team.slots;
@@ -79,23 +84,26 @@ function collectIssues(team: Team): { issues: { text: string; unfinished: boolea
         }
     }
 
-    // The game bats the hitters that carry a battingOrder, and only when
-    // none does falls back to every starter in roster order. So once any
-    // hitter is numbered, every starter needs a number of his own and nobody
-    // off the field may have one: an unnumbered starter is left out of the
-    // game and another hitter bats twice in his place.
+    // Batting order. The builder numbers the nine lineup hitters 1-9 and
+    // nobody else, but lineups saved by older builders can break that: a
+    // card dropped onto a filled slot was saved with no number. The game
+    // still plays such a lineup as meant (server/engine/init.js
+    // inBattingOrder): every lineup hitter bats, a hitter without a spot of
+    // his own takes the one nobody claimed (the spot of the card he
+    // replaced), and numbers off the field are ignored. So these are only
+    // warnings, and saving the lineup again in the builder clears them.
     const hitters = slots.filter(s => s.card.type === 'hitter');
     const anyNumbered = hitters.some(s => s.battingOrder != null);
     const usedOrders = new Set<number>();
     for (const slot of anyNumbered ? hitters : []) {
         if (!LINEUP_SLOT_KEYS.has(slot.assignedPosition)) {
             if (slot.battingOrder != null) {
-                problem(`${slot.card.name} has a batting order but is not in the lineup`);
+                warnings.push(`${slot.card.name} has a batting order but is not in the lineup (it is ignored; save the lineup again to clear this)`);
             }
         } else if (slot.battingOrder == null) {
-            problem(`${slot.card.name} has no batting order (open the lineup and save it again)`);
+            warnings.push(`${slot.card.name} has no batting order and will bat in the open spot (save the lineup again to set it)`);
         } else if (usedOrders.has(slot.battingOrder)) {
-            problem(`Batting order ${slot.battingOrder} is used twice (open the lineup and save it again)`);
+            warnings.push(`Batting order ${slot.battingOrder} is used twice; the second hitter will bat in the open spot (save the lineup again to set it)`);
         } else {
             usedOrders.add(slot.battingOrder);
         }
@@ -114,13 +122,13 @@ function collectIssues(team: Team): { issues: { text: string; unfinished: boolea
         }
     }
 
-    return { issues, totalPoints };
+    return { issues, warnings, totalPoints };
 }
 
 export function validateTeam(team: Team): TeamValidation {
-    const { issues, totalPoints } = collectIssues(team);
+    const { issues, warnings, totalPoints } = collectIssues(team);
     const errors = issues.map(i => i.text);
-    return { valid: errors.length === 0, errors, totalPoints, playerCount: team.slots.length };
+    return { valid: errors.length === 0, errors, warnings, totalPoints, playerCount: team.slots.length };
 }
 
 /**

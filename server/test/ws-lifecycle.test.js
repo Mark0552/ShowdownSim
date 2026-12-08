@@ -53,8 +53,10 @@ describe('replaced connections', () => {
 
         const notice = await oldHome.next('error');
         assert.match(notice.message, /another tab or device/i);
+        assert.equal(notice.fatal, true, 'the old tab must stop, not join again and take the seat back');
 
         oldHome.action({ type: 'ROLL_STARTERS' });
+        assert.equal((await oldHome.next('action_rejected')).message, '', 'answered, so its lock is released');
         await oldHome.sync();
         await away.sync();
         assert.equal(away.peek('game_state').length, 0, 'the replaced socket must not move the game');

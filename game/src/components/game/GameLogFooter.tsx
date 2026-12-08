@@ -8,6 +8,12 @@ const KIND_COLOR: Partial<Record<LogKind, string>> = {
     out: '#ff6060',
 };
 
+const FOOTER_BTN: React.CSSProperties = {
+    background: 'rgba(10, 20, 40, 0.85)', border: '1px solid #d4a018', borderRadius: 3,
+    padding: '1px 6px', cursor: 'pointer', fontSize: 9, color: '#d4a018',
+    fontFamily: 'Arial', fontWeight: 600, letterSpacing: 1,
+};
+
 interface Props {
     /** SVG coordinates for the foreignObject wrapper. */
     x?: number;
@@ -33,22 +39,16 @@ export default function GameLogFooter({
 }: Props) {
     return (
         <foreignObject x={x} y={y} width={width} height={height}>
-            <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-                <button onClick={onShowDiceRolls} title="Show dice rolls and per-player averages" style={{
-                    position: 'absolute', top: 2, right: 66, zIndex: 2,
-                    background: 'rgba(10, 20, 40, 0.85)', border: '1px solid #d4a018', borderRadius: 3,
-                    padding: '1px 6px', cursor: 'pointer', fontSize: 9, color: '#d4a018',
-                    fontFamily: 'Arial', fontWeight: 600, letterSpacing: 1,
-                }}>DICE ROLLS</button>
-                <button onClick={onShowFullLog} title="Expand log" style={{
-                    position: 'absolute', top: 2, right: 2, zIndex: 2,
-                    background: 'rgba(10, 20, 40, 0.85)', border: '1px solid #d4a018', borderRadius: 3,
-                    padding: '1px 6px', cursor: 'pointer', fontSize: 9, color: '#d4a018',
-                    fontFamily: 'Arial', fontWeight: 600, letterSpacing: 1,
-                }}>EXPAND</button>
+            {/* A column: the buttons sit in their own row above the log, so
+                they never cover its top entry. */}
+            <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 4, flex: '0 0 auto', padding: '2px 2px 0' }}>
+                    <button onClick={onShowDiceRolls} title="Show dice rolls and per-player averages" style={FOOTER_BTN}>DICE ROLLS</button>
+                    <button onClick={onShowFullLog} title="Expand log" style={FOOTER_BTN}>EXPAND</button>
+                </div>
                 <div ref={(el) => { if (el) el.scrollTop = el.scrollHeight; }} style={{
-                    width: '100%', height: '100%', overflowY: 'auto', overflowX: 'hidden',
-                    padding: '4px 6px', boxSizing: 'border-box',
+                    flex: '1 1 auto', minHeight: 0, width: '100%', overflowY: 'auto', overflowX: 'hidden',
+                    padding: '2px 6px 4px', boxSizing: 'border-box',
                     display: 'flex', flexDirection: 'column', justifyContent: 'flex-end',
                     scrollbarWidth: 'thin', scrollbarColor: '#d4a01840 transparent',
                 }}>
@@ -58,7 +58,7 @@ export default function GameLogFooter({
                         const color = KIND_COLOR[kind] ?? '#8aade0';
                         return (
                             <div key={`gl-${i}`} style={{
-                                fontSize: isInning ? '11px' : '10px',
+                                fontSize: isInning ? '12px' : '11px',
                                 color, fontFamily: 'Arial, sans-serif',
                                 padding: '1px 0', lineHeight: '1.3',
                                 borderTop: isInning ? '1px solid #d4a01840' : 'none',

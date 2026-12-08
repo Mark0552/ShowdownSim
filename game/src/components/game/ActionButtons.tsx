@@ -49,6 +49,9 @@ interface ActionButtonsProps {
      *  waiting message — the phone board has no log footer, so this is the
      *  waiting player's record of what just happened. */
     recentLog?: string[];
+    /** The opponent's connection is gone: say so instead of naming what
+     *  they would be doing. */
+    opponentDisconnected?: boolean;
     /** "svg" (default) renders SVG groups inside the parent game-board SVG
      *  using the fixed BOT_Y/CX coordinates. "html" renders a flex-wrap
      *  list of native HTML buttons sized for mobile portrait. */
@@ -56,6 +59,9 @@ interface ActionButtonsProps {
 }
 
 type BtnColor = 'red' | 'green' | 'blue' | 'gold' | 'purple' | 'gray';
+
+/** The action bar while the opponent's connection is gone. */
+const OPPONENT_AWAY_MSG = 'Waiting for opponent to reconnect...';
 
 /**
  * Color semantics for the mobile action buttons (always-applies rules):
@@ -202,7 +208,7 @@ function GSubButton({ x, y, w, h, title, math, onClick }: {
 }
 
 /** All phase-specific action button groups rendered as an SVG <g> element */
-export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, oppName, onExit, onShowBoxScore, recentLog, layout = 'svg' }: ActionButtonsProps) {
+export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, oppName, onExit, onShowBoxScore, recentLog, opponentDisconnected, layout = 'svg' }: ActionButtonsProps) {
     const curBatter = getCurrentBatter(state);
     const curPitcher = getCurrentPitcher(state);
     const ctrl = curPitcher.control || 0;
@@ -279,7 +285,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                 steal_resolve: 'Defense deciding throw...',
                 result_icons: 'Deciding on icon use...',
             };
-            const msg = <div className="gb-m-actions-wait">{waitMsg[state.phase] || 'Waiting for opponent...'}</div>;
+            const msg = <div className="gb-m-actions-wait">{opponentDisconnected ? OPPONENT_AWAY_MSG : waitMsg[state.phase] || 'Waiting for opponent...'}</div>;
             if (!recentLog || recentLog.length === 0) return msg;
             return (
                 <div className="gb-m-actions-waiting">
@@ -1316,7 +1322,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                     steal_resolve: 'Defense deciding throw...',
                     result_icons: 'Deciding on icon use...',
                 };
-                const msg = waitMsg[state.phase] || 'Waiting for opponent...';
+                const msg = opponentDisconnected ? OPPONENT_AWAY_MSG : waitMsg[state.phase] || 'Waiting for opponent...';
                 return (
                     <g>
                         <rect x={CX - 160} y={ROW1} width="320" height={ROW1_H} rx="6" fill="rgba(0,0,0,0.6)"/>

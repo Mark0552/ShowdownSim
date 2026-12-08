@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import GameLogOverlay, { classifyLogEntry, type LogKind } from './GameLogOverlay';
 import GameLogFooter from './GameLogFooter';
-import { toastType } from './GameToast';
+import { battingImpact, halfAt, toastTone } from './GameToast';
 
 // Lines exactly as the server engine writes them.
 const SERVER_LINES: [string, LogKind][] = [
@@ -176,21 +176,45 @@ describe('game log footer', () => {
 });
 
 describe('toast colour', () => {
-    it('marks results, actions and defensive decisions', () => {
-        expect(toastType('Double Play! d20(12) + IF(3) = 15 > Speed 12')).toBe('result');
-        expect(toastType('Runner scores from third')).toBe('result');
-        expect(toastType('Solo home run!')).toBe('result');
-        expect(toastType('Derek Jeter steals second! Spd 15 vs d20(3)+Arm(4)=7')).toBe('result');
-        expect(toastType('K icon used! Result changed to Strikeout')).toBe('action');
-        expect(toastType('Mariano Rivera replaces Mike Mussina on the mound')).toBe('action');
-        expect(toastType('Ground Ball — defense decides...')).toBe('opponent');
-        expect(toastType('Swing: 7 -> Ground Ball')).toBe('opponent');
+    it('knows whom a line is good news for: the batting side or the fielding side', () => {
+        expect(battingImpact('Runner scores from third')).toBe(1);
+        expect(battingImpact('Solo home run!')).toBe(1);
+        expect(battingImpact('Derek Jeter steals second! Spd 15 vs d20(3)+Arm(4)=7')).toBe(1);
+        expect(battingImpact('Double Play! d20(12) + IF(3) = 15 > Speed 12')).toBe(-1);
+        expect(battingImpact('Ground Ball — defense decides...')).toBe(-1);
+        // Icons belong to whoever holds the card.
+        expect(battingImpact('K icon used! Result changed to Strikeout')).toBe(-1);
+        expect(battingImpact('20 icon: +3 control for this pitch')).toBe(-1);
+        expect(battingImpact('RP icon: +3 control for this inning')).toBe(-1);
+        expect(battingImpact('CY icon: Johan Santana threw a 1-2-3 inning! +1 effective IP')).toBe(-1);
+        expect(battingImpact('G (Gold Glove) from Derek Jeter: +10 to infield fielding!')).toBe(-1);
+        expect(battingImpact('HR icon used! Result upgraded to Home Run!')).toBe(1);
+        expect(battingImpact('V (Veteran) icon used! Rerolling...')).toBe(1);
+        expect(battingImpact('S (Silver Slugger) icon! Single upgraded to Double')).toBe(1);
+        expect(battingImpact('Juan Pierre steals second! (SB icon)')).toBe(1);
     });
 
-    it('keeps swing, matchup and inning lines neutral', () => {
-        expect(toastType('Swing: 3 -> Strikeout')).toBe('info');
-        expect(toastType('Swing: 20 -> HOME RUN')).toBe('info');
-        expect(toastType('Derek Jeter vs Runelvys Hernandez')).toBe('info');
-        expect(toastType('--- Top of 3 ---')).toBe('info');
+    it('keeps swing, matchup, substitution and inning lines neutral', () => {
+        expect(battingImpact('Swing: 3 -> Strikeout')).toBe(0);
+        expect(battingImpact('Swing: 20 -> HOME RUN')).toBe(0);
+        expect(battingImpact('Derek Jeter vs Runelvys Hernandez')).toBe(0);
+        expect(battingImpact('Mariano Rivera replaces Mike Mussina on the mound')).toBe(0);
+        expect(battingImpact('--- Top of 3 ---')).toBe(0);
+    });
+
+    it('tints from the viewer\'s side: my home run green, theirs red, my K icon green', () => {
+        // Top of an inning: the away side bats.
+        expect(toastTone('Solo home run!', 'top', 'away')).toBe('good');
+        expect(toastTone('Solo home run!', 'top', 'home')).toBe('bad');
+        expect(toastTone('K icon used! Result changed to Strikeout', 'top', 'home')).toBe('good');
+        expect(toastTone('K icon used! Result changed to Strikeout', 'bottom', 'home')).toBe('bad');
+        expect(toastTone('Derek Jeter vs Runelvys Hernandez', 'bottom', 'home')).toBe('neutral');
+    });
+
+    it('reads the half-inning of a line from the markers before it', () => {
+        const log = ['--- Top of 1 ---', 'a', '--- Bottom of 1 ---', 'b'];
+        expect(halfAt(log, 1)).toBe('top');
+        expect(halfAt(log, 3)).toBe('bottom');
+        expect(halfAt([], -1)).toBe('top');
     });
 });

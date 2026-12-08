@@ -4,6 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // exact request PostgREST would receive.
 const http = vi.hoisted(() => ({
     requests: [] as string[],
+    /** Parsed JSON bodies of the requests that had one (inserts / upserts). */
+    bodies: [] as any[],
     rows: [] as any[],
     /** When set, answers each request from its URL instead of with `rows`. */
     respond: null as ((url: URL) => { rows: any[]; contentRange: string }) | null,
@@ -11,9 +13,10 @@ const http = vi.hoisted(() => ({
 
 vi.mock('./supabase', async () => {
     const { createClient } = await import('@supabase/supabase-js');
-    const fetchStub = async (input: any) => {
+    const fetchStub = async (input: any, init?: { body?: unknown }) => {
         const url = String(typeof input === 'string' ? input : input.url ?? input);
         http.requests.push(url);
+        if (typeof init?.body === 'string') http.bodies.push(JSON.parse(init.body));
         const answer = http.respond?.(new URL(url));
         return new Response(JSON.stringify(answer ? answer.rows : http.rows), {
             status: 200,
@@ -33,12 +36,13 @@ vi.mock('./supabase', async () => {
 vi.mock('./auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 
 import {
-    getGameHistory, toHistoryGame, comparePitchingRows, pitchingSortValue, findSavePitcherId,
-    getCareerBattingStats, getCareerPitchingStats,
+    getGameHistory, getGameLineups, toHistoryGame, comparePitchingRows, pitchingSortValue, findSavePitcherId,
+    getCareerBattingStats, getCareerPitchingStats, saveGameStats,
 } from './stats';
 
 beforeEach(() => {
     http.requests = [];
+    http.bodies = [];
     http.rows = [];
     http.respond = null;
 });
@@ -80,6 +84,27 @@ describe('getGameHistory', () => {
         });
         expect(game).not.toHaveProperty('home_pitcher');
         expect(game).not.toHaveProperty('score');
+    });
+});
+
+describe('getGameLineups', () => {
+    it('asks only for the two lineups out of the named games\' state', async () => {
+        http.rows = [{ id: 'g2', home_lineup: { slots: ['h'] }, away_lineup: null }];
+
+        const lineups = await getGameLineups(['g2', 'g5']);
+
+        expect(http.requests).toHaveLength(1);
+        const url = new URL(http.requests[0]);
+        expect(url.searchParams.get('select')!.split(',')).toEqual([
+            'id', 'home_lineup:state->homeLineup', 'away_lineup:state->awayLineup',
+        ]);
+        expect(url.searchParams.get('id')).toBe('in.(g2,g5)');
+        expect(lineups).toEqual({ g2: { homeLineup: { slots: ['h'] }, awayLineup: null } });
+    });
+
+    it('asks nothing for no games', async () => {
+        expect(await getGameLineups([])).toEqual({});
+        expect(http.requests).toHaveLength(0);
     });
 });
 
@@ -247,5 +272,42 @@ describe('findSavePitcherId', () => {
         expect(findSavePitcherId(finished({ home: 5, away: 3, outs: 3 }), 'starter')).toBe('closer');
         expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 3 }), 'starter')).toBeNull();
         expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 9 }), 'starter')).toBe('closer');
+    });
+});
+
+describe('saveGameStats pitching decisions', () => {
+    it('charges the loss to the pitcher the server\'s tracker names, even after he left the game', async () => {
+        // My starter put the go-ahead run on base and was pulled; the
+        // reliever on the mound let it score. The run, and so the loss, is
+        // the starter's (server/engine/stats.js updateWLTracker).
+        const pitcherLine = { ip: 9, bf: 12, h: 3, r: 2, bb: 1, so: 2 };
+        const state = {
+            score: { home: 2, away: 3 },
+            winnerId: 'them',
+            wlTracker: { homeWP: null, awayWP: 'their-ace', homeLP: 'my-starter', awayLP: null },
+            homeTeam: {
+                userId: 'me',
+                lineup: [],
+                pitcher: { cardId: 'my-reliever', name: 'Reliever' },
+                bullpen: [],
+                archivedPlayers: { 'my-starter': { cardId: 'my-starter', name: 'Starter' } },
+                batterStats: {},
+                pitcherStats: { 'my-starter': pitcherLine, 'my-reliever': { ...pitcherLine, ip: 6, r: 1 } },
+            },
+            awayTeam: {
+                userId: 'them',
+                lineup: [],
+                pitcher: { cardId: 'their-ace', name: 'Ace' },
+                batterStats: {},
+                pitcherStats: { 'their-ace': { ...pitcherLine, ip: 27 } },
+            },
+        };
+
+        await saveGameStats('g1', null, state);
+
+        const rows: any[] = http.bodies.flat();
+        const decision = (id: string) => rows.find(r => r.card_id === id);
+        expect(decision('my-starter')).toMatchObject({ loss: true, win: false });
+        expect(decision('my-reliever')).toMatchObject({ loss: false, win: false });
     });
 });

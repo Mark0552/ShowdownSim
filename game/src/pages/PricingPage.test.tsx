@@ -34,7 +34,10 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe('PricingPage', () => {
+// Each test fits the three pricing models over the whole catalog, about a
+// second alone and several on a loaded machine: well past vitest's default
+// 5 s when the full suite runs in parallel on a busy box.
+describe('PricingPage', { timeout: 30_000 }, () => {
     test('fits all three models once the catalog loads', async () => {
         render(<PricingPage onBack={() => {}} />);
         await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });

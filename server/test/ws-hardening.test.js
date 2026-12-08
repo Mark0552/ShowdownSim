@@ -21,6 +21,7 @@ describe('malformed messages', () => {
             client.sendRaw(frame);
             const reply = await client.next('error');
             assert.match(reply.message, /invalid/i, `reply to ${frame}`);
+            assert.equal(reply.fatal, false, 'the connection is still usable');
         }
         client.close();
         assert.equal((await server.health()).ok, true);
@@ -29,7 +30,27 @@ describe('malformed messages', () => {
     test('invalid JSON gets an error reply', async () => {
         const client = await connect(server);
         client.sendRaw('{not json');
-        assert.equal((await client.next('error')).message, 'Invalid JSON');
+        const reply = await client.next('error');
+        assert.equal(reply.message, 'Invalid JSON');
+        assert.equal(reply.fatal, false);
+        client.close();
+    });
+
+    test('an action on a socket that has not joined is a notice: the socket can still join', async () => {
+        const client = await connect(server);
+        client.action({ type: 'ROLL_STARTERS' });
+        const reply = await client.next('error');
+        assert.equal(reply.message, 'Not in a game');
+        assert.equal(reply.fatal, false);
+        client.close();
+    });
+
+    test('an unknown message type is a notice, not the end of the session', async () => {
+        const client = await connect(server);
+        client.send({ type: 'hello' });
+        const reply = await client.next('error');
+        assert.match(reply.message, /unknown type/i);
+        assert.equal(reply.fatal, false);
         client.close();
     });
 
@@ -44,6 +65,7 @@ describe('malformed messages', () => {
             home.send({ type: 'action', action });
             const reply = await home.next('error');
             assert.match(reply.message, /invalid action/i, `reply to ${JSON.stringify(action)}`);
+            assert.equal(reply.fatal, false, 'the game goes on');
         }
         // The game is untouched and still playable.
         home.action({ type: 'ROLL_STARTERS' });
@@ -66,7 +88,7 @@ describe('malformed messages', () => {
         ];
         for (const fields of bad) {
             client.send({ type: 'join_game', ...fields });
-            await client.next('error');
+            assert.equal((await client.next('error')).fatal, true, `no retry of ${JSON.stringify(fields)} can succeed`);
         }
         assert.equal((await server.health()).rooms, roomsBefore, 'refused joins must not leave rooms behind');
         client.close();

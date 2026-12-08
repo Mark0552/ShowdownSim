@@ -1,39 +1,76 @@
 import { useState, useEffect, useRef } from 'react';
 import { classifyLogEntry } from './GameLogOverlay';
 
+type Side = 'home' | 'away';
+/** Good or bad news for the player watching, or neither. */
+export type ToastTone = 'good' | 'bad' | 'neutral';
+
 interface Toast {
     id: number;
     message: string;
-    type: 'info' | 'action' | 'opponent' | 'result';
+    tone: ToastTone;
 }
 
 interface GameToastProps {
     gameLog: string[];
     diceAnimating: boolean;
+    /** The viewer's side: toasts are tinted from their point of view. */
+    myRole: Side;
 }
 
 let toastId = 0;
 const TOAST_DURATION = 3000;
 const MAX_VISIBLE = 5;
 
-export function toastType(entry: string): Toast['type'] {
-    // A ground ball hands the next decision to the defense.
-    if (/\bGround Ball\b/.test(entry)) return 'opponent';
-    // The bare swing line stays neutral; the line that follows it (homer,
-    // run scored, out) is the one that carries the result colour.
-    if (entry.startsWith('Swing:')) return 'info';
+/** Icons the fielding team plays, and icons the batting team plays. */
+const DEFENSE_ICONS = new Set(['K', 'G', '20', 'RP', 'CY']);
+const OFFENSE_ICONS = new Set(['V', 'HR', 'SB', 'S']);
+
+/** The icon a log line reports using ("K icon used!", "V (Veteran) icon used!", "... (SB icon)"), if any. */
+function iconInEntry(entry: string): string | null {
+    const m = /\((SB) icon\)/.exec(entry)
+        || /^(K|G|20|RP|CY|V|HR|SB|S)\b(?: \([^)]*\))?(?: icon\b| from\b)/.exec(entry);
+    return m ? m[1] : null;
+}
+
+/**
+ * Whom a log line is good news for: the batting side (1), the fielding
+ * side (-1), or nobody in particular (0). The bare swing line stays
+ * neutral; the line that follows it (homer, run scored, out) carries the
+ * result.
+ */
+export function battingImpact(entry: string): 1 | -1 | 0 {
+    if (entry.startsWith('Swing:')) return 0;
+    const icon = iconInEntry(entry);
+    if (icon) return OFFENSE_ICONS.has(icon) ? 1 : DEFENSE_ICONS.has(icon) ? -1 : 0;
     switch (classifyLogEntry(entry)) {
         case 'homer':
         case 'score':
-        case 'out':
+        case 'hit':
         case 'play':
-            return 'result';
-        case 'icon':
-        case 'sub':
-            return 'action';
+            return 1;
+        case 'out':
+            return -1;
         default:
-            return 'info';
+            return 0;
     }
+}
+
+/** The half-inning a log line was written in, from the "--- Top of 3 ---" markers before it. */
+export function halfAt(gameLog: string[], index: number): 'top' | 'bottom' {
+    for (let i = index; i >= 0; i--) {
+        const m = /^--- (Top|Bottom) of \d+/.exec(gameLog[i] ?? '');
+        if (m) return m[1] === 'Top' ? 'top' : 'bottom';
+    }
+    return 'top';
+}
+
+/** Green for good news for the viewer, red for bad, gold for neither. */
+export function toastTone(entry: string, half: 'top' | 'bottom', myRole: Side): ToastTone {
+    const impact = battingImpact(entry);
+    if (impact === 0) return 'neutral';
+    const iAmBatting = (half === 'top') === (myRole === 'away');
+    return (impact === 1) === iAmBatting ? 'good' : 'bad';
 }
 
 function shouldToast(entry: string): boolean {
@@ -42,7 +79,7 @@ function shouldToast(entry: string): boolean {
     return true;
 }
 
-export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
+export default function GameToast({ gameLog, diceAnimating, myRole }: GameToastProps) {
     const [toasts, setToasts] = useState<Toast[]>([]);
     const prevLogLenRef = useRef(gameLog?.length || 0);
     const pendingQueueRef = useRef<Toast[]>([]);
@@ -62,7 +99,12 @@ export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
             for (const [msg, ts] of recentMessagesRef.current) {
                 if (now - ts > DEDUPE_WINDOW_MS) recentMessagesRef.current.delete(msg);
             }
+            // The half each line belongs to: a third out and the next
+            // half's marker arrive in the same batch.
+            let half = halfAt(gameLog, prevLogLenRef.current - 1);
             for (const entry of newEntries) {
+                const marker = /^--- (Top|Bottom) of \d+/.exec(entry);
+                if (marker) half = marker[1] === 'Top' ? 'top' : 'bottom';
                 if (!shouldToast(entry)) continue;
                 const msg = entry.replace(/^---\s*/, '').replace(/\s*---$/, '');
                 // Skip if same message already pending
@@ -73,14 +115,14 @@ export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
                 pendingQueueRef.current.push({
                     id: ++toastId,
                     message: msg,
-                    type: toastType(entry),
+                    tone: toastTone(entry, half, myRole),
                 });
             }
             prevLogLenRef.current = logLen;
         } else if (logLen < prevLogLenRef.current) {
             prevLogLenRef.current = logLen;
         }
-    }, [gameLog]);
+    }, [gameLog, myRole]);
 
     // Flush pending toasts once dice animation finishes (staggered so they're readable)
     useEffect(() => {
@@ -102,11 +144,10 @@ export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
 
     if (toasts.length === 0) return null;
 
-    const typeColors: Record<string, string> = {
-        info: '#d4a018',
-        action: '#4ade80',
-        opponent: '#60a5fa',
-        result: '#e94560',
+    const toneColors: Record<ToastTone, string> = {
+        good: '#4ade80',
+        bad: '#e94560',
+        neutral: '#d4a018',
     };
 
     // Placement and size live in GameBoard.css (.game-toasts): below the
@@ -116,7 +157,7 @@ export default function GameToast({ gameLog, diceAnimating }: GameToastProps) {
             {toasts.map(toast => (
                 <div key={toast.id} className="game-toast"
                     style={{
-                        '--toast-color': typeColors[toast.type] || '#d4a018',
+                        '--toast-color': toneColors[toast.tone],
                         // Inline, as it always was: screenshot tooling finds
                         // a toast on screen by this style.
                         animation: 'toastSlideDown 0.3s ease-out',

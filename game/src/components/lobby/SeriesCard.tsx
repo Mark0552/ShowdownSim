@@ -183,6 +183,11 @@ export default function SeriesCard({ series, games, userId, onResumeSeries, onDe
                                 <span className="series-game-host" title={r.creatorHome ? 'Higher seed hosts' : 'Lower seed hosts'}>
                                     @ {r.homeUsername}
                                 </span>
+                                {/* What a tap on the row does, spelled out: on a
+                                    touch screen there is no hover to hint at it.
+                                    A button, so the keyboard reaches it too; its
+                                    click is the row's. */}
+                                {clickable && <button type="button" className="series-game-view">View</button>}
                             </div>
                             <div className="series-game-rows">
                                 <div className={`series-game-row ${winner === 'away' ? 'winner' : (winner === 'home' ? 'loser' : '')}`}>

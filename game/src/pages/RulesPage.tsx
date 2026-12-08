@@ -886,7 +886,7 @@ else                            → runner SAFE  (ties go to the runner)`}
                 </pre>
                 <p>
                     The offense decides first which eligible runners to send. The defense then throws at
-                    one of them, or lets them all advance; every other runner who was sent advances safely.
+                    one of them; every other runner who was sent advances safely.
                     If the runner going to 3rd is thrown out, a runner sent home on the same play still
                     scores, even when that out is the third.
                 </p>

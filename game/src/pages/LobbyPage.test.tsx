@@ -27,7 +27,7 @@ vi.mock('../lib/series', () => ({
 vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
 // Every saved lineup counts as playable: these tests are about the lobby.
 vi.mock('../logic/teamRules', () => ({
-    validateTeam: () => ({ valid: true, errors: [], totalPoints: 4800, playerCount: 20 }),
+    validateTeam: vi.fn(() => ({ valid: true, errors: [], warnings: [], totalPoints: 4800, playerCount: 20 })),
 }));
 vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 vi.mock('../lib/supabase', () => {
@@ -42,6 +42,7 @@ import LobbyPage from './LobbyPage';
 import { getMyGames, getOpenGames, getFinishedSeriesGames, deleteGame, joinGame, selectLineup, subscribeToGame, subscribeToMyGames } from '../lib/games';
 import { getLineups } from '../lib/lineups';
 import { createSeries, getSeriesByIds } from '../lib/series';
+import { validateTeam } from '../logic/teamRules';
 
 function game(overrides: Partial<GameRow> = {}): GameRow {
     return {
@@ -71,6 +72,8 @@ beforeEach(() => {
     vi.mocked(getLineups).mockReset().mockResolvedValue([]);
     vi.mocked(getSeriesByIds).mockReset().mockResolvedValue([]);
     vi.mocked(getFinishedSeriesGames).mockReset().mockResolvedValue([]);
+    vi.mocked(validateTeam).mockReset()
+        .mockReturnValue({ valid: true, errors: [], warnings: [], totalPoints: 4800, playerCount: 20 });
 });
 
 afterEach(() => {
@@ -127,6 +130,30 @@ describe('LobbyPage: choosing a lineup', () => {
         expect(myCard.textContent).toContain('My Nine');
         expect(myCard.textContent).toContain('Tap READY');
         expect(screen.getByRole('button', { name: 'READY' })).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: an older saved lineup', () => {
+    it('can still be picked when it only has a warning, and says what it is', async () => {
+        // A hitter saved without a batting order: the game seats him in the
+        // open spot, so the lineup plays.
+        const warning = 'Barry Larkin has no batting order and will bat in the open spot (save the lineup again to set it)';
+        vi.mocked(validateTeam).mockReturnValue({ valid: true, errors: [], warnings: [warning], totalPoints: 4800, playerCount: 20 });
+        const lineupData = { name: 'Old Nine', slots: [], rules: 'AL' as const };
+        vi.mocked(getMyGames).mockResolvedValue([game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' })]);
+        vi.mocked(getLineups).mockResolvedValue([{ id: 'l1', name: 'Old Nine', created_at: '', updated_at: '', data: lineupData }]);
+        vi.mocked(selectLineup).mockResolvedValue(undefined as never);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        const pick = screen.getByText('Old Nine').closest('button') as HTMLButtonElement;
+        expect(pick.disabled).toBe(false);
+        expect(pick.textContent).toContain(warning);
+        expect(pick.textContent).not.toContain("Can't play");
+
+        fireEvent.click(pick);
+        fireEvent.click(screen.getByRole('button', { name: 'READY' }));
+        expect(selectLineup).toHaveBeenCalledWith('g1-0000-0000', 'home', 'l1', 'Old Nine', lineupData);
     });
 });
 

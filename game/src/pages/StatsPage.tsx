@@ -1,5 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
-import { getGameHistory, getCareerBattingStats, getCareerPitchingStats, comparePitchingRows } from '../lib/stats';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import {
+    getGameHistory, getGameLineups, getCareerBattingStats, getCareerPitchingStats, comparePitchingRows,
+    type GameLineups,
+} from '../lib/stats';
 import { getUser } from '../lib/auth';
 import { getSeriesByIds } from '../lib/series';
 import { getGame } from '../lib/games';
@@ -122,17 +125,53 @@ export default function StatsPage({ onBack, onPlay }: Props) {
         }).catch(() => { /* series cards stay hidden; the games still list */ });
     }, [games]); // eslint-disable-line react-hooks/exhaustive-deps
 
+    // A series card lists the games still to come of an undecided series,
+    // with their projected starters, from the locked lineups. History rows
+    // leave the lineups out, so one game's worth is fetched per such series.
+    const [lineupsByGame, setLineupsByGame] = useState<Record<string, GameLineups>>({});
+    const lineupsAskedRef = useRef(new Set<string>());
+    useEffect(() => {
+        const wanted: string[] = [];
+        for (const series of Object.values(seriesById)) {
+            if (series.status === 'finished') continue;
+            const latest = games
+                .filter(g => g.series_id === series.id)
+                .reduce<GameRow | null>((a, g) => (!a || g.game_number > a.game_number ? g : a), null);
+            if (latest && !lineupsAskedRef.current.has(latest.id)) wanted.push(latest.id);
+        }
+        if (wanted.length === 0) return;
+        for (const id of wanted) lineupsAskedRef.current.add(id);
+        getGameLineups(wanted)
+            .then(found => setLineupsByGame(prev => ({ ...prev, ...found })))
+            .catch(() => { /* the card lists the games played, without the ones to come */ });
+    }, [games, seriesById]);
+    const withLineups = (game: GameRow): GameRow => {
+        const lineups = lineupsByGame[game.id];
+        return lineups ? { ...game, state: { ...game.state, ...lineups } } : game;
+    };
+
     // History rows carry only a summary of each game's state, so the box
-    // score / log view fetches the full game when one is opened.
+    // score / log view fetches the full game when one is opened. Only the
+    // latest request may open it: one the player dismissed, or replaced by
+    // tapping another game, is dropped when it comes back.
     const [detailStatus, setDetailStatus] = useState<'loading' | 'error' | null>(null);
+    const detailRequestRef = useRef(0);
     const openGameDetail = (game: GameRow) => {
+        const request = ++detailRequestRef.current;
         setDetailStatus('loading');
         getGame(game.id).then(full => {
+            if (request !== detailRequestRef.current) return;
             if (!full.state?.homeTeam || !full.state?.awayTeam) throw new Error('Game has no saved state');
             setSelectedGame(full);
             setDetailTab('box');
             setDetailStatus(null);
-        }).catch(() => setDetailStatus('error'));
+        }).catch(() => {
+            if (request === detailRequestRef.current) setDetailStatus('error');
+        });
+    };
+    const dismissDetailStatus = () => {
+        detailRequestRef.current++;
+        setDetailStatus(null);
     };
 
     const handleSort = (key: string) => {
@@ -269,7 +308,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
                                         <SeriesCard
                                             key={`s-${entry.id}`}
                                             series={series}
-                                            games={seriesGames}
+                                            games={seriesGames.map(withLineups)}
                                             userId={userId}
                                             onGameClick={(game) => {
                                                 if (game.state?.homeTeam && game.state?.awayTeam) openGameDetail(game);
@@ -431,7 +470,7 @@ export default function StatsPage({ onBack, onPlay }: Props) {
             {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
 
             {detailStatus && (
-                <div className="stats-game-modal" onClick={() => setDetailStatus(null)}>
+                <div className="stats-game-modal" onClick={dismissDetailStatus}>
                     <p className="stats-loading">
                         {detailStatus === 'loading' ? 'Loading game...' : 'Could not load that game. Tap to dismiss.'}
                     </p>

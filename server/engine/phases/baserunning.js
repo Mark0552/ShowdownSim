@@ -197,9 +197,12 @@ export function applyResult(state, outcome, batterId) {
  * Score runs for the team at bat: the line score, R for every runner in
  * `runnerIds` (the batter himself on a home run), RBI for the batter, the
  * runs charged to the responsible pitchers and the win/loss tracker.
+ * `runnerIds` is in the order the runners cross the plate, lead runner first.
  *
  * A run is charged to the pitcher who was pitching when that runner reached
- * base, not to whoever is pitching when he scores.
+ * base, not to whoever is pitching when he scores. The same goes for the
+ * loss: when these runs put the batting team ahead, the losing-pitcher
+ * candidate is the pitcher charged with the go-ahead run.
  * state.runnerResponsiblePitcher ({ [runnerCardId]: pitcherCardId } for the
  * runners currently on base) records that, and this function keeps it
  * current: scorers and runners put out drop out, and a runner with no entry
@@ -241,6 +244,13 @@ export function scoreRuns(state, runnerIds, { batterId = null, rbi = true } = {}
         if (runnerId) runnerResponsiblePitcher[runnerId] = responsible[runnerId] ?? currentPitcherId;
     }
 
+    // The go-ahead run is the first one past a tie: with the batting team
+    // `deficit` runs behind, the runner at that index. A play that leaves the
+    // score tied or the batting team still behind has none.
+    const deficit = state.score[side === 'away' ? 'home' : 'away'] - state.score[side];
+    const goAheadRunnerId = deficit >= 0 && deficit < runs ? runnerIds[deficit] : null;
+    const goAheadPitcherId = goAheadRunnerId ? (responsible[goAheadRunnerId] ?? currentPitcherId) : null;
+
     const scored = {
         ...state,
         score: { ...state.score, [side]: state.score[side] + runs },
@@ -248,7 +258,7 @@ export function scoreRuns(state, runnerIds, { batterId = null, rbi = true } = {}
         [fieldingSide]: fieldingTeam,
         runnerResponsiblePitcher,
     };
-    return runs > 0 ? updateWLTracker(scored, state.score.home, state.score.away) : scored;
+    return runs > 0 ? updateWLTracker(scored, state.score.home, state.score.away, goAheadPitcherId) : scored;
 }
 
 /** The home team has taken the lead in the bottom of the 9th or later. */

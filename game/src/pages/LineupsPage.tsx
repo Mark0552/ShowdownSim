@@ -94,7 +94,7 @@ export default function LineupsPage({ onBack, onEditLineup }: Props) {
                     {lineups.map(lineup => {
                         const data = lineup.data;
                         const playerCount = data?.slots?.length || 0;
-                        const validation = data?.slots ? validateTeam(data) : { valid: false, errors: ['No players'], totalPoints: 0, playerCount: 0 };
+                        const validation = data?.slots ? validateTeam(data) : { valid: false, errors: ['No players'], warnings: [], totalPoints: 0, playerCount: 0 };
                         const status: LineupStatus = data?.slots ? lineupStatus(data) : 'incomplete';
 
                         return (
@@ -109,6 +109,16 @@ export default function LineupsPage({ onBack, onEditLineup }: Props) {
                                         <span>{validation.totalPoints.toLocaleString()} / 5,000 pts</span>
                                         <span className="lineup-item-date">Updated {formatDate(lineup.updated_at)}</span>
                                     </div>
+                                    {validation.valid && validation.warnings.length > 0 && (
+                                        <ul className="lineup-item-issues lineup-item-warnings">
+                                            {validation.warnings.slice(0, ISSUES_SHOWN).map((w, i) => <li key={i}>{w}</li>)}
+                                            {validation.warnings.length > ISSUES_SHOWN && (
+                                                <li className="lineup-item-issues-more">
+                                                    +{validation.warnings.length - ISSUES_SHOWN} more (open the lineup to see them)
+                                                </li>
+                                            )}
+                                        </ul>
+                                    )}
                                     {!validation.valid && (
                                         <ul className="lineup-item-issues">
                                             {validation.errors.slice(0, ISSUES_SHOWN).map((e, i) => <li key={i}>{e}</li>)}

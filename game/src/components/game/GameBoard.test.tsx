@@ -915,3 +915,31 @@ describe('describeRoll', () => {
         });
     });
 });
+
+describe('GameBoard: who "you" are', () => {
+    const series = { gameNumber: 2, bestOf: 5, homeWins: 1, awayWins: 0 };
+
+    it('phone menu: lists the series away first and marks the viewer', () => {
+        setViewport(true);
+        const { container } = render(<GameBoard {...boardProps(makeState(), { myRole: 'away', homeName: 'Hosts', awayName: 'Visitors', seriesInfo: series })} />);
+        fireEvent.click(container.querySelector('.gb-m-sb-menu-btn')!);
+        expect(container.querySelector('.gb-m-menu-series-score')!.textContent).toBe('Visitors (you) 0–1 Hosts');
+    });
+
+    it('desktop: lists the series away first, like the scoreboard', () => {
+        setViewport(false);
+        const { container } = render(<GameBoard {...boardProps(makeState(), { homeName: 'Hosts', awayName: 'Visitors', seriesInfo: series })} />);
+        const texts = Array.from(container.querySelectorAll('text')).map(t => t.textContent);
+        expect(texts).toContain('Visitors 0 – 1 Hosts');
+    });
+
+    it('phone: the bullpen panels say whose they are', () => {
+        setViewport(true);
+        const { container, getByText } = render(<GameBoard {...boardProps(makeState())} />);
+        const [oppBtn, myBtn] = Array.from(container.querySelectorAll('.gb-m-sb-btn'));
+        fireEvent.click(myBtn);
+        expect(getByText('MY BULLPEN & BENCH')).toBeTruthy();
+        fireEvent.click(oppBtn);
+        expect(getByText('OPP BULLPEN & BENCH')).toBeTruthy();
+    });
+});

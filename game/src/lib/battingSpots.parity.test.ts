@@ -54,7 +54,9 @@ describe('stagedBattingSpots', () => {
     });
 });
 
-describe('stagedBattingSpots against the server', () => {
+// Plays forty seeded games through the server engine: two seconds alone,
+// more under load, so the default 5 s timeout is too tight.
+describe('stagedBattingSpots against the server', { timeout: 60_000 }, () => {
     it('predicts the batting order of every defensive change in seeded games', () => {
         let withSubstitutes = 0;
         for (let seed = 1; seed <= 40; seed++) {

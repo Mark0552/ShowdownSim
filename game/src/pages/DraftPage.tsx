@@ -63,6 +63,15 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const reconnectAttemptRef = useRef(0);
     const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connDataRef = useRef<{ userId: string; role: PlayerRole } | null>(null);
+    /** The current socket's join has been accepted ('joined'); until then the server would refuse an action on it. */
+    const seatedRef = useRef(false);
+    /**
+     * The server ended this session with a fatal 'error' (a join that can
+     * never succeed, or this seat taken by another tab). Nothing may
+     * reconnect after that: a new socket would take the seat back from the
+     * other tab, which would then do the same, in a loop.
+     */
+    const sessionEndedRef = useRef(false);
     /** pickIndex of the last draft state received; null until the first one. */
     const lastPickIndexRef = useRef<number | null>(null);
 
@@ -102,27 +111,56 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 
     // ----- WebSocket -----
 
-    /** Send a draft action if the socket is open. Returns whether it went out. */
+    /** Send a draft action if the server has seated the current socket. Returns whether it went out. */
     const sendAction = useCallback((action: object): boolean => {
         const ws = wsRef.current;
-        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        if (!ws || ws.readyState !== WebSocket.OPEN || !seatedRef.current) return false;
         ws.send(JSON.stringify({ type: 'action', action }));
         return true;
     }, []);
 
     const connectWs = useCallback(() => {
-        if (!connDataRef.current || !mountedRef.current) return;
+        if (!connDataRef.current || !mountedRef.current || sessionEndedRef.current) return;
         const { userId, role } = connDataRef.current;
         if (wsRef.current) {
             wsRef.current.onclose = null;
             wsRef.current.close();
         }
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
         const ws = new WebSocket(GAME_SERVER_URL);
         wsRef.current = ws;
+        seatedRef.current = false;
+
+        /**
+         * This socket is finished without a seat: try again after a backoff
+         * delay, and give up (leaving the Reconnect button) after
+         * MAX_RECONNECT_ATTEMPTS tries in a row. Only a successful join
+         * resets the count, so a server that takes the socket but keeps
+         * failing the join cannot keep this page retrying forever.
+         */
+        const scheduleReconnect = (lead: string) => {
+            seatedRef.current = false;
+            setConnected(false);
+            // Whether a lineup sent just before the drop arrived is unknown;
+            // rejoining brings the answer.
+            setSubmitPending(false);
+            const attempt = reconnectAttemptRef.current;
+            if (attempt < MAX_RECONNECT_ATTEMPTS) {
+                const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
+                reconnectAttemptRef.current = attempt + 1;
+                setStatus(`${lead} — reconnecting in ${Math.round(delay / 1000)}s… (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
+                reconnectTimerRef.current = setTimeout(() => {
+                    if (mountedRef.current) connectWs();
+                }, delay);
+            } else {
+                setStatus(`${lead}.`);
+                setReconnectFailed(true);
+            }
+        };
 
         ws.onopen = () => {
-            if (!mountedRef.current) return;
-            reconnectAttemptRef.current = 0;
+            if (!mountedRef.current || wsRef.current !== ws) return;
             setStatus('Joining draft…');
             ws.send(JSON.stringify({ type: 'join_game', gameId, userId, role }));
             // READY_FOR_DRAFT is sent on 'draft_waiting' below — sending it now
@@ -143,10 +181,12 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         // last state we saw, or a lineup submission. Those keep a missed
         // signal from leaving the page paused while the draft moves on.
         ws.onmessage = (event) => {
-            if (!mountedRef.current) return;
+            if (!mountedRef.current || wsRef.current !== ws) return;
             const msg = JSON.parse(event.data);
             switch (msg.type) {
                 case 'joined':
+                    seatedRef.current = true;
+                    reconnectAttemptRef.current = 0;
                     setMyRole(msg.role as PlayerRole);
                     setConnected(true);
                     setReconnectFailed(false);
@@ -211,38 +251,49 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                 case 'action_rejected':
                     // One action was refused ("Not your pick", "Draft is
                     // paused", a double-clicked submit). Nothing changed, so
-                    // say why briefly and carry on.
+                    // say why briefly and carry on. An empty message means
+                    // the action was merely stale: nothing to say.
                     setSubmitPending(false);
-                    showNotice(msg.message, REJECTION_NOTICE_MS);
+                    if (msg.message) showNotice(msg.message, REJECTION_NOTICE_MS);
                     break;
                 case 'error':
-                    // Shown over the draft rather than instead of it: whatever
-                    // went wrong, the state on screen is still the last one
-                    // the server sent, and Leave is always there.
+                    // See the protocol notes in server/index.js.
                     setSubmitPending(false);
-                    showNotice(msg.message);
+                    if (msg.fatal === true) {
+                        // This connection cannot go on (the seat was taken
+                        // by another tab, the game cannot start): stop, and
+                        // stay off the socket.
+                        sessionEndedRef.current = true;
+                        seatedRef.current = false;
+                        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+                        reconnectTimerRef.current = null;
+                        ws.onclose = null;
+                        ws.close();
+                        setConnected(false);
+                        setPendingCard(null);
+                        setError(String(msg.message || 'The game server ended this session.'));
+                    } else if (msg.retryable === true) {
+                        // The join failed for a reason that passes (the
+                        // database is down or slow). The socket was not
+                        // seated: drop it and join again after a delay.
+                        ws.onclose = null;
+                        ws.close();
+                        scheduleReconnect('Could not load the draft');
+                    } else {
+                        // A notice, shown over the draft rather than
+                        // instead of it: the state on screen is still the
+                        // last one the server sent, and Leave is always
+                        // there. Servers from before the `fatal` field
+                        // sent their refusals this way too.
+                        showNotice(msg.message);
+                    }
                     break;
             }
         };
 
         ws.onclose = () => {
-            if (!mountedRef.current) return;
-            setConnected(false);
-            // Whether a lineup sent just before the drop arrived is unknown;
-            // rejoining brings the answer.
-            setSubmitPending(false);
-            const attempt = reconnectAttemptRef.current;
-            if (attempt < MAX_RECONNECT_ATTEMPTS) {
-                const delay = Math.min(RECONNECT_BASE_DELAY * Math.pow(2, attempt), 15000);
-                reconnectAttemptRef.current = attempt + 1;
-                setStatus(`Connection lost — reconnecting in ${Math.round(delay / 1000)}s… (${attempt + 1}/${MAX_RECONNECT_ATTEMPTS})`);
-                reconnectTimerRef.current = setTimeout(() => {
-                    if (mountedRef.current) connectWs();
-                }, delay);
-            } else {
-                setStatus('Connection lost.');
-                setReconnectFailed(true);
-            }
+            if (!mountedRef.current || wsRef.current !== ws) return;
+            scheduleReconnect('Connection lost');
         };
 
         ws.onerror = () => { /* onclose handles */ };
@@ -250,6 +301,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 
     /** Start over after the automatic attempts have run out. */
     const reconnectNow = () => {
+        if (sessionEndedRef.current) return;
         if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
         reconnectAttemptRef.current = 0;
         setReconnectFailed(false);

@@ -129,6 +129,24 @@
     margin-left: auto;
 }
 
+/* On a clickable game (Stats history): the same red-outlined View as
+   the standalone games beside it (.stats-view-btn). */
+.series-game-view {
+    flex: none;
+    background: rgba(233, 69, 96, 0.1);
+    border: 1px solid var(--accent-dim);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+.series-game.clickable:hover .series-game-view {
+    background: rgba(233, 69, 96, 0.25);
+    border-color: var(--accent);
+}
+
 .status-final {
     color: var(--text-muted);
     border-color: var(--border);

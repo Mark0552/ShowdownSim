@@ -6,7 +6,8 @@ interface BoxScoreProps {
     homeTeam: TeamState;
     awayName: string;
     homeName: string;
-    /** Optional: when provided, player-name cells become hoverable and emit cardId */
+    /** Optional: when provided, player-name cells emit their cardId on hover,
+     *  and on a tap or click (a phone has no hover). */
     onCardHover?: (cardId: string) => void;
     onCardLeave?: () => void;
 }
@@ -42,6 +43,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         className: 'box-card-hover',
         onMouseEnter: () => onCardHover?.(cardId),
         onMouseLeave: () => onCardLeave?.(),
+        onClick: () => onCardHover?.(cardId),
     } : {};
 
     const renderBattingTable = (team: TeamState, label: string) => {
@@ -87,6 +89,9 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         return (
             <>
                 <div className="stats-section-label">{label} BATTING</div>
+                {/* Each table scrolls sideways on its own, so on a phone
+                    the section heading and the other tables stay put. */}
+                <div className="stats-table-scroll">
                 <table className="stats-table">
                     <thead>
                         <tr>
@@ -122,6 +127,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
                         </tr>
                     </tbody>
                 </table>
+                </div>
             </>
         );
     };
@@ -142,6 +148,9 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
         return (
             <>
                 <div className="stats-section-label">{label} PITCHING</div>
+                {/* Each table scrolls sideways on its own, so on a phone
+                    the section heading and the other tables stay put. */}
+                <div className="stats-table-scroll">
                 <table className="stats-table">
                     <thead>
                         <tr>
@@ -171,6 +180,7 @@ export default function BoxScore({ awayTeam, homeTeam, awayName, homeName, onCar
                         })}
                     </tbody>
                 </table>
+                </div>
             </>
         );
     };
