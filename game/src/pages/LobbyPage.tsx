@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import type { GameRow, SeriesRow } from '../types/game';
 import type { SavedLineup } from '../lib/lineups';
 import { createGame, getOpenGames, getMyGames, joinGame, selectLineup, markReadyForDraft, deleteGame, subscribeToGame, subscribeToLobby, subscribeToMyGames, getMyRole } from '../lib/games';
@@ -60,27 +60,27 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }).catch(() => { /* loadData reports the failure */ });
     }, []);
 
+    const refreshMyGames = useCallback(async () => {
+        try {
+            const mine = await getMyGames();
+            setMyGames(mine);
+            // One request for every series these games belong to. Rows
+            // we already hold are replaced, so the cards' records follow
+            // games finishing while the lobby is open.
+            const seriesIds = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
+            if (seriesIds.length > 0) {
+                const rows = await getSeriesByIds(seriesIds);
+                setSeriesById(prev => {
+                    const map = { ...prev };
+                    for (const row of rows) map[row.id] = row;
+                    return map;
+                });
+            }
+        } catch { /* ignore transient */ }
+    }, []);
+
     // Load data
     useEffect(() => {
-        const refreshMyGames = async () => {
-            try {
-                const mine = await getMyGames();
-                setMyGames(mine);
-                // One request for every series these games belong to. Rows
-                // we already hold are replaced, so the cards' records follow
-                // games finishing while the lobby is open.
-                const seriesIds = Array.from(new Set(mine.map(g => g.series_id).filter(Boolean) as string[]));
-                if (seriesIds.length > 0) {
-                    const rows = await getSeriesByIds(seriesIds);
-                    setSeriesById(prev => {
-                        const map = { ...prev };
-                        for (const row of rows) map[row.id] = row;
-                        return map;
-                    });
-                }
-            } catch { /* ignore transient */ }
-        };
-
         // The games table changes on every action of every game this user
         // can see, often several rows at once. Collapse a burst of events
         // into one refetch.
@@ -127,7 +127,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             lobbyCh.unsubscribe();
             myCh.unsubscribe();
         };
-    }, []);
+    }, [refreshMyGames]);
 
     // The parent passes a new onGameStart on every render. Reading it through
     // a ref keeps the subscription below tied to the game alone, so it is
@@ -284,7 +284,20 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         }
     };
 
+    /** Back to the game list. The game itself is left alone: it stays
+     *  under My Games (Continue / Delete) until it is played or cancelled. */
+    const handleLeaveToLobby = () => {
+        setError('');
+        setActiveGame(null);
+        setSelectedLineup(null);
+        refreshMyGames();
+    };
+
+    /** Delete the game (host only). Nothing is lost while nobody has joined;
+     *  once an opponent is in, it goes for them too, so that asks first. */
     const handleCancelGame = async () => {
+        if (activeGame && activeGame.status !== 'waiting'
+            && !confirm('Cancel this game? It will be deleted for both players.')) return;
         setError('');
         if (activeGame) {
             const game = activeGame;
@@ -359,6 +372,11 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         const oppUsername = role === 'home' ? activeGame.away_username : activeGame.home_username;
         const waiting = activeGame.status === 'waiting';
         const isDraft = activeGame.mode === 'draft';
+        // Only the host can delete a game (row-level security).
+        const isHost = activeGame.home_user_id === userId;
+        const cancelButton = isHost && (
+            <button className="lobby-cancel-game" onClick={handleCancelGame}>Cancel game</button>
+        );
 
         const headerLabel = waiting
             ? 'Waiting for Opponent'
@@ -368,7 +386,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             <div className="lobby-page">
                 <div className="lobby-container">
                     <div className="lobby-header">
-                        <button className="lobby-back" onClick={handleCancelGame}>&larr; Cancel</button>
+                        <button className="lobby-back" onClick={handleLeaveToLobby}>&larr; Lobby</button>
                         <h1>{headerLabel}{isDraft && <span style={{ fontSize: 14, color: '#8aade0', marginLeft: 12 }}>DRAFT MODE</span>}</h1>
                         <div />
                     </div>
@@ -380,6 +398,7 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                             <div className="waiting-spinner" />
                             <p>Waiting for another player to join...</p>
                             <p className="waiting-id">Game ID: {activeGame.id.slice(0, 8)}</p>
+                            {cancelButton}
                         </div>
                     )}
 
@@ -483,6 +502,8 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                     <p>{isDraft ? 'Waiting for opponent to ready up for the draft...' : 'Waiting for opponent to select lineup...'}</p>
                                 </div>
                             )}
+
+                            {cancelButton && <div className="lobby-cancel-row">{cancelButton}</div>}
                         </>
                     )}
                 </div>

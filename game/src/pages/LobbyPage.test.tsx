@@ -112,23 +112,55 @@ describe('LobbyPage: cancelling out of a game', () => {
         expect(screen.getByText('Open game')).toBeTruthy();
     });
 
-    it('tells a joiner that the game is still there when their cancel deletes nothing', async () => {
+    it('offers a joiner no Cancel game (only the host can delete it); Lobby takes them back', async () => {
         const joined = game({
             status: 'lineup_select',
             home_user_id: 'host', home_username: 'Host',
             away_user_id: 'me', away_username: 'me',
         });
         vi.mocked(getMyGames).mockResolvedValue([joined]);
-        vi.mocked(deleteGame).mockRejectedValue(
-            new Error('This game could not be deleted: you do not have permission to delete it.'),
-        );
         render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
         fireEvent.click(await screen.findByText('Continue'));
 
-        fireEvent.click(screen.getByText(/Cancel/));
+        expect(screen.queryByText('Cancel game')).toBeNull();
+        fireEvent.click(screen.getByText(/Lobby/));
 
-        expect(await screen.findByText(/Only the host can cancel this game/)).toBeTruthy();
-        expect(screen.getByText('@ Host')).toBeTruthy();
+        expect(await screen.findByText('@ Host')).toBeTruthy();
+        expect(deleteGame).not.toHaveBeenCalled();
+    });
+
+    it('goes back to the list without deleting anything from the header button', async () => {
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+
+        fireEvent.click(screen.getByText(/Lobby/));
+
+        await screen.findByText('Game Lobby');
+        expect(deleteGame).not.toHaveBeenCalled();
+        expect(await screen.findByText('Open game')).toBeTruthy();
+    });
+
+    it('asks before deleting a game an opponent has already joined', async () => {
+        const joined = game({ status: 'lineup_select', away_user_id: 'them', away_username: 'Them' });
+        vi.mocked(getMyGames).mockResolvedValue([joined]);
+        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        try {
+            render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+            fireEvent.click(await screen.findByText('Continue'));
+
+            fireEvent.click(screen.getByText('Cancel game'));
+            expect(confirmSpy).toHaveBeenCalledTimes(1);
+            expect(deleteGame).not.toHaveBeenCalled();
+            expect(screen.getByText('Select Lineup')).toBeTruthy();
+
+            confirmSpy.mockReturnValue(true);
+            fireEvent.click(screen.getByText('Cancel game'));
+            await screen.findByText('Game Lobby');
+            expect(deleteGame).toHaveBeenCalledWith('g1-0000-0000');
+        } finally {
+            confirmSpy.mockRestore();
+        }
     });
 });
 
