@@ -1,0 +1,334 @@
+/**
+ * DraftPage driven through a fake WebSocket: the page is rendered for real
+ * and the test plays the server, so these cover the message handling and the
+ * set-lineup interactions without a browser or a backend.
+ */
+
+import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
+// vitest.setup.ts registers these matchers at run time, but it sits outside
+// tsconfig's "include", so the type augmentation has to be imported here.
+import '@testing-library/jest-dom/vitest';
+import { render, screen, within, act, fireEvent, waitFor } from '@testing-library/react';
+import type { Card, HitterCard, PitcherCard, FieldPosition } from '../types/cards';
+import type { DraftState } from '../types/draft';
+import type { Team, RosterSlot } from '../types/team';
+import { buildSnakeOrder, emptyDraftTeam } from '../types/draft';
+import DraftPage from './DraftPage';
+
+// ---------------------------------------------------------------------------
+// A small card pool
+// ---------------------------------------------------------------------------
+
+function hitter(name: string, positions: FieldPosition[], points = 100): HitterCard {
+    return {
+        id: `id:${name}`, name, team: 'TST', cardNum: 1, edition: 'UL', year: "'04",
+        expansion: 'Base Set', points, onBase: 9, speed: 12, hand: 'R',
+        positions: positions.map(position => ({ position, fielding: 1 })), icons: [],
+        chart: { SO: '1-3', GB: '4-6', FB: '7-9', W: '10-12', S: '13-17', SPlus: null, DB: '18-19', TR: null, HR: '20+' },
+        imagePath: `/cards/${name}.jpg`, type: 'hitter',
+    };
+}
+function pitcher(name: string, role: PitcherCard['role'], points = 100): PitcherCard {
+    return {
+        id: `id:${name}`, name, team: 'TST', cardNum: 1, edition: 'UL', year: "'04",
+        expansion: 'Base Set', points, control: 4, ip: 6, role, hand: 'R', icons: [],
+        chart: { PU: '1-2', SO: '3-8', GB: '9-13', FB: '14-17', W: '18', S: '19', DB: '20', HR: null },
+        imagePath: `/cards/${name}.jpg`, type: 'pitcher',
+    };
+}
+
+const LINEUP: [string, string, FieldPosition[]][] = [
+    ['C', 'Cal Catcher', ['C']],
+    ['1B', 'Finn First', ['1B']],
+    ['2B', 'Sam Second', ['2B']],
+    ['3B', 'Theo Third', ['3B']],
+    ['SS', 'Shay Short', ['SS']],
+    ['LF-RF-1', 'Lee Left', ['LF', 'RF']],
+    ['LF-RF-2', 'Ray Right', ['LF', 'RF']],
+    ['CF', 'Cy Center', ['CF']],
+    ['DH', 'Dana Hitter', ['1B']],
+];
+const starters = LINEUP.map(([, name, positions]) => hitter(name, positions));
+const rotation = ['Ace One', 'Arm Two', 'Arm Three', 'Arm Four'].map(n => pitcher(n, 'Starter'));
+const bullpen = [pitcher('Rel One', 'Reliever'), pitcher('Rel Two', 'Reliever'), pitcher('Rel Three', 'Reliever'), pitcher('Clo One', 'Closer')];
+const bench = ['Ben One', 'Ben Two', 'Ben Three'].map(n => hitter(n, ['1B'], 50));
+// Cards nobody has drafted, for the picking phase.
+const freeAgents: Card[] = [
+    hitter('Free Catcher', ['C'], 300), hitter('Free Short', ['SS'], 200), hitter('Free Center', ['CF'], 150),
+    pitcher('Free Starter', 'Starter', 250), pitcher('Free Closer', 'Closer', 120),
+    ...Array.from({ length: 12 }, (_, i) => hitter(`Depth Bat ${i}`, ['C', '2B', '3B', 'SS', 'LF', 'RF', 'CF'], 10)),
+    ...Array.from({ length: 6 }, (_, i) => pitcher(`Depth Arm ${i}`, 'Starter', 10)),
+    ...Array.from({ length: 6 }, (_, i) => pitcher(`Depth Pen ${i}`, 'Reliever', 10)),
+];
+const POOL: Card[] = [...starters, ...rotation, ...bullpen, ...bench, ...freeAgents];
+
+vi.mock('../data/cardData', () => ({
+    loadCards: vi.fn(async () => ({ all: POOL, hitters: [], pitchers: [] })),
+}));
+vi.mock('../lib/auth', () => ({
+    getUser: vi.fn(async () => ({ id: 'user-home' })),
+}));
+vi.mock('../lib/games', () => ({
+    getGame: vi.fn(async () => ({ id: 'game-1', home_user_id: 'user-home', away_user_id: 'user-away' })),
+    getMyRole: (game: { home_user_id: string; away_user_id: string }, userId: string) =>
+        game.home_user_id === userId ? 'home' : game.away_user_id === userId ? 'away' : null,
+}));
+
+// ---------------------------------------------------------------------------
+// Fake WebSocket: the test is the server
+// ---------------------------------------------------------------------------
+
+class FakeSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    static instances: FakeSocket[] = [];
+
+    readyState = FakeSocket.CONNECTING;
+    sent: any[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+
+    constructor(public url: string) {
+        FakeSocket.instances.push(this);
+    }
+    send(data: string) { this.sent.push(JSON.parse(data)); }
+    close() {
+        this.readyState = FakeSocket.CLOSED;
+        this.onclose?.();
+    }
+
+    // --- driven by the test ---
+    open() {
+        this.readyState = FakeSocket.OPEN;
+        act(() => { this.onopen?.(); });
+    }
+    receive(message: object) {
+        act(() => { this.onmessage?.({ data: JSON.stringify(message) }); });
+    }
+    drop() {
+        this.readyState = FakeSocket.CLOSED;
+        act(() => { this.onclose?.(); });
+    }
+    actions() {
+        return this.sent.filter(m => m.type === 'action').map(m => m.action);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Server-side states
+// ---------------------------------------------------------------------------
+
+function draftState(overrides: Partial<DraftState> = {}): DraftState {
+    return {
+        type: 'draft',
+        pickOrder: buildSnakeOrder(),
+        pickIndex: 0,
+        home: emptyDraftTeam(5000),
+        away: emptyDraftTeam(5000),
+        picks: [],
+        ...overrides,
+    };
+}
+
+/** The default lineup the server builds once the draft is complete. */
+function defaultLineup(): Team {
+    const slots: RosterSlot[] = [
+        ...starters.map((card, i) => ({ card, assignedPosition: LINEUP[i][0], battingOrder: i + 1, isBackup: false })),
+        ...rotation.map((card, i) => ({ card, assignedPosition: `Starter-${i + 1}`, battingOrder: null, isBackup: false })),
+        ...bullpen.map(card => ({ card, assignedPosition: card.role === 'Closer' ? 'Closer' : 'Reliever', battingOrder: null, isBackup: false })),
+        ...bench.map(card => ({ card, assignedPosition: 'bench', battingOrder: null, isBackup: true })),
+    ];
+    return { name: 'Home', slots, rules: 'AL' };
+}
+
+/** Fresh objects every time, like a message parsed off the wire. */
+function settingLineupState(flags: { homeSubmitted?: boolean; awaySubmitted?: boolean } = {}) {
+    return JSON.parse(JSON.stringify({
+        type: 'setting_lineup',
+        draft: draftState({ pickIndex: 40 }),
+        homeLineup: defaultLineup(),
+        awayLineup: { name: 'Away', slots: [], rules: 'AL' },
+        homeSubmitted: false,
+        awaySubmitted: false,
+        ...flags,
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Harness
+// ---------------------------------------------------------------------------
+
+const onBack = vi.fn();
+const onPlayStart = vi.fn();
+
+async function mountDraft() {
+    const view = render(<DraftPage gameId="game-1" onBack={onBack} onPlayStart={onPlayStart} />);
+    await waitFor(() => expect(FakeSocket.instances).toHaveLength(1));
+    const socket = FakeSocket.instances[0];
+    socket.open();
+    return { socket, ...view };
+}
+
+/** Mount and bring the page to the set-lineup screen with both players connected. */
+async function mountSetLineup() {
+    const mounted = await mountDraft();
+    mounted.socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 2 });
+    mounted.socket.receive({ type: 'draft_complete', state: settingLineupState() });
+    await screen.findByText('Set Your Lineup');
+    return mounted;
+}
+
+function row(title: 'Position Assignment' | 'Batting Order' | 'Starting Rotation'): HTMLElement {
+    return screen.getByRole('heading', { name: title }).closest('section') as HTMLElement;
+}
+/** The slot box in a row that currently holds the named player. */
+function slotOf(rowEl: HTMLElement, playerName: string): HTMLElement {
+    return within(rowEl).getByText(playerName).closest('.setlineup-slot') as HTMLElement;
+}
+function cardOf(rowEl: HTMLElement, playerName: string): HTMLElement {
+    return within(rowEl).getByText(playerName).closest('.setlineup-slot-card') as HTMLElement;
+}
+function labelOf(rowEl: HTMLElement, playerName: string): string {
+    return slotOf(rowEl, playerName).querySelector('.setlineup-slot-label')!.textContent!;
+}
+
+function drag(from: HTMLElement, onto: HTMLElement) {
+    const data: Record<string, string> = {};
+    const dataTransfer = {
+        setData: (type: string, value: string) => { data[type] = value; },
+        getData: (type: string) => data[type] ?? '',
+        effectAllowed: 'none',
+    };
+    fireEvent.dragStart(from, { dataTransfer });
+    fireEvent.dragOver(onto, { dataTransfer });
+    fireEvent.drop(onto, { dataTransfer });
+    fireEvent.dragEnd(from, { dataTransfer });
+}
+
+/** Press SUBMIT and return what was sent, as card name -> slot. */
+function submitLineup(socket: FakeSocket) {
+    fireEvent.click(screen.getByRole('button', { name: 'SUBMIT LINEUP' }));
+    const action = socket.actions().find(a => a.type === 'SUBMIT_LINEUP');
+    expect(action, 'a SUBMIT_LINEUP action should have been sent').toBeTruthy();
+    const position: Record<string, string> = {};
+    const order: Record<string, number | null> = {};
+    for (const slot of action.lineup.slots as RosterSlot[]) {
+        position[slot.card.name] = slot.assignedPosition;
+        order[slot.card.name] = slot.battingOrder;
+    }
+    return { position, order, lineup: action.lineup as Team };
+}
+
+beforeEach(() => {
+    FakeSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeSocket);
+    onBack.mockClear();
+    onPlayStart.mockClear();
+});
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+});
+
+// ---------------------------------------------------------------------------
+// Set-lineup screen: drag and tap
+// ---------------------------------------------------------------------------
+
+describe('set-lineup screen', () => {
+    test('submits the default lineup untouched', async () => {
+        const { socket } = await mountSetLineup();
+        const { position, order } = submitLineup(socket);
+        expect(position['Shay Short']).toBe('SS');
+        expect(position['Ace One']).toBe('Starter-1');
+        expect(position['Ben One']).toBe('bench');
+        expect(order['Cal Catcher']).toBe(1);
+        expect(order['Dana Hitter']).toBe(9);
+    });
+
+    test('dragging within a row swaps positions, batting order and rotation', async () => {
+        const { socket } = await mountSetLineup();
+        drag(cardOf(row('Position Assignment'), 'Finn First'), slotOf(row('Position Assignment'), 'Dana Hitter'));
+        drag(cardOf(row('Batting Order'), 'Cal Catcher'), slotOf(row('Batting Order'), 'Sam Second'));
+        drag(cardOf(row('Starting Rotation'), 'Ace One'), slotOf(row('Starting Rotation'), 'Arm Four'));
+
+        const { position, order } = submitLineup(socket);
+        expect(position['Finn First']).toBe('DH');
+        expect(position['Dana Hitter']).toBe('1B');
+        expect(order['Cal Catcher']).toBe(3);
+        expect(order['Sam Second']).toBe(1);
+        expect(position['Ace One']).toBe('Starter-4');
+        expect(position['Arm Four']).toBe('Starter-1');
+    });
+
+    test('tapping two cards in a row swaps them; tapping across rows does not', async () => {
+        const { socket } = await mountSetLineup();
+        fireEvent.click(cardOf(row('Batting Order'), 'Cal Catcher'));
+        expect(slotOf(row('Batting Order'), 'Cal Catcher')).toHaveClass('picked');
+        fireEvent.click(cardOf(row('Batting Order'), 'Theo Third'));
+        expect(labelOf(row('Batting Order'), 'Theo Third')).toBe('#1');
+        expect(labelOf(row('Batting Order'), 'Cal Catcher')).toBe('#4');
+
+        fireEvent.click(cardOf(row('Starting Rotation'), 'Ace One'));
+        fireEvent.click(cardOf(row('Position Assignment'), 'Shay Short'));
+        fireEvent.click(cardOf(row('Starting Rotation'), 'Arm Two'));
+
+        const { position, order } = submitLineup(socket);
+        expect(order['Theo Third']).toBe(1);
+        expect(order['Cal Catcher']).toBe(4);
+        expect(position['Shay Short']).toBe('SS');
+        expect(position['Ace One']).toBe('Starter-2');
+        expect(position['Arm Two']).toBe('Starter-1');
+    });
+
+    test('dropping a starting pitcher on a hitter slot changes nothing', async () => {
+        const { socket } = await mountSetLineup();
+        drag(cardOf(row('Starting Rotation'), 'Arm Two'), slotOf(row('Position Assignment'), 'Shay Short'));
+        drag(cardOf(row('Starting Rotation'), 'Arm Three'), slotOf(row('Batting Order'), 'Cal Catcher'));
+
+        expect(within(row('Starting Rotation')).getAllByText(/^Arm |^Ace /)).toHaveLength(4);
+        expect(screen.queryByText(/cannot play/)).not.toBeInTheDocument();
+        const { position, order } = submitLineup(socket);
+        expect(position['Shay Short']).toBe('SS');
+        expect(position['Arm Two']).toBe('Starter-2');
+        expect(position['Arm Three']).toBe('Starter-3');
+        expect(order['Cal Catcher']).toBe(1);
+    });
+
+    test('dropping a hitter on a rotation slot changes nothing', async () => {
+        const { socket } = await mountSetLineup();
+        drag(cardOf(row('Batting Order'), 'Shay Short'), slotOf(row('Starting Rotation'), 'Arm Two'));
+        drag(cardOf(row('Position Assignment'), 'Cy Center'), slotOf(row('Starting Rotation'), 'Ace One'));
+
+        expect(within(row('Starting Rotation')).getAllByText(/^Arm |^Ace /)).toHaveLength(4);
+        const { position } = submitLineup(socket);
+        expect(position['Shay Short']).toBe('SS');
+        expect(position['Cy Center']).toBe('CF');
+        expect(position['Arm Two']).toBe('Starter-2');
+        expect(position['Ace One']).toBe('Starter-1');
+    });
+
+    test('a drop that did not start on this screen is ignored', async () => {
+        const { socket } = await mountSetLineup();
+        // e.g. text dragged in from elsewhere whose payload happens to be a card id
+        const dataTransfer = { getData: () => rotation[0].id, setData: () => {}, effectAllowed: 'none' };
+        fireEvent.drop(slotOf(row('Position Assignment'), 'Shay Short'), { dataTransfer });
+        const { position } = submitLineup(socket);
+        expect(position['Shay Short']).toBe('SS');
+        expect(position['Ace One']).toBe('Starter-1');
+    });
+
+    test('an illegal position swap is flagged and blocks submit until it is undone', async () => {
+        await mountSetLineup();
+        drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
+        expect(screen.getByText('Cal Catcher cannot play SS')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeDisabled();
+
+        drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
+        expect(screen.queryByText(/cannot play/)).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
+    });
+});

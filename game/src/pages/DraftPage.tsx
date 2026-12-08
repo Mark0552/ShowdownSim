@@ -563,6 +563,9 @@ const HITTER_SLOTS_LABELS: { key: string; label: string }[] = [
 ];
 const SP_SLOT_KEYS = ['Starter-1', 'Starter-2', 'Starter-3', 'Starter-4'];
 
+/** The three editable rows of the set-lineup screen. */
+type RowKind = 'pos' | 'bat' | 'rot';
+
 interface SetLineupProps {
     lineup: Team;
     allCards: Card[];
@@ -613,9 +616,23 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
     // pickedCard.kind tracks which row the pick came from so cross-row taps
     // are no-ops (positions and batting-order are different views of the
     // same hitters — swapping cross-row doesn't make sense).
-    const [pickedCard, setPickedCard] = useState<{ kind: 'pos' | 'bat' | 'rot'; cardId: string } | null>(null);
-    const dragRef = useRef<{ kind: 'pos' | 'bat' | 'rot'; cardId: string } | null>(null);
+    const [pickedCard, setPickedCard] = useState<{ kind: RowKind; cardId: string } | null>(null);
+    const dragRef = useRef<{ kind: RowKind; cardId: string } | null>(null);
     const [dragging, setDragging] = useState(false); // suppresses tooltip during drag/pick
+
+    /**
+     * The card being dragged, if it may be dropped on a slot in row `kind`.
+     * The two hitter rows show the same nine players and accept each other's
+     * cards; the rotation row only trades with itself. Letting a hitter and a
+     * pitcher swap would hand each the other's slot key, and the pitcher
+     * would vanish from every row with no way to drag it back. Drags that did
+     * not start on one of these cards are ignored altogether.
+     */
+    const draggedInto = (kind: RowKind): string | null => {
+        const dragged = dragRef.current;
+        if (!dragged || (dragged.kind === 'rot') !== (kind === 'rot')) return null;
+        return dragged.cardId;
+    };
 
     const swapPositions = (cardA: string, cardB: string) => {
         setSlots(prev => {
@@ -660,7 +677,7 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
     /** Tap-to-select place handler. Called when a slot in row `kind`
      *  is tapped while a card is picked. Routes to the matching swap
      *  function. Cross-row taps are silently dropped (no-op). */
-    const placePicked = (kind: 'pos' | 'bat' | 'rot', targetCardId: string) => {
+    const placePicked = (kind: RowKind, targetCardId: string) => {
         if (!pickedCard) return;
         if (pickedCard.kind !== kind) return; // cross-row drop = no-op
         if (pickedCard.cardId === targetCardId) { setPickedCard(null); return; } // same card = deselect
@@ -742,8 +759,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                                     || hitterFitsSlot(occupant.card as HitterCard, key)}
                                 onDragStart={(cardId) => { dragRef.current = { kind: 'pos', cardId }; setDragging(true); }}
                                 onDragEnd={() => { dragRef.current = null; setDragging(false); }}
-                                onDrop={(droppedCardId) => {
-                                    if (!occupant) return; // nothing to swap with — keep simple model
+                                onDrop={() => {
+                                    const droppedCardId = draggedInto('pos');
+                                    if (!droppedCardId || !occupant) return; // nothing to swap with — keep simple model
                                     if (occupant.card.id === droppedCardId) return;
                                     swapPositions(occupant.card.id, droppedCardId);
                                 }}
@@ -769,8 +787,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                             eligible={true}
                             onDragStart={(cardId) => { dragRef.current = { kind: 'bat', cardId }; setDragging(true); }}
                             onDragEnd={() => { dragRef.current = null; setDragging(false); }}
-                            onDrop={(droppedCardId) => {
-                                if (s.card.id === droppedCardId) return;
+                            onDrop={() => {
+                                const droppedCardId = draggedInto('bat');
+                                if (!droppedCardId || s.card.id === droppedCardId) return;
                                 reorderBatting(droppedCardId, s.card.id);
                             }}
                             draggingNow={dragging}
@@ -794,8 +813,9 @@ function SetLineupScreen({ lineup, allCards, mySubmitted, oppSubmitted, onSubmit
                             eligible={true}
                             onDragStart={(cardId) => { dragRef.current = { kind: 'rot', cardId }; setDragging(true); }}
                             onDragEnd={() => { dragRef.current = null; setDragging(false); }}
-                            onDrop={(droppedCardId) => {
-                                if (s.card.id === droppedCardId) return;
+                            onDrop={() => {
+                                const droppedCardId = draggedInto('rot');
+                                if (!droppedCardId || s.card.id === droppedCardId) return;
                                 reorderRotation(droppedCardId, s.card.id);
                             }}
                             draggingNow={dragging}
@@ -855,14 +875,15 @@ interface DragSlotProps {
     eligible: boolean;
     /** Which row this slot belongs to. Tap-to-select uses this to gate
      *  cross-row taps as no-ops. */
-    kind: 'pos' | 'bat' | 'rot';
+    kind: RowKind;
     /** Currently-picked card (set when a card was tapped to pick). */
-    pickedCard: { kind: 'pos' | 'bat' | 'rot'; cardId: string } | null;
+    pickedCard: { kind: RowKind; cardId: string } | null;
     onPick: (cardId: string) => void;
     onTapPlace: (targetCardId: string) => void;
     onDragStart: (cardId: string) => void;
     onDragEnd: () => void;
-    onDrop: (droppedCardId: string) => void;
+    /** Something was dropped on this slot; the parent knows what is being dragged. */
+    onDrop: () => void;
     draggingNow: boolean;
 }
 
@@ -911,8 +932,7 @@ function DragSlot({
             onDrop={(e) => {
                 e.preventDefault();
                 setOver(false);
-                const cardId = e.dataTransfer.getData('text/plain');
-                if (cardId) onDrop(cardId);
+                onDrop();
             }}
         >
             <div className="setlineup-slot-label">{label}</div>
