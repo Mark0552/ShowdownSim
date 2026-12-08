@@ -503,3 +503,56 @@ describe('card tooltips', () => {
         expect(tooltip()).toBeNull();
     });
 });
+
+// ---------------------------------------------------------------------------
+// Picking
+// ---------------------------------------------------------------------------
+
+describe('picking', () => {
+    test('pool card images load lazily', async () => {
+        await mountPicking();
+        const images = document.querySelectorAll('.draft-grid img');
+        expect(images.length).toBe(POOL.length);
+        for (const img of images) {
+            expect(img).toHaveAttribute('loading', 'lazy');
+            expect(img).toHaveAttribute('decoding', 'async');
+        }
+    });
+
+    test('a hitter asks starter or bench, and the confirmed pick is sent to the server', async () => {
+        const { socket } = await mountPicking();
+        fireEvent.click(poolCard('Free Catcher'));
+        expect(screen.getByText('Where does this player go?')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Bench — 60 pts' }));
+
+        expect(socket.actions()).toContainEqual({ type: 'DRAFT_PICK', cardId: 'id:Free Catcher', bucket: 'benchHitter' });
+        expect(screen.queryByText('Where does this player go?')).not.toBeInTheDocument();
+    });
+
+    test('a pitcher has one destination and the pick can be cancelled', async () => {
+        const { socket } = await mountPicking();
+        fireEvent.click(poolCard('Free Starter'));
+        expect(screen.getByText('Confirm this pick?')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Starting Rotation — 250 pts' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+        expect(screen.queryByText('Confirm this pick?')).not.toBeInTheDocument();
+        expect(socket.actions().filter(a => a.type === 'DRAFT_PICK')).toHaveLength(0);
+    });
+
+    test('cards are not clickable while the opponent is on the clock', async () => {
+        const { socket } = await mountPicking(draftState({ pickIndex: 1 }));
+        expect(screen.getByText('AWAY IS PICKING')).toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeDisabled();
+        fireEvent.click(poolCard('Free Catcher'));
+        expect(screen.queryByText('Where does this player go?')).not.toBeInTheDocument();
+
+        // The opponent picks; the board updates and it is my turn again.
+        const next = draftState({ pickIndex: 3, picks: [] });
+        next.away.starterHitters = ['id:Free Catcher', 'id:Free Short'];
+        socket.receive({ type: 'draft_state', state: next, turn: 'home' });
+        expect(screen.getByText('YOUR PICK')).toBeInTheDocument();
+        expect(within(document.querySelector('.draft-grid') as HTMLElement).queryByText('Free Catcher')).not.toBeInTheDocument();
+        expect(poolCard('Free Center')).toBeEnabled();
+    });
+});

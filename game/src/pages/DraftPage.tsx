@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import type { Card, HitterCard } from '../types/cards';
 import type { DraftState, DraftBucket } from '../types/draft';
 import type { GameRow, PlayerRole } from '../types/game';
@@ -234,14 +234,14 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         setPendingCard(null);
     };
 
-    const handleCardClick = (card: Card) => {
+    const handleCardClick = useCallback((card: Card) => {
         if (!isMyTurn || opponentDisconnected) return;
         const r = eligibility.get(card.id);
         if (!r || !r.eligible) return;
         // ALWAYS confirm — even single-bucket picks. Modal gives the user a
         // chance to back out before the action commits.
         setPendingCard({ card, buckets: r.buckets });
-    };
+    }, [isMyTurn, opponentDisconnected, eligibility]);
 
     // ----- Render -----
     if (error) {
@@ -340,7 +340,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                             <DraftPoolCard
                                 key={card.id}
                                 card={card}
-                                onClick={() => handleCardClick(card)}
+                                onPick={handleCardClick}
                                 disabled={!isMyTurn || opponentDisconnected}
                             />
                         ))}
@@ -400,8 +400,15 @@ function useHoverCard() {
     return { open, show, hide };
 }
 
-/** Card with a hover tooltip and click handler. Used in the draft grid. */
-function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () => void; disabled: boolean }) {
+/**
+ * Card with a hover tooltip and click handler. Used in the draft grid, which
+ * starts out showing nearly the whole pool (~1,200 cards): images load only
+ * as they scroll into view, and the memo keeps a filter keystroke from
+ * re-rendering every card that is still listed.
+ */
+const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled }: {
+    card: Card; onPick: (card: Card) => void; disabled: boolean;
+}) {
     const tip = useHoverCard();
     return (
         <>
@@ -409,13 +416,13 @@ function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () =>
                 className={`draft-card ${disabled ? 'disabled' : ''}`}
                 onClick={() => {
                     tip.hide();
-                    if (!disabled) onClick();
+                    if (!disabled) onPick(card);
                 }}
                 disabled={disabled}
                 onMouseEnter={tip.show}
                 onMouseLeave={tip.hide}
             >
-                <img src={card.imagePath} alt={card.name} />
+                <img src={card.imagePath} alt={card.name} loading="lazy" decoding="async" />
                 <div className="draft-card-meta">
                     <span className="draft-card-name">{card.name}</span>
                     <span className="draft-card-pts">{card.points} pts</span>
@@ -424,7 +431,7 @@ function DraftPoolCard({ card, onClick, disabled }: { card: Card; onClick: () =>
             {tip.open && <CardTooltip card={card} />}
         </>
     );
-}
+});
 
 /** Inline name span with hover tooltip — used in roster panels and pick history. */
 function HoverName({ card, suffix, mine }: { card: Card; suffix?: string; mine?: boolean }) {
