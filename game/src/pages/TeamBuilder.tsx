@@ -282,10 +282,22 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
         return () => window.removeEventListener('beforeunload', warn);
     }, [unsaved]);
 
+    // Saving without a name asks for one in the name field itself, and a
+    // failed save says so under the header: the browser's prompt() and
+    // alert() boxes were the only native dialogs left in the builder.
+    const nameInputRef = useRef<HTMLInputElement>(null);
+    const [nameMissing, setNameMissing] = useState(false);
+    const [saveError, setSaveError] = useState<string | null>(null);
+
     const handleSave = async () => {
-        const name = lineupName.trim() || prompt('Lineup name:');
-        if (!name) return;
+        const name = lineupName.trim();
+        if (!name) {
+            setNameMissing(true);
+            nameInputRef.current?.focus();
+            return;
+        }
         setLineupName(name);
+        setSaveError(null);
         setSaving(true);
         try {
             const teamData = JSON.parse(JSON.stringify(teamStore.team));
@@ -296,7 +308,7 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
             }
             if (onBack) onBack();
         } catch (err: any) {
-            alert('Save failed: ' + err.message);
+            setSaveError(err?.message || 'unknown error');
         } finally {
             setSaving(false);
         }
@@ -339,10 +351,13 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         >&larr;</button>
                     )}
                     <input
-                        className="lineup-name-input"
+                        ref={nameInputRef}
+                        className={`lineup-name-input${nameMissing ? ' missing' : ''}`}
                         value={lineupName}
-                        onChange={e => setLineupName(e.target.value)}
-                        placeholder="Lineup name..."
+                        onChange={e => { setLineupName(e.target.value); setNameMissing(false); }}
+                        placeholder={nameMissing ? 'Add a name to save' : 'Lineup name...'}
+                        aria-label="Lineup name"
+                        aria-invalid={nameMissing || undefined}
                     />
                     {validation.valid ? (
                         <span className="tb-playable">&#10003; Playable</span>
@@ -370,7 +385,12 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                         {pointsOver > 0 && <span className="tb-over-amount"> ({pointsOver.toLocaleString()} over)</span>}
                     </span>
                     <span className="divider">|</span>
-                    <button className="header-btn save-btn" onClick={handleSave} disabled={saving}>
+                    <button
+                        className={`header-btn save-btn${unsaved ? ' unsaved' : ''}`}
+                        onClick={handleSave}
+                        disabled={saving}
+                        title={unsaved ? 'Unsaved changes' : undefined}
+                    >
                         {/* An unplayable lineup can still be saved to finish
                             later; the label says that is what is happening. */}
                         {saving ? 'Saving...' : validation.valid ? 'Save' : <>Save<span className="save-draft-word"> draft</span></>}
@@ -382,6 +402,13 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
                     }}>Clear</button>
                 </div>
             </header>
+
+            {saveError && (
+                <div className="tb-save-error" role="alert">
+                    <span>Save failed: {saveError}</span>
+                    <button type="button" onClick={() => setSaveError(null)} aria-label="Dismiss">&times;</button>
+                </div>
+            )}
 
             {issuesOpen && !validation.valid && (
                 <ul className="tb-issues" id="tb-issues">

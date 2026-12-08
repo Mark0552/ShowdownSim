@@ -245,6 +245,48 @@ describe('saving', () => {
     });
 });
 
+describe('saving problems are shown in place', () => {
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    test('Save with no name asks for one in the name field', () => {
+        const prompt = vi.fn();
+        vi.stubGlobal('prompt', prompt);
+        vi.mocked(createLineup).mockClear();
+        const { one } = renderBuilder([add(SS_A, 'SS')]);
+        fireEvent.click(one('.save-btn'));
+        const input = one('.lineup-name-input') as HTMLInputElement;
+        expect(prompt).not.toHaveBeenCalled();
+        expect(createLineup).not.toHaveBeenCalled();
+        expect(input.className).toContain('missing');
+        expect(input.placeholder).toBe('Add a name to save');
+        expect(document.activeElement).toBe(input);
+
+        fireEvent.change(input, { target: { value: 'Opening Day' } });
+        expect(input.className).not.toContain('missing');
+    });
+
+    test('a failed save is reported under the header, not in an alert', async () => {
+        const alert = vi.fn();
+        vi.stubGlobal('alert', alert);
+        vi.mocked(createLineup).mockRejectedValueOnce(new Error('network down'));
+        const onBack = vi.fn();
+        const { one } = renderBuilder([add(SS_A, 'SS')], POOL, onBack);
+        fireEvent.change(one('.lineup-name-input'), { target: { value: 'Opening Day' } });
+        fireEvent.click(one('.save-btn'));
+        await waitFor(() => expect(one('.tb-save-error').textContent).toContain('Save failed: network down'));
+        expect(alert).not.toHaveBeenCalled();
+        expect(onBack).not.toHaveBeenCalled();
+    });
+
+    test('Save carries an unsaved-changes mark only after a change', () => {
+        const { one, catalogTile } = renderBuilder();
+        expect(one('.save-btn').className).not.toContain('unsaved');
+        fireEvent.click(one('.bench-card.empty'));
+        fireEvent.click(catalogTile('Bench Bat'));
+        expect(one('.save-btn').className).toContain('unsaved');
+    });
+});
+
 describe('leaving the builder', () => {
     const setup = [add(SS_A, 'SS')];
 
