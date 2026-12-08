@@ -126,6 +126,37 @@ const ROW1_H = 78;    // button height — taller for big readable labels + math
 const ROW1 = BOT_TOP + (BOT_H - ROW1_H) / 2; // vertically centered = 820
 const ROW2 = ROW1 + ROW1_H + 4; // secondary row (G sub-buttons) below buttons
 const LABEL_Y = ROW1 - 6;  // context label above buttons
+const G_ROW_H = 28;        // compact "USE G" sub-button under a main button
+const G_ROW_PITCH = G_ROW_H + 4;
+
+/** Vertical placement (desktop) of a labelled main row with `gRows` compact
+ *  G-icon rows stacked under each button. The usual single G row fits below
+ *  the vertically centred main row. More do not — the bar ends at y=948 —
+ *  so the block then starts at the top of the bar and the G rows tighten
+ *  until the last one ends inside the board. */
+function stackedRows(gRows: number) {
+    if (gRows <= 1) return { labelY: LABEL_Y, mainY: ROW1, gY: ROW2, gPitch: G_ROW_PITCH, gH: G_ROW_H };
+    const mainY = BOT_TOP + 22; // leaves room for the context label above
+    const gY = mainY + ROW1_H + 4;
+    const gPitch = Math.min(G_ROW_PITCH, Math.floor((BOT_TOP + BOT_H - 4 - gY) / gRows));
+    return { labelY: mainY - 6, mainY, gY, gPitch, gH: gPitch - 4 };
+}
+
+/** One compact gold "USE G" button (desktop). The math line is dropped when
+ *  the row has been tightened below two lines' height. */
+function GSubButton({ x, y, w, h, title, math, onClick }: {
+    x: number; y: number; w: number; h: number; title: string; math: string; onClick: () => void;
+}) {
+    const twoLines = h >= G_ROW_H;
+    return (
+        <g className="roll-button" onClick={onClick} cursor="pointer">
+            <rect x={x} y={y} width={w} height={h} rx="4" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
+            <text x={x + w / 2} y={twoLines ? y + 12 : y + h / 2 + 4} textAnchor="middle"
+                fontSize={twoLines ? 12 : Math.min(12, h - 5)} fill="#002" fontWeight="normal" fontFamily="Impact">{title}</text>
+            {twoLines && <text x={x + w / 2} y={y + 24} textAnchor="middle" fontSize="10" fill="rgba(0,0,0,0.7)" fontFamily="monospace">{math}</text>}
+        </g>
+    );
+}
 
 /** All phase-specific action button groups rendered as an SVG <g> element */
 export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, onNextSeriesGame, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, layout = 'svg' }: ActionButtonsProps) {
@@ -1063,24 +1094,25 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const bw = 175, gap = 10;
                 const totalW = buttons.length * bw + (buttons.length - 1) * gap;
                 const startX = CX - totalW / 2;
+                const rows = stackedRows(buttons.some(b => b.needsRoll) ? gPlayers.length : 0);
                 return (
                     <g>
-                        <text x={CX} y={LABEL_Y} textAnchor="middle" fontSize="14" fill="#e94560" fontWeight="normal" fontFamily="Arial">
+                        <text x={CX} y={rows.labelY} textAnchor="middle" fontSize="14" fill="#e94560" fontWeight="normal" fontFamily="Arial">
                             Ground Ball — IF: {ifField}  |  Batter Spd: {batSpd}{leadRunnerSpd ? `  |  Avg Spd: ${avgSpd}` : ''}
                         </text>
                         {buttons.map((btn, i) => (
                             <g key={`gb-${i}`}>
                                 <g className="roll-button" onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice as any })} cursor="pointer">
-                                    <rect x={startX + i * (bw + gap)} y={ROW1} width={bw} height={ROW1_H} rx="6" fill={btn.color} stroke="rgba(255,255,255,0.3)" strokeWidth="1.5"/>
-                                    <text x={startX + i * (bw + gap) + bw / 2} y={ROW1 + 32} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact">{btn.label}</text>
-                                    <text x={startX + i * (bw + gap) + bw / 2} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{btn.sub}</text>
+                                    <rect x={startX + i * (bw + gap)} y={rows.mainY} width={bw} height={ROW1_H} rx="6" fill={btn.color} stroke="rgba(255,255,255,0.3)" strokeWidth="1.5"/>
+                                    <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 32} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact">{btn.label}</text>
+                                    <text x={startX + i * (bw + gap) + bw / 2} y={rows.mainY + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{btn.sub}</text>
                                 </g>
                                 {btn.needsRoll && gPlayers.map((gp, gi) => (
-                                    <g key={`gb-g-${i}-${gi}`} className="roll-button" onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice as any, goldGloveCardId: gp.cardId })} cursor="pointer">
-                                        <rect x={startX + i * (bw + gap)} y={ROW2 + gi * 32} width={bw} height="28" rx="4" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
-                                        <text x={startX + i * (bw + gap) + bw / 2} y={ROW2 + 12 + gi * 32} textAnchor="middle" fontSize="12" fill="#002" fontWeight="normal" fontFamily="Impact">USE G: {gp.name} ({gp.position})</text>
-                                        <text x={startX + i * (bw + gap) + bw / 2} y={ROW2 + 24 + gi * 32} textAnchor="middle" fontSize="10" fill="rgba(0,0,0,0.7)" fontFamily="monospace">{btn.useHoldRoll ? holdRollVsG : rollVsG}</text>
-                                    </g>
+                                    <GSubButton key={`gb-g-${i}-${gi}`}
+                                        x={startX + i * (bw + gap)} y={rows.gY + gi * rows.gPitch} w={bw} h={rows.gH}
+                                        title={`USE G: ${gp.name} (${gp.position})`}
+                                        math={btn.useHoldRoll ? holdRollVsG : rollVsG}
+                                        onClick={() => onAction({ type: 'GB_DECISION', choice: btn.choice as any, goldGloveCardId: gp.cardId })}/>
                                 ))}
                             </g>
                         ))}
@@ -1165,7 +1197,6 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const isMulti = targets.length > 1;
                 const btnW = 260;
                 const gap = 10;
-                const rowCount = (1 + (hasG ? 1 : 0)); // throw row, optional G row
                 const headerY = LABEL_Y;
                 const headerText = isMulti
                     ? `Double steal! Catcher chooses throw target.`
@@ -1173,11 +1204,11 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 // First row: one button per throw target (no G).
                 const totalW1 = targets.length * btnW + (targets.length - 1) * gap;
                 let bx1 = CX - totalW1 / 2;
-                // Second row (only if catcher has G): same buttons, adds +10 arm.
-                const totalW2 = hasG ? targets.length * btnW + (targets.length - 1) * gap : 0;
-                let bx2 = CX - totalW2 / 2;
-                const ROW2 = ROW1 + ROW1_H + 10;
-                void rowCount;
+                // Under it (only if the catcher has G): the same throws with
+                // +10 arm, as compact G rows like the ground-ball and
+                // extra-base ones — a second full-height row does not fit
+                // between the first and the bottom of the board.
+                let bx2 = bx1;
                 return (
                     <g>
                         <text x={CX} y={headerY} textAnchor="middle" fontSize="14" fill="#e94560" fontWeight="normal" fontFamily="Arial">
@@ -1202,23 +1233,16 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                                 </g>
                             );
                         })}
-                        {/* Optional second row: G-icon throw target buttons */}
+                        {/* Optional G row: the same throw targets with the catcher's G */}
                         {hasG && targets.map((t: any, i: number) => {
                             const def = `d20+Arm(${arm}+10)${t.throwBonus ? `+${t.throwBonus}(${t.toBase})` : ''} vs Spd ${t.runnerSpeed}`;
                             const x = bx2;
                             bx2 += btnW + gap;
                             return (
-                                <g key={`gt-${i}`} className="roll-button" cursor="pointer"
-                                   onClick={() => onAction({ type: 'STEAL_G_DECISION', targetRunnerId: t.runnerId, goldGloveCardId: catchers[0].cardId })}>
-                                    <rect x={x} y={ROW2} width={btnW} height={ROW1_H} rx="6" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
-                                    <text x={x + btnW / 2} y={ROW2 + 30} textAnchor="middle" fontSize="18" fill="#002" fontWeight="normal" fontFamily="Impact">
-                                        USE G + THROW TO {String(t.toBase).toUpperCase()}
-                                    </text>
-                                    <text x={x + btnW / 2} y={ROW2 + 50} textAnchor="middle" fontSize="11" fill="rgba(0,0,0,0.85)" fontFamily="monospace">
-                                        ({catchers[0].name})
-                                    </text>
-                                    <text x={x + btnW / 2} y={ROW2 + 66} textAnchor="middle" fontSize="11" fill="rgba(0,0,0,0.7)" fontFamily="monospace">{def}</text>
-                                </g>
+                                <GSubButton key={`gt-${i}`} x={x} y={ROW2} w={btnW} h={G_ROW_H}
+                                    title={`USE G + THROW TO ${String(t.toBase).toUpperCase()} (${catchers[0].name})`}
+                                    math={def}
+                                    onClick={() => onAction({ type: 'STEAL_G_DECISION', targetRunnerId: t.runnerId, goldGloveCardId: catchers[0].cardId })}/>
                             );
                         })}
                     </g>
@@ -1235,9 +1259,10 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                 const gap = 12;
                 const totalW = runners.length * btnW + (runners.length - 1) * gap;
                 let bx = CX - totalW / 2;
+                const rows = stackedRows(gPlayers.length);
                 return (
                     <g>
-                        <text x={CX} y={LABEL_Y} textAnchor="middle" fontSize="14" fill="#e94560" fontWeight="normal" fontFamily="Arial">
+                        <text x={CX} y={rows.labelY} textAnchor="middle" fontSize="14" fill="#e94560" fontWeight="normal" fontFamily="Arial">
                             Runners advancing — OF total: {ofField}  |  Choose who to throw at:
                         </text>
                         {runners.map((runner, i) => {
@@ -1247,16 +1272,16 @@ export default function ActionButtons({ state, myRole, isMyTurn, iAmBatting, onA
                             return (
                                 <g key={`eb-${i}`}>
                                     <g className="roll-button" onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: runner.runnerId })} cursor="pointer">
-                                        <rect x={x} y={ROW1} width={btnW} height={ROW1_H} rx="6" fill="#e94560" stroke="#ff6b8a" strokeWidth="1.5"/>
-                                        <text x={x + btnW / 2} y={ROW1 + 32} textAnchor="middle" fontSize="20" fill="white" fontWeight="normal" fontFamily="Impact">THROW: {truncate(runner.runnerName, 16)}</text>
-                                        <text x={x + btnW / 2} y={ROW1 + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{runner.fromBase}{'\u2192'}{runner.toBase} | d20+OF({ofField}) vs {target}</text>
+                                        <rect x={x} y={rows.mainY} width={btnW} height={ROW1_H} rx="6" fill="#e94560" stroke="#ff6b8a" strokeWidth="1.5"/>
+                                        <text x={x + btnW / 2} y={rows.mainY + 32} textAnchor="middle" fontSize="20" fill="white" fontWeight="normal" fontFamily="Impact">THROW: {truncate(runner.runnerName, 16)}</text>
+                                        <text x={x + btnW / 2} y={rows.mainY + 58} textAnchor="middle" fontSize="12" fill="rgba(255,255,255,0.9)" fontFamily="monospace">{runner.fromBase}{'\u2192'}{runner.toBase} | d20+OF({ofField}) vs {target}</text>
                                     </g>
-                                    {gPlayers.map((gp: any, gi: number) => (
-                                        <g key={`eb-g-${i}-${gi}`} className="roll-button" onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: runner.runnerId, goldGloveCardId: gp.cardId })} cursor="pointer">
-                                            <rect x={x} y={ROW2 + gi * 32} width={btnW} height="28" rx="4" fill="#d4a018" stroke="#f0c840" strokeWidth="1.5"/>
-                                            <text x={x + btnW / 2} y={ROW2 + 12 + gi * 32} textAnchor="middle" fontSize="12" fill="#002" fontWeight="normal" fontFamily="Impact">USE G: {gp.name} ({gp.position})</text>
-                                            <text x={x + btnW / 2} y={ROW2 + 24 + gi * 32} textAnchor="middle" fontSize="10" fill="rgba(0,0,0,0.7)" fontFamily="monospace">d20+OF({ofField}+10) vs {target}</text>
-                                        </g>
+                                    {gPlayers.map((gp, gi) => (
+                                        <GSubButton key={`eb-g-${i}-${gi}`}
+                                            x={x} y={rows.gY + gi * rows.gPitch} w={btnW} h={rows.gH}
+                                            title={`USE G: ${gp.name} (${gp.position})`}
+                                            math={`d20+OF(${ofField}+10) vs ${target}`}
+                                            onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: runner.runnerId, goldGloveCardId: gp.cardId })}/>
                                     ))}
                                 </g>
                             );

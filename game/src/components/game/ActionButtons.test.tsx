@@ -163,6 +163,89 @@ describe.each(LAYOUTS)('extra-base throw G buttons (%s)', (layout) => {
     });
 });
 
+describe('desktop G-icon rows stay on the board', () => {
+    // The action bar is y=770..948 of the 950-high board.
+    const BAR_TOP = 770;
+    const BAR_BOTTOM = 948;
+    const buttonRects = (container: HTMLElement) =>
+        Array.from(container.querySelectorAll('g.roll-button > rect')).map(r => ({
+            y: Number(r.getAttribute('y')), h: Number(r.getAttribute('height')),
+        }));
+    const expectOnBoard = (container: HTMLElement) => {
+        const rects = buttonRects(container);
+        expect(rects.length).toBeGreaterThan(0);
+        for (const r of rects) {
+            expect(r.y).toBeGreaterThanOrEqual(BAR_TOP);
+            expect(r.y + r.h).toBeLessThanOrEqual(BAR_BOTTOM);
+        }
+        // The context label sits above the first row, inside the bar.
+        const labelY = Number(container.querySelector('g > text[font-size="14"]')?.getAttribute('y'));
+        expect(labelY).toBeGreaterThan(BAR_TOP + 10);
+        expect(labelY).toBeLessThan(Math.min(...rects.map(r => r.y)));
+    };
+    const gInfielders = (n: number) => ['1B', '2B', '3B', 'SS'].slice(0, n)
+        .map((position, i) => ({ cardId: `h${i + 2}`, name: `Glove ${i + 1}`, position }));
+    const gbState = (gCount: number) => makeState({
+        phase: 'gb_decision', lastOutcome: 'GB', bases: { first: 'a1', second: null, third: 'a2' },
+        gbOptions: {
+            hasRunnerFirst: true, hasRunnerSecond: false, hasRunnerThird: true,
+            canDP: true, canForceHome: false, canHoldThird: true, canHoldRunners: false, canAdvanceRunners: false,
+            gPlayers: gInfielders(gCount),
+        },
+    });
+
+    it('steal: the USE G throw row fits under the throw row', () => {
+        const state = makeState({
+            phase: 'steal_resolve', bases: { first: 'a1', second: null, third: null },
+            pendingSteal: {
+                runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 15, fromBase: 'first', toBase: 'second',
+                catcherArm: 3, stealThirdBonus: 0, catcherGPlayers: [{ cardId: 'h1', name: 'Backstop', position: 'C' }],
+                targets: [{
+                    runnerId: 'a1', runnerName: 'Hitter a1', runnerSpeed: 15, fromBase: 'first', toBase: 'second',
+                    throwBonus: 0, outcome: 'steal',
+                }],
+            },
+        });
+        const { container, find, onAction } = renderActions(state, 'svg', 'home');
+        expectOnBoard(container);
+        expect(find('USE G + THROW TO SECOND')?.text).toContain('Backstop');
+        expect(find('USE G + THROW TO SECOND')?.text).toContain('d20+Arm(3+10) vs Spd 15');
+
+        find('USE G + THROW TO SECOND')!.el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(onAction).toHaveBeenCalledWith({ type: 'STEAL_G_DECISION', targetRunnerId: 'a1', goldGloveCardId: 'h1' });
+    });
+
+    it.each([2, 3, 4])('ground ball: %i G infielders all fit', (gCount) => {
+        const { container, texts } = renderActions(gbState(gCount), 'svg', 'home');
+        expectOnBoard(container);
+        // Every G player is offered under both rolled choices.
+        expect(texts.filter(t => t.startsWith('USE G'))).toHaveLength(gCount * 2);
+    });
+
+    it('extra-base throw: two G outfielders both fit', () => {
+        const state = makeState({
+            phase: 'extra_base', lastOutcome: 'S', bases: { first: 'a2', second: null, third: 'a1' },
+            extraBaseEligible: [{ runnerId: 'a1', runnerName: 'Hitter a1', fromBase: 'third', toBase: 'home', runnerSpeed: 15, targetWithBonuses: 20 }],
+            homeTeam: team('h', {
+                lineup: SLOTS.map((slot, i) => hitter(`h${i + 1}`, slot, slot === 'CF' || slot === 'LF-RF-1' ? { icons: ['G'] } : {})),
+            }),
+        });
+        const { container, texts } = renderActions(state, 'svg', 'home');
+        expectOnBoard(container);
+        expect(texts.filter(t => t.startsWith('USE G'))).toHaveLength(2);
+    });
+
+    it('leaves the usual one-G-player layout where it was', () => {
+        const { container, find } = renderActions(gbState(1), 'svg', 'home');
+        expectOnBoard(container);
+        expect(find('DOUBLE PLAY')?.el.querySelector('rect')?.getAttribute('y')).toBe('820');
+        const gButton = find('USE G: Glove 1 (1B)');
+        expect(gButton?.el.querySelector('rect')?.getAttribute('y')).toBe('902');
+        expect(gButton?.el.querySelector('rect')?.getAttribute('height')).toBe('28');
+        expect(gButton?.text).toBe('USE G: Glove 1 (1B) | d20+IF(8+10) vs Spd 15');
+    });
+});
+
 describe.each(LAYOUTS)('extra-base offer (%s)', (layout) => {
     // Single with runners on first and second: a1 now stands on third and
     // may try for home, a2 on second may try for third, a3 (the batter) is
