@@ -160,7 +160,7 @@
     gap: 4px;
     transition: transform 0.1s, border-color 0.1s;
 }
-.draft-card:hover:not(:disabled) {
+.draft-card:hover:not(.disabled) {
     border-color: var(--accent);
     transform: translateY(-2px);
 }
@@ -184,6 +184,12 @@
 }
 .draft-card-pts {
     color: var(--text-dim);
+}
+.draft-card-stats {
+    color: var(--text-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .draft-card-pts.bench { color: #8aade0; }
 
@@ -338,14 +344,28 @@
     cursor: not-allowed;
 }
 
+.draft-modal-card {
+    display: block;
+    margin: 0 auto 8px;
+    padding: 0;
+    background: none;
+    border: none;
+    cursor: zoom-in;
+}
 .draft-modal-img {
     width: 80px;
     height: 112px;
     object-fit: cover;
     border-radius: 3px;
-    margin: 0 auto 8px;
     display: block;
 }
+.draft-modal .draft-modal-stats {
+    color: var(--text);
+    font-size: 13px;
+    margin: -2px 0 12px;
+}
+/* Desktop shows the full card on hover; the hint is for touch. */
+.draft-modal-hint { display: none; }
 
 .draft-roster-name.mine {
     background: rgba(74, 222, 128, 0.18);
@@ -631,6 +651,17 @@
     }
     .draft-modal h3 { font-size: 16px; }
     .draft-modal p { font-size: 13px; }
+    /* A card you can read the printed chart on, tappable for the full stats. */
+    .draft-modal-img { width: 120px; height: auto; aspect-ratio: 251 / 350; }
+    .draft-modal .draft-modal-stats { margin-bottom: 4px; }
+    .draft-modal-hint { display: block; font-size: 11px; color: var(--text-dim); margin-bottom: 12px; }
+    /* Backing out of an irreversible pick deserves a real target. */
+    .draft-modal-cancel {
+        min-height: 44px;
+        padding: 10px 24px;
+        margin-top: 4px;
+        font-size: 14px;
+    }
     .draft-modal-actions button {
         padding: 12px 16px;
         font-size: 14px;

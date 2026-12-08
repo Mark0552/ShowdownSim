@@ -517,6 +517,18 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
 const onPhoneLayout = () => !!window.matchMedia?.(PHONE_LAYOUT).matches;
 
 /**
+ * The few numbers a pick turns on, in one line: on-base, speed and positions
+ * for a hitter; control, IP and role for a pitcher; then any icons.
+ */
+function cardStatLine(card: Card): string {
+    const parts = card.type === 'hitter'
+        ? [`OB ${card.onBase}`, `Spd ${card.speed}`, card.positions.map(p => p.position).join('/') || 'DH']
+        : [`Ctl ${card.control}`, `IP ${card.ip}`, card.role === 'Starter' ? 'SP' : card.role === 'Closer' ? 'CL' : 'RP'];
+    if (card.icons.length > 0) parts.push(card.icons.join(' '));
+    return parts.join(' · ');
+}
+
+/**
  * Delayed hover tooltip for one card element.
  *
  * Hovering does nothing on phone-width screens. Touch browsers fire
@@ -564,25 +576,29 @@ const DraftPoolCard = memo(function DraftPoolCard({ card, onPick, disabled, benc
     const tip = useHoverCard();
     return (
         <>
+            {/* Not `disabled` while the opponent picks: a tap then opens the
+                card's full stats on a phone, the only way to scout there. */}
             <button
                 className={`draft-card ${disabled ? 'disabled' : ''}`}
                 onClick={() => {
                     tip.hide();
-                    if (!disabled) onPick(card);
+                    if (disabled) tip.tap();
+                    else onPick(card);
                 }}
-                disabled={disabled}
+                aria-disabled={disabled}
                 onMouseEnter={tip.show}
-                onMouseLeave={tip.hide}
+                onMouseLeave={tip.leave}
             >
                 <img src={card.imagePath} alt={card.name} loading="lazy" decoding="async" />
                 <div className="draft-card-meta">
                     <span className="draft-card-name">{card.name}</span>
+                    <span className="draft-card-stats">{cardStatLine(card)}</span>
                     {benchCost != null
                         ? <span className="draft-card-pts bench" title={`${card.points} pts as a starter`}>Bench {benchCost} pts</span>
                         : <span className="draft-card-pts">{card.points} pts</span>}
                 </div>
             </button>
-            {tip.open && <CardTooltip card={card} />}
+            {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
         </>
     );
 });
@@ -705,11 +721,24 @@ function ConfirmPickModal({ card, buckets, onConfirm, onCancel }: {
         }
     };
     const askingChoice = buckets.length > 1; // hitter that could go either starter or bench
+    // The full card (stats, chart): hover on desktop, tap on a phone.
+    const tip = useHoverCard();
     return (
         <div className="draft-modal-overlay" onClick={onCancel}>
             <div className="draft-modal" onClick={e => e.stopPropagation()}>
-                <img src={card.imagePath} alt={card.name} className="draft-modal-img" />
+                <button
+                    type="button"
+                    className="draft-modal-card"
+                    aria-label="Show full card"
+                    onMouseEnter={tip.show}
+                    onMouseLeave={tip.leave}
+                    onClick={tip.tap}
+                >
+                    <img src={card.imagePath} alt={card.name} className="draft-modal-img" />
+                </button>
                 <h3>{card.name}</h3>
+                <div className="draft-modal-stats">{cardStatLine(card)}</div>
+                <div className="draft-modal-hint">Tap the card for its full stats</div>
                 <p>{askingChoice ? 'Where does this player go?' : 'Confirm this pick?'}</p>
                 <div className="draft-modal-actions">
                     {buckets.map(b => (
@@ -717,6 +746,7 @@ function ConfirmPickModal({ card, buckets, onConfirm, onCancel }: {
                     ))}
                 </div>
                 <button className="draft-modal-cancel" onClick={onCancel}>Cancel</button>
+                {tip.open && <CardTooltip card={card} onClose={tip.hide} />}
             </div>
         </div>
     );
