@@ -35,13 +35,6 @@ export function diceRolled() {
     return _rollCount;
 }
 
-/** Process-wide roll count, for handlers that still stamp it on the state
- *  themselves. processAction owns state.rollSequence and replaces whatever
- *  a handler stamped, so new code should not call this. */
-export function getRollSequence() {
-    return _rollCount;
-}
-
 export function parseRange(range) {
     // Charts come from card data the client supplies in lineup mode, so a
     // value that is not a string (or a bare number) counts as "no range".
