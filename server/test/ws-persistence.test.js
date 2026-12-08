@@ -315,6 +315,34 @@ describe('series games', () => {
     });
 });
 
+describe('substituting from the bench', () => {
+    /** A saved game in the 7th (bench players may enter), defence to act. */
+    async function seventhInningDefence() {
+        const game = { gameId: uuid(), homeId: uuid(), awayId: uuid() };
+        let state = playState(game.homeId, game.awayId, { inning: 7 });
+        assert.equal(state.phase, 'defense_sub');
+        fake.tables.games.push(gameRow({
+            id: game.gameId, status: 'in_progress', home_user_id: game.homeId, away_user_id: game.awayId, state,
+        }));
+        game.home = await join(server, { gameId: game.gameId, userId: game.homeId, role: 'home' });
+        game.away = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        state = (await game.away.next('game_state')).state;   // top of the inning: home fields
+        return { ...game, state };
+    }
+
+    test("the defence cannot substitute into the offence's lineup", async () => {
+        const { home, away, state } = await seventhInningDefence();
+        const batter = state.awayTeam.lineup[state.awayTeam.currentBatterIndex];
+        home.action({ type: 'DEFENSIVE_SUB', position: batter.assignedPosition, benchCardId: state.awayTeam.bench[0].cardId });
+        await home.sync();
+        await away.sync();
+        assert.equal(away.peek('game_state').length, 0, "the opponent's lineup is not the defence's to change");
+        home.close();
+        away.close();
+    });
+
+});
+
 describe('who may join', () => {
     test('a seat is only given to the user the games row names for it', async () => {
         const { gameId, homeId, awayId } = seedSavedGame();

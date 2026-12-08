@@ -1182,6 +1182,16 @@ function handleAction(conn, msg) {
         console.log(`Ignored USE_ICON '${String(action.icon)}' in phase '${room.state.phase}'`);
         return;
     }
+    // The engine's DEFENSIVE_SUB handler works on whichever team's bench
+    // holds the named card. Only the sender's own bench may be named, or the
+    // defence could swap players in and out of the offence's lineup.
+    if (actionType === 'DEFENSIVE_SUB') {
+        const ownTeam = playerRole === 'home' ? room.state.homeTeam : room.state.awayTeam;
+        if (!ownTeam?.bench?.some(p => p.cardId === action.benchCardId)) {
+            console.log(`Ignored DEFENSIVE_SUB by ${playerRole} for a card not on their bench (game ${room.gameId})`);
+            return;
+        }
+    }
 
     // Process the action (server rolls the dice). Engine handlers never
     // mutate the state they are given, so a throw leaves the game as it was.
