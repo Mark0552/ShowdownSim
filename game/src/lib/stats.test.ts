@@ -25,7 +25,7 @@ vi.mock('./supabase', async () => {
 });
 vi.mock('./auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'me' }) }));
 
-import { getGameHistory, toHistoryGame, comparePitchingRows, pitchingSortValue } from './stats';
+import { getGameHistory, toHistoryGame, comparePitchingRows, pitchingSortValue, findSavePitcherId } from './stats';
 
 beforeEach(() => {
     http.requests = [];
@@ -110,5 +110,69 @@ describe('toHistoryGame', () => {
         expect(game.state.homeTeam).toBeUndefined();
         expect(game.state.awayTeam).toBeUndefined();
         expect(game.state.score).toBeUndefined();
+    });
+});
+
+describe('findSavePitcherId', () => {
+    /** Home wins `home`-`away`; its last pitcher is 'closer', with `outs` outs. */
+    const finished = (
+        { home, away, outs, entryLead }: { home: number; away: number; outs: number; entryLead?: number },
+    ) => ({
+        score: { home, away },
+        homeTeam: {
+            pitcher: { cardId: 'closer' },
+            pitcherStats: { starter: { ip: 27 - outs }, closer: { ip: outs } },
+            ...(entryLead === undefined ? {} : { pitcherEntryLead: entryLead }),
+        },
+        awayTeam: { pitcher: { cardId: 'their-ace' }, pitcherStats: { 'their-ace': { ip: 24 } } },
+    });
+
+    it('credits a reliever who came in with a lead of one to three runs', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 3, entryLead: 1 }), 'starter')).toBe('closer');
+        expect(findSavePitcherId(finished({ home: 5, away: 2, outs: 3, entryLead: 3 }), 'starter')).toBe('closer');
+    });
+
+    it('goes by the lead he inherited, not the final margin', () => {
+        // Entered up one; his team then pulled away.
+        expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 6, entryLead: 1 }), 'starter')).toBe('closer');
+        // Entered up five and let it get close.
+        expect(findSavePitcherId(finished({ home: 6, away: 4, outs: 3, entryLead: 5 }), 'starter')).toBeNull();
+    });
+
+    it('gives no save for entering tied or behind', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 3, entryLead: 0 }), 'starter')).toBeNull();
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 6, entryLead: -2 }), 'starter')).toBeNull();
+    });
+
+    it('credits three innings of relief whatever the lead was', () => {
+        expect(findSavePitcherId(finished({ home: 12, away: 2, outs: 9, entryLead: 8 }), 'starter')).toBe('closer');
+        expect(findSavePitcherId(finished({ home: 12, away: 2, outs: 8, entryLead: 8 }), 'starter')).toBeNull();
+    });
+
+    it('needs at least one out', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 0, entryLead: 1 }), 'starter')).toBeNull();
+    });
+
+    it('never goes to the winning pitcher', () => {
+        expect(findSavePitcherId(finished({ home: 4, away: 3, outs: 3, entryLead: 1 }), 'closer')).toBeNull();
+    });
+
+    it('looks at the road team when it won', () => {
+        const state = {
+            score: { home: 1, away: 3 },
+            homeTeam: { pitcher: { cardId: 'home-arm' }, pitcherStats: { 'home-arm': { ip: 27 } }, pitcherEntryLead: 0 },
+            awayTeam: {
+                pitcher: { cardId: 'road-closer' },
+                pitcherStats: { 'road-starter': { ip: 24 }, 'road-closer': { ip: 3 } },
+                pitcherEntryLead: 2,
+            },
+        };
+        expect(findSavePitcherId(state, 'road-starter')).toBe('road-closer');
+    });
+
+    it('falls back to the final margin for a game saved without the entry lead', () => {
+        expect(findSavePitcherId(finished({ home: 5, away: 3, outs: 3 }), 'starter')).toBe('closer');
+        expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 3 }), 'starter')).toBeNull();
+        expect(findSavePitcherId(finished({ home: 9, away: 3, outs: 9 }), 'starter')).toBe('closer');
     });
 });

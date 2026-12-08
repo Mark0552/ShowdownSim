@@ -2,6 +2,32 @@ import { supabase } from './supabase';
 import { getUser } from './auth';
 import type { GameRow } from '../types/game';
 
+/**
+ * The pitcher on the winning team who earns the save, or null when nobody
+ * does. He finished the game, is not the winning pitcher, recorded at least
+ * one out, and either came in with a lead of one to three runs or pitched
+ * three innings (`ip` counts outs).
+ *
+ * The lead that matters is the one he inherited, which the final score does
+ * not show: a closer who enters up five and gives up three has not saved
+ * anything, and one who enters up one before his team adds four has. Game
+ * states from before the server recorded `pitcherEntryLead` are judged by
+ * the final margin, as they were when they were played.
+ */
+export function findSavePitcherId(gameState: any, winPitcherId: string | null): string | null {
+    const homeWon = gameState.score.home > gameState.score.away;
+    const winningTeam = homeWon ? gameState.homeTeam : gameState.awayTeam;
+    const finalPitcherId: string = winningTeam.pitcher.cardId;
+    if (finalPitcherId === winPitcherId) return null;
+    const outsRecorded: number = winningTeam.pitcherStats?.[finalPitcherId]?.ip || 0;
+    if (outsRecorded <= 0) return null;
+    const entryLead: unknown = winningTeam.pitcherEntryLead;
+    const protectedLead = typeof entryLead === 'number'
+        ? entryLead >= 1 && entryLead <= 3
+        : Math.abs(gameState.score.home - gameState.score.away) <= 3;
+    return protectedLead || outsRecorded >= 9 ? finalPitcherId : null;
+}
+
 export async function saveGameStats(gameId: string, seriesId: string | null, gameState: any) {
     const user = await getUser();
     if (!user) return;
@@ -15,18 +41,7 @@ export async function saveGameStats(gameId: string, seriesId: string | null, gam
     const wl = gameState.wlTracker || {};
     const winPitcherId = homeWon ? (wl.homeWP || gameState.homeTeam.pitcher.cardId) : (wl.awayWP || gameState.awayTeam.pitcher.cardId);
     const lossPitcherId = homeWon ? (wl.awayLP || gameState.awayTeam.pitcher.cardId) : (wl.homeLP || gameState.homeTeam.pitcher.cardId);
-    // Save: final pitcher on winning team, different from WP, with at least 1 out
-    let savePitcherId: string | null = null;
-    const winningTeam = homeWon ? gameState.homeTeam : gameState.awayTeam;
-    const finalPitcherId = winningTeam.pitcher.cardId;
-    if (finalPitcherId !== winPitcherId) {
-        const finalPitcherStats = winningTeam.pitcherStats?.[finalPitcherId];
-        const outsRecorded = finalPitcherStats?.ip || 0;
-        const leadMargin = Math.abs(gameState.score.home - gameState.score.away);
-        if (outsRecorded > 0 && (leadMargin <= 3 || outsRecorded >= 9)) {
-            savePitcherId = finalPitcherId;
-        }
-    }
+    const savePitcherId = findSavePitcherId(gameState, winPitcherId);
     // Determine if MY team's pitcher gets W/L/SV
     const myTeamIsHome = myTeam === gameState.homeTeam;
     const myTeamWon = (myTeamIsHome && homeWon) || (!myTeamIsHome && !homeWon);
