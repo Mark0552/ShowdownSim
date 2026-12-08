@@ -380,24 +380,29 @@
    Content-sized so it doesn't steal vertical space from the main grid;
    subdued styling so it visually defers to the main choices above. */
 .gb-m-actions-sub {
-    flex: 0 0 auto;
+    /* Up to ~45% of the bar; further options scroll, the next one peeking
+       in under the last full one. In a short bar (Safari tab) it is what
+       gives way, down to one option, before the main buttons do. */
+    flex: 0 1 auto;
+    min-height: 38px;
+    max-height: 45%;
     display: grid;
     grid-template-columns: 1fr;
     gap: 4px;
-    max-height: 60px;
     overflow-y: auto;
 }
 .gb-m-actions-sub .gb-m-act-btn {
     width: 100%;
     min-width: 0;
-    padding: 4px 8px;
+    min-height: 38px;
+    padding: 3px 8px;
     margin: 0;
 }
 .gb-m-actions-sub .gb-m-act-btn-label {
-    font-size: 11px;
+    font-size: 12px;
 }
 .gb-m-actions-sub .gb-m-act-btn-sub {
-    font-size: 8px;
+    font-size: 9px;
     margin-top: 1px;
 }
 

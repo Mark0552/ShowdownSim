@@ -574,11 +574,14 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                         </MainGrid>
                         {gPlayers.length > 0 && (
                             <div className="gb-m-actions-sub">
+                                {/* One per runner × G outfielder: each says which
+                                    runner the throw goes after, as the ground-ball
+                                    G buttons name their play. */}
                                 {runners.map((r, i) => gPlayers.map((gp, gi) => {
                                     const target = r.targetWithBonuses ?? r.runnerSpeed;
                                     return (
-                                        <MobileBtn key={`ebg-${i}-${gi}`} label={`USE G: ${gp.name}`}
-                                            sub={`(${gp.position}) d20+OF(${ofField}+10) vs ${target}`} color="blue"
+                                        <MobileBtn key={`ebg-${i}-${gi}`} label={`USE G: ${surname(gp.name)} → ${surname(r.runnerName)}`}
+                                            sub={`(${gp.position}) ${r.fromBase}→${r.toBase} | d20+OF(${ofField}+10) vs ${target}`} color="blue"
                                             onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: r.runnerId, goldGloveCardId: gp.cardId })}/>
                                     );
                                 }))}
