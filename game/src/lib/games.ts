@@ -44,12 +44,15 @@ export async function getMyGames(): Promise<GameRow[]> {
     const user = await getUser();
     if (!user) throw new Error('Not logged in');
 
-    // Actively-playable games (lineup-select / drafting / setting-lineup / in-progress)
+    // Games I can act on: my own open game still waiting for an opponent
+    // (getOpenGames hides it from me, so without it here a reload would
+    // leave it joinable by others but unreachable and uncancellable by its
+    // creator), plus lineup-select / drafting / setting-lineup / in-progress.
     const { data: active, error: e1 } = await supabase
         .from('games')
         .select('*')
         .or(`home_user_id.eq.${user.id},away_user_id.eq.${user.id}`)
-        .in('status', ['lineup_select', 'drafting', 'setting_lineup', 'in_progress'])
+        .in('status', ['waiting', 'lineup_select', 'drafting', 'setting_lineup', 'in_progress'])
         .order('updated_at', { ascending: false });
     if (e1) throw e1;
 

@@ -261,7 +261,9 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
             onGameStart(game.id, 'draft');
             return;
         }
-        if (game.status === 'lineup_select') {
+        if (game.status === 'waiting' || game.status === 'lineup_select') {
+            // Back into the waiting-for-opponent / lineup-select view, which
+            // also carries the Cancel button for a game nobody has joined.
             setActiveGame(game);
         } else if (game.status === 'finished' && game.series_id) {
             // Finished series game awaiting next-game.
@@ -568,7 +570,9 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
                                                             <span className="game-opponent">
                                                                 {role === 'away'
                                                                     ? `@ ${game.home_username || 'Home'}`
-                                                                    : `vs ${game.away_username || 'Away'}`
+                                                                    : game.status === 'waiting'
+                                                                        ? 'Open game'
+                                                                        : `vs ${game.away_username || 'Away'}`
                                                                 }
                                                             </span>
                                                             <span className={`game-status status-${game.status}`}>{game.status === 'in_progress' && game.state?.inning
