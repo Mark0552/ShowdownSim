@@ -234,6 +234,9 @@ class Room {
         this.homeUserId = null;
         this.awayUserId = null;
         this.mode = 'lineup';    // 'lineup' | 'draft' — set from games.mode on first join
+        // { home, away } user ids from the games row; null when running
+        // without Supabase, where there is no row to check a join against.
+        this.participants = null;
         // For draft mode: each player must signal READY_FOR_DRAFT before the
         // draft state is initialized. Both must be present + ready to start.
         this.draftReady = { home: false, away: false };
@@ -594,6 +597,15 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
         // they are in progress or finished they hold an ordinary play state
         // and are restored like any other game.
         room.mode = row.mode === 'draft' && DRAFT_PHASES.has(row.status) ? 'draft' : 'lineup';
+        room.participants = { home: row.home_user_id || null, away: row.away_user_id || null };
+    }
+
+    // The claimed seat must be the one the games row gives this user. This
+    // is a consistency check, not authentication: the user id itself is
+    // still whatever the client says it is.
+    if (room.participants && room.participants[role] !== userId) {
+        send(ws, { type: 'error', message: 'You are not a participant in this game' });
+        return;
     }
     // The socket may have closed while the row was loading; seating it now
     // would leave a seat with nobody behind it.
@@ -653,7 +665,9 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
     // state so it is the last word.
     const opponent = role === 'home' ? 'away' : 'home';
     if (!room.hasRole(opponent)) {
-        send(ws, { type: 'player_left', userId: opponent === 'home' ? room.homeUserId : room.awayUserId });
+        const opponentId = room.participants?.[opponent]
+            || (opponent === 'home' ? room.homeUserId : room.awayUserId);
+        send(ws, { type: 'player_left', userId: opponentId });
     }
 }
 
@@ -672,7 +686,7 @@ function stateMessage(room) {
 function fetchGameRow(gameId) {
     return dbRead(`game ${gameId}`, () => supabase
         .from('games')
-        .select('mode, status, state, series_id, game_number')
+        .select('mode, status, state, series_id, game_number, home_user_id, away_user_id')
         .eq('id', gameId)
         .maybeSingle());
 }

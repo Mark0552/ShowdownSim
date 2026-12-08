@@ -136,7 +136,7 @@ describe('restoring a saved game', () => {
         const { gameId, homeId, awayId } = seedSavedGame();
         const home = await join(server, { gameId, userId: homeId, role: 'home' });
         assert.equal((await home.next('game_state')).state.inning, 7);
-        await home.next('player_left');
+        assert.equal((await home.next('player_left')).userId, awayId);
         assert.equal(home.peek('waiting').length, 0);
 
         // Acting alone is still refused; the game waits for the opponent.
@@ -211,6 +211,54 @@ describe('starting a new game', () => {
         assert.equal((await client.next('error')).message, 'Game not found');
         assert.equal((await server.health()).rooms, roomsBefore);
         client.close();
+    });
+});
+
+describe('who may join', () => {
+    test('a seat is only given to the user the games row names for it', async () => {
+        const { gameId, homeId, awayId } = seedSavedGame();
+        const refused = [
+            { userId: uuid(), role: 'home' },     // a stranger
+            { userId: awayId, role: 'home' },     // the opponent taking the other seat
+            { userId: homeId, role: 'away' },
+        ];
+        for (const claim of refused) {
+            const client = await connect(server);
+            client.send({ type: 'join_game', gameId, ...claim });
+            assert.match((await client.next('error')).message, /not a participant/i);
+            assert.equal(client.peek('joined').length, 0);
+            assert.equal(client.peek('game_state').length, 0, 'no state for someone outside the game');
+            client.close();
+        }
+
+        const home = await join(server, { gameId, userId: homeId, role: 'home' });
+        assert.equal((await home.next('game_state')).state.inning, 7);
+        home.close();
+    });
+
+    test('the check also holds once the room is in memory, without a database read', async () => {
+        const { gameId, homeId, awayId } = seedSavedGame();
+        const home = await join(server, { gameId, userId: homeId, role: 'home' });
+        const away = await join(server, { gameId, userId: awayId, role: 'away' });
+        await away.next('game_state');
+        await home.sync();
+        home.drain();
+        away.drain();
+        fake.requests.length = 0;
+
+        const intruder = await connect(server);
+        intruder.send({ type: 'join_game', gameId, userId: awayId, role: 'home' });
+        assert.match((await intruder.next('error')).message, /not a participant/i);
+        assert.equal(fake.requests.length, 0);
+
+        // Nobody was displaced or notified.
+        await home.sync();
+        await away.sync();
+        assert.equal(home.peek('error').length + away.peek('error').length, 0);
+        assert.equal(home.peek('player_joined').length + away.peek('player_joined').length, 0);
+        intruder.close();
+        home.close();
+        away.close();
     });
 });
 
