@@ -249,25 +249,20 @@ export function handlePinchRun(state, action) {
  *  takes their lineup slot (or `lineupSlot` if specified for a swap).
  *  action: { type:'DEFENSIVE_SUB', position:string (slot key), benchCardId:string, lineupSlot?:number } */
 export function handleDefensiveSub(state, action) {
-    if (state.phase !== 'pre_atbat' && state.phase !== 'defense_sub') return state;
-    // The fielding team is the one that does defensive subs.
-    // pre_atbat: offense's phase, but defensive subs happen on the OTHER team.
-    // defense_sub: defense's own phase.
-    // For simplicity we route DS to the team this action's caller represents,
-    // matched by which team's player is being substituted.
-    const homeTeam = state.homeTeam;
-    const awayTeam = state.awayTeam;
-    const onHome = homeTeam.bench.some(p => p.cardId === action.benchCardId);
-    const onAway = awayTeam.bench.some(p => p.cardId === action.benchCardId);
-    if (!onHome && !onAway) {
-        return { ...state, gameLog: [...state.gameLog, 'Bench player not found'] };
-    }
-    const teamSide = onHome ? 'homeTeam' : 'awayTeam';
+    // Only the team in the field makes defensive substitutions, on its own
+    // turn and from its own bench. The side comes from the half-inning, never
+    // from the card the action names: the action can also arrive on the
+    // offense's turn, and both benches may hold the same card.
+    if (state.phase !== 'defense_sub') return state;
+    const teamSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     const team = { ...state[teamSide] };
     const bench = [...team.bench];
     const lineup = [...team.lineup];
 
     const benchIdx = bench.findIndex(p => p.cardId === action.benchCardId);
+    if (benchIdx === -1) {
+        return { ...state, gameLog: [...state.gameLog, 'Bench player not found'] };
+    }
     const slot = action.position;
     const replacedIdx = lineup.findIndex(p => p.assignedPosition === slot);
     if (replacedIdx === -1) {
@@ -282,12 +277,13 @@ export function handleDefensiveSub(state, action) {
 
     // Determine target lineup slot (allows position swap with another lineup spot)
     const targetLineupIdx = (action.lineupSlot != null) ? action.lineupSlot : replacedIdx;
+    if (!Number.isInteger(targetLineupIdx) || targetLineupIdx < 0 || targetLineupIdx >= lineup.length) return state;
     if (targetLineupIdx !== replacedIdx) {
-        // Swap the fielding position of the player at targetLineupIdx with `slot`
-        const swappedPlayer = lineup[targetLineupIdx];
-        if (!swappedPlayer) return state;
+        // The player at targetLineupIdx moves to `slot`. Work on a copy: the
+        // lineup array is new, but its players are shared with the previous
+        // state.
+        const swappedPlayer = { ...lineup[targetLineupIdx] };
         const oldSlot = swappedPlayer.assignedPosition;
-        // Move swappedPlayer to the OLD position the new player would have taken
         swappedPlayer.assignedPosition = slot;
         const sNorm = (slot || '').replace(/-\d+$/, '');
         const sIsCatcher = sNorm === 'C';
@@ -301,11 +297,10 @@ export function handleDefensiveSub(state, action) {
         const oRaw = getFieldingFromSlot(newPlayer.positions || [], oldSlot);
         newPlayer.fielding = oIsCatcher ? 0 : oRaw;
         newPlayer.arm = oIsCatcher ? oRaw : 0;
-        // The replaced player's lineup spot now goes to swappedPlayer (no — the replaced player is GONE)
-        // Actually: replaced player removed; targetLineupIdx player keeps batting order
-        // newPlayer takes the replaced player's lineup spot
+        // The replaced player is gone; the new player bats in his spot and
+        // the moved player keeps his own.
+        lineup[targetLineupIdx] = swappedPlayer;
         lineup[replacedIdx] = newPlayer;
-        // ...but we already changed the swappedPlayer in place
     } else {
         newPlayer.assignedPosition = oldPlayer.assignedPosition;
         const norm = (slot || '').replace(/-\d+$/, '');

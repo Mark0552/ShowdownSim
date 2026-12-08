@@ -211,3 +211,68 @@ test('a pinch run in a game without the responsibility map does not create one',
     assert.equal(after.bases.first, sub.cardId);
     assert.equal(after.runnerResponsiblePitcher, undefined);
 });
+
+// ---------------------------------------------------------------------------
+// Defensive substitutions: only the defense, only its own roster
+// ---------------------------------------------------------------------------
+
+test('the offense cannot substitute into the defense\'s lineup on its own turn', () => {
+    const scene = atPreAtBat(late(plainGame()));
+    assert.equal(whoseTurn(scene), 'away');
+    const homeBench = scene.homeTeam.bench[0];
+    const after = act(scene, { type: 'DEFENSIVE_SUB', benchCardId: homeBench.cardId, position: 'C' });
+    assert.deepEqual(after.homeTeam, scene.homeTeam, 'home roster untouched');
+    assert.deepEqual(after.awayTeam, scene.awayTeam);
+});
+
+test('the defense cannot substitute into the offense\'s lineup', () => {
+    const scene = atDefenseSub(late(plainGame()));
+    assert.equal(whoseTurn(scene), 'home');
+    const awayBench = scene.awayTeam.bench[0];
+    const slot = currentBatter(scene).assignedPosition;
+    const after = act(scene, { type: 'DEFENSIVE_SUB', benchCardId: awayBench.cardId, position: slot });
+    assert.deepEqual(after.awayTeam, scene.awayTeam, 'the batter is still the batter');
+    assert.deepEqual(after.homeTeam, scene.homeTeam);
+});
+
+test('a card on both benches resolves to the team in the field, never the team at bat', () => {
+    // Bottom half: away is in the field. The same card sits on both benches.
+    let scene = atDefenseSub(late({ ...plainGame(), halfInning: 'bottom' }));
+    const shared = scene.awayTeam.bench[0];
+    scene = { ...scene, homeTeam: { ...scene.homeTeam, bench: [...scene.homeTeam.bench, shared] } };
+    const after = act(scene, { type: 'DEFENSIVE_SUB', benchCardId: shared.cardId, position: 'DH' });
+    assert.deepEqual(after.homeTeam.lineup, scene.homeTeam.lineup, 'the team at bat keeps its lineup');
+    assert.ok(after.awayTeam.lineup.some(p => p.cardId === shared.cardId));
+});
+
+test('the defense can bring a bench player in for one of its own fielders', () => {
+    const scene = atDefenseSub(late(plainGame()));
+    const sub = scene.homeTeam.bench[0];
+    const dhIdx = scene.homeTeam.lineup.findIndex(p => p.assignedPosition === 'DH');
+    const out = scene.homeTeam.lineup[dhIdx];
+    const after = act(scene, { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: 'DH' });
+    assert.equal(after.homeTeam.lineup[dhIdx].cardId, sub.cardId, 'he bats where the replaced player did');
+    assert.equal(after.homeTeam.lineup[dhIdx].assignedPosition, 'DH');
+    assert.ok(after.homeTeam.usedPlayers.includes(out.cardId));
+    assert.ok(!after.homeTeam.bench.some(p => p.cardId === sub.cardId));
+    assert.equal(after.phase, 'defense_sub');
+});
+
+test('a defensive sub with a lineupSlot that is not a lineup spot is refused', () => {
+    const scene = atDefenseSub(late(plainGame()));
+    const sub = scene.homeTeam.bench[0];
+    for (const lineupSlot of ['length', 99, -1, 1.5, {}]) {
+        const after = act(scene, { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: 'C', lineupSlot });
+        assert.equal(after, scene, `lineupSlot ${JSON.stringify(lineupSlot)}`);
+    }
+});
+
+test('a defensive sub does not modify the previous state', () => {
+    const scene = atDefenseSub(late(plainGame()));
+    const sub = scene.homeTeam.bench[0];
+    const before = structuredClone(scene);
+    act(scene, { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: 'C', lineupSlot: 4 });
+    act(scene, { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: 'C', lineupSlot: 99 });
+    act(scene, { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: 'C' });
+    assert.deepEqual(scene, before);
+});
