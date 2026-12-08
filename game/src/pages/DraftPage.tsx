@@ -205,6 +205,12 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         return teamEligibility(myTeam, allCards, draftedSet);
     }, [allCards, draftedSet, myTeam, cardsLoaded]);
 
+    /** True when my only legal picks are ones the engine opened by relaxing the cap. */
+    const capRelaxed = useMemo(() => {
+        for (const r of eligibility.values()) if (r.capRelaxed) return true;
+        return false;
+    }, [eligibility]);
+
     /** Visible pool: filter via FilterBar, then drop ineligible cards entirely. */
     const filterOptions = useMemo(() => getFilterOptions(allCards), [allCards]);
     const visibleCards = useMemo(() => {
@@ -301,6 +307,13 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
             {opponentDisconnected && (
                 <div className="draft-paused-banner">
                     Draft paused — waiting for opponent to reconnect…
+                </div>
+            )}
+
+            {capRelaxed && (
+                <div className="draft-relief-banner">
+                    No remaining card fits under your points cap, so the cap is lifted for this pick.
+                    Only the cheapest ways to finish your roster are shown.
                 </div>
             )}
 

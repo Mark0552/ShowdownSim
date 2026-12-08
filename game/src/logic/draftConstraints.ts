@@ -27,6 +27,8 @@ export interface EligibilityResult {
     buckets: DraftBucket[];
     /** Why this card is not eligible (only set when eligible=false). */
     reason?: 'drafted' | 'no-bucket' | 'matching' | 'budget';
+    /** Set when the pick is only legal because the cap was relaxed (see relaxCap). */
+    capRelaxed?: true;
 }
 
 const BACKUP_COST_DIVISOR = 5;
@@ -505,6 +507,50 @@ function eligibilityIn(ctx: EligibilityContext, card: Card): EligibilityResult {
 }
 
 /**
+ * Cap relief. When no card fits under the team's remaining points, its draft
+ * would stall for good: every pick is rejected and the team can never reach
+ * 20 cards. This happens when the opponent drafts the last affordable card
+ * for a slot between two of the team's turns (the budget check can only
+ * vouch for the pool as it stands), or through the looseness of the bound.
+ *
+ * Instead the cap gives way by as little as possible: the picks that keep the
+ * projected total spend lowest become legal and are flagged `capRelaxed`.
+ * Bucket limits and lineup seating still apply, and a team with any pick
+ * under the cap gets no relief.
+ */
+function relaxCap(ctx: EligibilityContext, allCards: Card[], results: Map<string, EligibilityResult>): void {
+    const options: { card: Card; bucket: DraftBucket; total: number }[] = [];
+    let lowest = Infinity;
+    for (const card of allCards) {
+        if (ctx.drafted.has(card.id)) continue;
+        for (const bucket of openBuckets(card, ctx.team)) {
+            if (bucket === 'starterHitter' && !starterOutlook(ctx, card as HitterCard).fits) continue;
+            const total = effectiveCost(card, bucket) + lowerBoundAfter(ctx, card, bucket);
+            if (total < lowest) lowest = total;
+            options.push({ card, bucket, total });
+        }
+    }
+    for (const { card, bucket, total } of options) {
+        if (total !== lowest) continue;
+        const result = results.get(card.id)!;
+        if (result.capRelaxed) result.buckets.push(bucket);
+        else results.set(card.id, { eligible: true, buckets: [bucket], capRelaxed: true });
+    }
+}
+
+function poolEligibility(ctx: EligibilityContext, allCards: Card[]): Map<string, EligibilityResult> {
+    const results = new Map<string, EligibilityResult>();
+    let anyEligible = false;
+    for (const card of allCards) {
+        const result = eligibilityIn(ctx, card);
+        if (result.eligible) anyEligible = true;
+        results.set(card.id, result);
+    }
+    if (!anyEligible) relaxCap(ctx, allCards, results);
+    return results;
+}
+
+/**
  * Whether `card` is a legal next pick for `team`, and which buckets it may
  * fill. The caller narrows the choice via a UI prompt ("starter or bench?")
  * when more than one bucket is returned. `drafted` holds the ids taken by
@@ -516,7 +562,12 @@ export function checkEligibility(
     allCards: Card[],
     drafted: Set<string>,
 ): EligibilityResult {
-    return eligibilityIn(createEligibilityContext(team, allCards, drafted), card);
+    const ctx = createEligibilityContext(team, allCards, drafted);
+    const result = eligibilityIn(ctx, card);
+    // Only a budget rejection can be lifted by cap relief, and whether relief
+    // applies depends on the whole pool.
+    if (result.eligible || result.reason !== 'budget') return result;
+    return poolEligibility(ctx, allCards).get(card.id)!;
 }
 
 /** checkEligibility for every card in `allCards`, keyed by card id. */
@@ -525,8 +576,5 @@ export function teamEligibility(
     allCards: Card[],
     drafted: Set<string>,
 ): Map<string, EligibilityResult> {
-    const ctx = createEligibilityContext(team, allCards, drafted);
-    const results = new Map<string, EligibilityResult>();
-    for (const card of allCards) results.set(card.id, eligibilityIn(ctx, card));
-    return results;
+    return poolEligibility(createEligibilityContext(team, allCards, drafted), allCards);
 }

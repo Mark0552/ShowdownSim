@@ -423,17 +423,63 @@ function eligibilityIn(ctx, card) {
 }
 
 /**
+ * Cap relief. When no card fits under the team's remaining points, its draft
+ * would stall for good: every pick is rejected and the team can never reach
+ * 20 cards. This happens when the opponent drafts the last affordable card
+ * for a slot between two of the team's turns (the budget check can only
+ * vouch for the pool as it stands), or through the looseness of the bound.
+ *
+ * Instead the cap gives way by as little as possible: the picks that keep the
+ * projected total spend lowest become legal and are flagged `capRelaxed`.
+ * Bucket limits and lineup seating still apply, and a team with any pick
+ * under the cap gets no relief.
+ */
+function relaxCap(ctx, allCards, results) {
+    const options = [];
+    let lowest = Infinity;
+    for (const card of allCards) {
+        if (ctx.drafted.has(card.id)) continue;
+        for (const bucket of openBuckets(card, ctx.team)) {
+            if (bucket === 'starterHitter' && !starterOutlook(ctx, card).fits) continue;
+            const total = effectiveCost(card, bucket) + lowerBoundAfter(ctx, card, bucket);
+            if (total < lowest) lowest = total;
+            options.push({ card, bucket, total });
+        }
+    }
+    for (const { card, bucket, total } of options) {
+        if (total !== lowest) continue;
+        const result = results.get(card.id);
+        if (result.capRelaxed) result.buckets.push(bucket);
+        else results.set(card.id, { eligible: true, buckets: [bucket], capRelaxed: true });
+    }
+}
+
+function poolEligibility(ctx, allCards) {
+    const results = new Map();
+    let anyEligible = false;
+    for (const card of allCards) {
+        const result = eligibilityIn(ctx, card);
+        if (result.eligible) anyEligible = true;
+        results.set(card.id, result);
+    }
+    if (!anyEligible) relaxCap(ctx, allCards, results);
+    return results;
+}
+
+/**
  * Whether `card` is a legal next pick for `team`, and which buckets it may
  * fill. `drafted` holds the ids taken by either team.
  */
 export function checkEligibility(card, team, allCards, drafted) {
-    return eligibilityIn(createEligibilityContext(team, allCards, drafted), card);
+    const ctx = createEligibilityContext(team, allCards, drafted);
+    const result = eligibilityIn(ctx, card);
+    // Only a budget rejection can be lifted by cap relief, and whether relief
+    // applies depends on the whole pool.
+    if (result.eligible || result.reason !== 'budget') return result;
+    return poolEligibility(ctx, allCards).get(card.id);
 }
 
 /** checkEligibility for every card in `allCards`, keyed by card id. */
 export function teamEligibility(team, allCards, drafted) {
-    const ctx = createEligibilityContext(team, allCards, drafted);
-    const results = new Map();
-    for (const card of allCards) results.set(card.id, eligibilityIn(ctx, card));
-    return results;
+    return poolEligibility(createEligibilityContext(team, allCards, drafted), allCards);
 }

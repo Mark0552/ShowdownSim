@@ -425,18 +425,51 @@ test('a pick that leaves too little for the position still open is rejected', ()
     // One lineup slot (CF) and one flex slot to go.
     const team = (pointsRemaining: number) => ({ ...full, benchHitters: Array(6).fill('bench'), pointsRemaining });
     const benchBat = SS_ONLY(10);          // costs 2 on the bench
+    const pricierBat = SS_ONLY(20);        // costs 4 on the bench
     const centreFielder = CF_ONLY(40);
-    const pool: Card[] = [benchBat, SS_ONLY(10), centreFielder, CF_ONLY(60)];
+    const pool: Card[] = [benchBat, pricierBat, SS_ONLY(10), centreFielder, CF_ONLY(60)];
+    const all = [...starters, ...pool];
+    const drafted = new Set(starters.map(h => h.id));
+    const check = (card: Card, points: number) => checkEligibility(card, team(points), all, drafted);
+
+    // 43 points: benching the 20-point bat would leave 39, one short of any
+    // centre fielder, though it could be afforded on its own.
+    assert.deepEqual(check(pricierBat, 43), { eligible: false, buckets: [], reason: 'budget' });
+    assert.deepEqual(check(benchBat, 43), { eligible: true, buckets: ['benchHitter'] });
+    assert.deepEqual(check(centreFielder, 43), { eligible: true, buckets: ['starterHitter'] });
+
+    // 42 points is exactly enough for both, in either order.
+    assert.deepEqual(check(benchBat, 42), { eligible: true, buckets: ['benchHitter'] });
+    assert.deepEqual(check(centreFielder, 42), { eligible: true, buckets: ['starterHitter'] });
+});
+
+test('cap relief: with nothing affordable, the cheapest legal completion becomes pickable', () => {
+    const { starters, team: full } = eightWithoutCentreField();
+    // One lineup slot (CF, 40 at best) and one flex slot (2 at best), 30 points.
+    const team = { ...full, benchHitters: Array(6).fill('bench'), pointsRemaining: 30 };
+    const benchBat = SS_ONLY(10);
+    const pricierBat = SS_ONLY(20);
+    const centreFielder = CF_ONLY(40);
+    const dearCentreFielder = CF_ONLY(60);
+    const reliever = pitcher('Reliever', 10);
+    const pool: Card[] = [benchBat, pricierBat, centreFielder, dearCentreFielder, reliever];
     const all = [...starters, ...pool];
     const drafted = new Set(starters.map(h => h.id));
 
-    const short = checkEligibility(benchBat, team(41), all, drafted);
-    assert.equal(short.eligible, false);
-    assert.equal(short.reason, 'budget');
-    assert.equal(checkEligibility(centreFielder, team(41), all, drafted).eligible, false);
+    const results = teamEligibility(team, all, drafted);
+    // Cheapest completion is 42 (CF 40 + bench 2); both of its picks are open.
+    assert.deepEqual(results.get(centreFielder.id), { eligible: true, buckets: ['starterHitter'], capRelaxed: true });
+    assert.deepEqual(results.get(benchBat.id), { eligible: true, buckets: ['benchHitter'], capRelaxed: true });
+    // Anything dearer stays closed, and seating still applies.
+    assert.deepEqual(results.get(pricierBat.id), { eligible: false, buckets: [], reason: 'budget' });
+    assert.deepEqual(results.get(dearCentreFielder.id), { eligible: false, buckets: [], reason: 'budget' });
+    assert.deepEqual(results.get(reliever.id), { eligible: false, buckets: [], reason: 'budget' });
+    for (const c of pool) assert.deepEqual(checkEligibility(c, team, all, drafted), results.get(c.id));
 
-    assert.deepEqual(checkEligibility(benchBat, team(42), all, drafted).buckets, ['benchHitter']);
-    assert.deepEqual(checkEligibility(centreFielder, team(42), all, drafted).buckets, ['starterHitter']);
+    // With 42 points the roster fits, so nothing is relaxed.
+    const enough = teamEligibility({ ...team, pointsRemaining: 42 }, all, drafted);
+    assert.ok([...enough.values()].every(r => !r.capRelaxed));
+    assert.equal(enough.get(centreFielder.id)!.eligible, true);
 });
 
 test('full team has zero lower bound', () => {

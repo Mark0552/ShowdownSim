@@ -165,6 +165,40 @@ for (const seed of [11, 23, 42, 77]) {
     });
 }
 
+test('cap relief agrees for a team that is priced out', () => {
+    // Eight starters who cannot play CF, with every centre fielder under 40
+    // points off the board: the last lineup slot costs at least 40.
+    const cheapest = [...hitters].sort((a, b) => a.points - b.points || (a.id < b.id ? -1 : 1));
+    const noCf = cheapest.filter(h => !client.hitterFitsSlot(h, 'CF'));
+    const starters: HitterCard[] = [];
+    for (const slot of ['C', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', '1B', 'DH']) {
+        starters.push(noCf.find(h => !starters.includes(h) && client.hitterFitsSlot(h, slot))!);
+    }
+    const drafted = new Set(starters.map(h => h.id));
+    for (const h of hitters) {
+        if (h.points < 40 && client.hitterFitsSlot(h, 'CF')) drafted.add(h.id);
+    }
+    const team = (pointsRemaining: number, flexOpen: number): DraftTeamState => ({
+        pointsRemaining,
+        starterHitters: starters.map(h => h.id),
+        starterPitchers: ['a', 'b', 'c', 'd'],
+        benchHitters: Array(7 - flexOpen).fill('x'),
+        reliefPitchers: [],
+    });
+
+    // Needed: 40 for the centre fielder plus 2 per open flex slot.
+    for (const [points, flexOpen] of [[16, 0], [30, 1], [0, 3], [43, 2]]) {
+        const mine = client.teamEligibility(team(points, flexOpen), cards, drafted);
+        const theirs = server.teamEligibility(team(points, flexOpen), cards, drafted);
+        let relaxedPicks = 0;
+        for (const card of cards) {
+            assert.deepEqual(mine.get(card.id), theirs.get(card.id), `${card.id} with ${points} points`);
+            if (mine.get(card.id)!.capRelaxed) relaxedPicks++;
+        }
+        assert.ok(relaxedPicks > 0, `expected relief with ${points} points and ${flexOpen} flex open`);
+    }
+});
+
 // ---------------------------------------------------------------------------
 // Card parsing
 // ---------------------------------------------------------------------------

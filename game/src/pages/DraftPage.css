@@ -88,6 +88,17 @@
     font-size: 14px;
 }
 
+.draft-relief-banner {
+    background: rgba(251, 191, 36, 0.12);
+    border: 1px solid #fbbf24;
+    color: #fbbf24;
+    padding: 10px 16px;
+    border-radius: 4px;
+    text-align: center;
+    margin-bottom: 12px;
+    font-size: 14px;
+}
+
 /* BODY */
 .draft-body {
     flex: 1;
@@ -600,7 +611,8 @@
     .draft-points-value { font-size: 16px; }
     .draft-points-meta { font-size: 10px; }
 
-    .draft-paused-banner { font-size: 12px; padding: 8px 12px; }
+    .draft-paused-banner,
+    .draft-relief-banner { font-size: 12px; padding: 8px 12px; }
 
     /* Body: single column. Reorder so roster mini sits at the top
        (key reference while picking), then pool, then history. */

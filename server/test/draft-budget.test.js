@@ -94,17 +94,20 @@ test('a pick that leaves too little for the position still to be filled is rejec
         reliefPitchers: [],
     });
     const tenPointBat = pool.find(c => c.type === 'hitter' && c.points === 10);
+    const twentyPointBat = pool.find(c => c.type === 'hitter' && c.points === 20);
     const centreFielder = pool.find(c => plays('CF')(c) && c.points === 40);
+    const check = (card, points) => checkEligibility(card, team(points), cards, drafted);
 
-    // 41 points: the two-point bench bat would leave 39, one short of any CF.
-    const short = checkEligibility(tenPointBat, team(41), cards, drafted);
-    assert.equal(short.eligible, false);
-    assert.equal(short.reason, 'budget');
-    assert.equal(checkEligibility(centreFielder, team(41), cards, drafted).eligible, false);
+    // 43 points: benching the 20-point bat (4) would leave 39, one short of
+    // any centre fielder, though it could be afforded on its own.
+    assert.deepEqual(check(twentyPointBat, 43), { eligible: false, buckets: [], reason: 'budget' });
+    // The 10-point bat (2) leaves 41, and the centre fielder leaves 3 for the bench.
+    assert.deepEqual(check(tenPointBat, 43), { eligible: true, buckets: ['benchHitter'] });
+    assert.deepEqual(check(centreFielder, 43), { eligible: true, buckets: ['starterHitter'] });
 
-    // 42 points covers both, in either order.
-    assert.deepEqual(checkEligibility(tenPointBat, team(42), cards, drafted).buckets, ['benchHitter']);
-    assert.deepEqual(checkEligibility(centreFielder, team(42), cards, drafted).buckets, ['starterHitter']);
+    // 42 points is exactly enough for both, in either order.
+    assert.deepEqual(check(tenPointBat, 42), { eligible: true, buckets: ['benchHitter'] });
+    assert.deepEqual(check(centreFielder, 42), { eligible: true, buckets: ['starterHitter'] });
 });
 
 test('a team that leaves centre field for last can still afford a centre fielder', () => {
