@@ -257,6 +257,35 @@ describe('pitch readout after an inning-ending swing', () => {
     });
 });
 
+describe('scoreboard during a scoring roll', () => {
+    const pitch = makeState({
+        phase: 'swing', lastRoll: 2, lastRollType: 'pitch', lastPitchRoll: 2, lastPitchTotal: 6, rollSequence: 1,
+    });
+    const homeRun = makeState({
+        phase: 'pitch', lastRoll: 20, lastRollType: 'swing', lastPitchRoll: 2, lastPitchTotal: 6, lastSwingRoll: 20,
+        lastOutcome: 'HR', rollSequence: 2, score: { home: 0, away: 1 },
+        awayTeam: team('a', { currentBatterIndex: 1, runsPerInning: [1], hits: 1 }),
+    });
+
+    it.each([
+        ['mobile', true, (c: HTMLElement) => c.querySelector('.gb-m-sb-table tbody tr td:nth-child(2)')],
+        // First 14px Arial cell in the board SVG is the away team's 1st inning.
+        ['desktop', false, (c: HTMLElement) => c.querySelector('svg.game-board-svg text[font-size="14"][font-family="Arial"]')],
+    ] as const)('%s: the inning cell waits for the dice like the run total does', (_name, mobile, awayFirstInning) => {
+        setViewport(mobile);
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch)} />);
+        act(() => { vi.advanceTimersByTime(1500); });
+        expect(awayFirstInning(container)?.textContent).toBe('0');
+
+        rerender(<GameBoard {...boardProps(homeRun)} />);
+        act(() => { vi.advanceTimersByTime(500); });
+        expect(awayFirstInning(container)?.textContent).toBe('0');
+
+        act(() => { vi.advanceTimersByTime(1000); });
+        expect(awayFirstInning(container)?.textContent).toBe('1');
+    });
+});
+
 describe('pitcher IP readouts', () => {
     it('mobile: the sidebar card and the diamond agree on a series-fatigued reliever', () => {
         setViewport(true);

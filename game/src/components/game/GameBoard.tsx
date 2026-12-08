@@ -1057,10 +1057,13 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     </div>
                 )}
 
+                {/* Frozen teams and game-over flag, like every other value
+                    here: the per-inning cells read team.runsPerInning, and
+                    live teams would show a run before the dice settle. */}
                 <Scoreboard
                     layout="html"
-                    awayTeam={state.awayTeam}
-                    homeTeam={state.homeTeam}
+                    awayTeam={displayAwayTeam}
+                    homeTeam={displayHomeTeam}
                     awayName={awayName}
                     homeName={homeName}
                     innings={innings}
@@ -1068,7 +1071,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     displayHalfInning={displayHalfInning}
                     displayScore={displayScore}
                     displayOuts={displayOuts}
-                    isOver={state.isOver}
+                    isOver={displayIsOver}
                     onMenuClick={() => setMenuOpen(true)}
                 />
 
@@ -1309,10 +1312,12 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     onExit={onExit}
                 />
 
-                {/* Centered scoreboard + outs */}
+                {/* Centered scoreboard + outs. Frozen teams and game-over
+                    flag: the per-inning cells read team.runsPerInning, and
+                    live teams would show a run before the dice settle. */}
                 <Scoreboard
-                    awayTeam={state.awayTeam}
-                    homeTeam={state.homeTeam}
+                    awayTeam={displayAwayTeam}
+                    homeTeam={displayHomeTeam}
                     awayName={awayName}
                     homeName={homeName}
                     innings={innings}
@@ -1320,7 +1325,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     displayHalfInning={displayHalfInning}
                     displayScore={displayScore}
                     displayOuts={displayOuts}
-                    isOver={state.isOver}
+                    isOver={displayIsOver}
                 />
 
 
