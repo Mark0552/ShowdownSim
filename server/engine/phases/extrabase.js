@@ -156,7 +156,6 @@ export function handleExtraBaseThrow(state, action) {
         bases[e.fromBase] = null;
     }
 
-    let scoredOnOutAtThird = null;
     if (safe) {
         if (target.toBase === 'home') {
             scored.push(target.runnerId);
@@ -171,7 +170,6 @@ export function handleExtraBaseThrow(state, action) {
         const otherHomeRunner = eligible.find(e => e.runnerId !== target.runnerId && e.toBase === 'home');
         if (target.toBase === 'third' && otherHomeRunner) {
             // The home runner scores even if this out is the 3rd out
-            scoredOnOutAtThird = otherHomeRunner.runnerId;
             scored.push(otherHomeRunner.runnerId);
             logs.push(`${target.runnerName} thrown out at 3rd, but ${otherHomeRunner.runnerName}'s run still scores!`);
         } else {
@@ -204,10 +202,16 @@ export function handleExtraBaseThrow(state, action) {
     let battingTeam = { ...state[battingSide] };
     // The batter whose hit or fly ball started this play gets the RBIs.
     const batterId = battingTeam.lineup[battingTeam.currentBatterIndex]?.cardId;
-    // SF: a runner tags up from 3rd and scores on a fly ball
+    // SF: a runner tags up from 3rd and scores on a fly ball, however he
+    // scores (beating the throw, no throw, or while the trailing runner is
+    // put out at 3rd). A sacrifice fly is not an at-bat, so the AB recorded
+    // when the fly ball was caught is taken back.
     const tagUpRun = state.lastOutcome === 'FB' && eligible.some(e =>
-        e.fromBase === 'third' && scored.includes(e.runnerId) && e.runnerId !== scoredOnOutAtThird);
-    if (tagUpRun && batterId) battingTeam = addBatterStat(battingTeam, batterId, 'sf');
+        e.fromBase === 'third' && scored.includes(e.runnerId));
+    if (tagUpRun && batterId) {
+        battingTeam = addBatterStat(battingTeam, batterId, 'sf');
+        battingTeam = addBatterStat(battingTeam, batterId, 'ab', -1);
+    }
 
     // Track outs recorded by current pitcher for IP credit
     const outsThisPlay = outs - state.outs;
