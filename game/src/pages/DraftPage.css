@@ -409,7 +409,7 @@
     display: flex;
     flex-direction: column;
     gap: 20px;
-    padding: 8px 4px 100px;
+    padding: 8px 4px 16px;
     overflow-y: auto;
 }
 .setlineup-subtitle {
@@ -540,21 +540,31 @@
     font-size: 10px;
     text-transform: uppercase;
 }
-.setlineup-errors {
-    background: rgba(233, 69, 96, 0.12);
-    border: 1px solid #e94560;
-    color: #e94560;
-    padding: 10px 16px;
-    border-radius: 4px;
-    margin: 8px 0;
-    font-size: 12px;
-}
-.setlineup-submit-row {
+/* Errors + SUBMIT, pinned to the bottom of the viewport, full-bleed and
+   opaque so nothing scrolls through it. */
+.setlineup-footer {
     position: sticky;
-    bottom: 16px;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    margin: 0 -20px -40px;
+    padding: 12px 20px calc(12px + env(safe-area-inset-bottom));
+    background: var(--bg-primary);
+    border-top: 1px solid var(--border);
+}
+.setlineup-errors {
+    color: var(--error);
+    font-size: 13px;
+    font-weight: 600;
+}
+.setlineup-errors-more { font-weight: 400; color: var(--text-dim); }
+.setlineup-submit-row {
     display: flex;
     justify-content: center;
-    margin-top: 12px;
 }
 .setlineup-submit-btn {
     padding: 14px 48px;
@@ -568,7 +578,12 @@
     letter-spacing: 1px;
 }
 .setlineup-submit-btn:hover:not(:disabled) { background: var(--accent-dim); }
-.setlineup-submit-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+/* A solid muted fill: nothing shows through a disabled button. */
+.setlineup-submit-btn:disabled {
+    background: #2c3a4b;
+    color: var(--text-dim);
+    cursor: not-allowed;
+}
 
 .setlineup-waiting {
     text-align: center;
@@ -735,7 +750,7 @@
      * The 3 drag-drop rows already use overflow-x: auto so cards scroll
      * horizontally on narrow viewports — works fine. Slot cards just
      * need a touch more padding and the section sizing tightens. */
-    .setlineup-body { padding: 6px 2px 96px; gap: 14px; }
+    .setlineup-body { padding: 6px 2px 12px; gap: 14px; }
     .setlineup-section { padding: 12px 14px; }
     .setlineup-section h3 { font-size: 12px; margin-bottom: 10px; }
 
@@ -758,9 +773,14 @@
     }
     .setlineup-readonly-row { font-size: 12px; padding: 6px 10px; }
 
-    .setlineup-errors { font-size: 11px; padding: 8px 12px; }
-
-    .setlineup-submit-row { bottom: 8px; }
+    .setlineup-footer {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 6px;
+        margin: 0 -10px -24px;
+        padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    }
+    .setlineup-errors { font-size: 12px; text-align: center; }
     .setlineup-submit-btn {
         padding: 14px 28px;
         font-size: 15px;

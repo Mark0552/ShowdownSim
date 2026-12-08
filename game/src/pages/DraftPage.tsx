@@ -1097,18 +1097,23 @@ function SetLineupScreen({
                 </section>
             </div>
 
-            {errors.length > 0 && (
-                <div className="setlineup-errors">
-                    {errors.map((err, i) => <div key={i}>{err}</div>)}
+            {/* Pinned to the bottom of the screen with a solid background, so
+                it never sits over the rows, and the reason SUBMIT is greyed
+                out is always beside it. The flagged slots carry the rest. */}
+            <div className="setlineup-footer">
+                {errors.length > 0 && (
+                    <div className="setlineup-errors" role="alert">
+                        {errors[0]}
+                        {errors.length > 1 && <span className="setlineup-errors-more"> (+{errors.length - 1} more)</span>}
+                    </div>
+                )}
+                <div className="setlineup-submit-row">
+                    <button
+                        className="setlineup-submit-btn"
+                        disabled={!valid || !canSubmit}
+                        onClick={() => valid && canSubmit && onSubmit({ ...lineup, slots })}
+                    >SUBMIT LINEUP</button>
                 </div>
-            )}
-
-            <div className="setlineup-submit-row">
-                <button
-                    className="setlineup-submit-btn"
-                    disabled={!valid || !canSubmit}
-                    onClick={() => valid && canSubmit && onSubmit({ ...lineup, slots })}
-                >SUBMIT LINEUP</button>
             </div>
         </div>
     );

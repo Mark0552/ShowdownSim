@@ -407,7 +407,10 @@ describe('set-lineup screen', () => {
         await mountSetLineup();
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
         expect(screen.getByText('Cal Catcher cannot play SS')).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeDisabled();
+        // Shown beside SUBMIT: the first reason, and how many more there are.
+        const footer = document.querySelector('.setlineup-footer') as HTMLElement;
+        expect(footer).toHaveTextContent('Cal Catcher cannot play SS (+1 more)');
+        expect(within(footer).getByRole('button', { name: 'SUBMIT LINEUP' })).toBeDisabled();
 
         drag(cardOf(row('Position Assignment'), 'Cal Catcher'), slotOf(row('Position Assignment'), 'Shay Short'));
         expect(screen.queryByText(/cannot play/)).not.toBeInTheDocument();
