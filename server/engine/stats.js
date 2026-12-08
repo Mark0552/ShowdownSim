@@ -30,8 +30,14 @@ export function addPitcherStat(team, cardId, stat, amount = 1) {
  * Update W/L tracker after any scoring event.
  * Call this after runs score and state.score has been updated.
  * Checks if the lead changed and records the responsible pitchers.
+ *
+ * The winning pitcher candidate is the pitcher of record of the team that
+ * took the lead. The losing pitcher candidate is the pitcher charged with
+ * the go-ahead run, `goAheadPitcherId`, who is not the pitcher on the mound
+ * when that run was an inherited runner. Without it the pitcher on the
+ * mound is used.
  */
-export function updateWLTracker(state, prevHomeScore, prevAwayScore) {
+export function updateWLTracker(state, prevHomeScore, prevAwayScore, goAheadPitcherId = null) {
     const { home, away } = state.score;
     const wl = { ...state.wlTracker };
 
@@ -41,14 +47,15 @@ export function updateWLTracker(state, prevHomeScore, prevAwayScore) {
     // If the lead changed (including from tied to leading)
     if (newLead !== prevLead && newLead !== 'tied') {
         if (newLead === 'home') {
-            // Home took the lead — home's current pitcher gets WP candidate
-            // Away's current pitcher gets LP candidate (they allowed the go-ahead)
+            // Home took the lead: home's current pitcher is the WP
+            // candidate, the away pitcher charged with the go-ahead run the
+            // LP candidate.
             wl.homeWP = state.homeTeam.pitcher.cardId;
-            wl.awayLP = state.awayTeam.pitcher.cardId;
+            wl.awayLP = goAheadPitcherId ?? state.awayTeam.pitcher.cardId;
         } else {
             // Away took the lead
             wl.awayWP = state.awayTeam.pitcher.cardId;
-            wl.homeLP = state.homeTeam.pitcher.cardId;
+            wl.homeLP = goAheadPitcherId ?? state.homeTeam.pitcher.cardId;
         }
     }
 

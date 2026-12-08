@@ -149,3 +149,73 @@ test('a sacrifice bunt keeps each runner with his pitcher', () => {
     assert.equal(state.bases.second, walked.cardId);
     assert.deepEqual(state.runnerResponsiblePitcher, { [walked.cardId]: starter.cardId });
 });
+
+// ---------------------------------------------------------------------------
+// The losing pitcher follows the go-ahead run
+// ---------------------------------------------------------------------------
+
+test('the loss goes to the pitcher charged with the go-ahead run, not the one on the mound', () => {
+    // Tie game. The starter walks the leadoff man and is relieved; the
+    // reliever gives up a triple that scores him.
+    const { state: relieved, starter, reliever } = relieve(playOutcome(lateGame(), 'W'));
+    const after = playOutcome(relieved, 'TR');
+
+    assert.deepEqual(after.score, { home: 0, away: 1 });
+    assert.equal(runsCharged(after, starter), 1);
+    assert.equal(runsCharged(after, reliever), 0);
+    assert.equal(after.wlTracker.homeLP, starter.cardId, 'the loss goes with the run');
+    assert.equal(after.wlTracker.awayWP, after.awayTeam.pitcher.cardId, 'the win stays with the pitcher of record');
+});
+
+test('when several runs score, the go-ahead run is the first one past the tie', () => {
+    // Home leads 1-0. The starter walks one, the reliever allows a two-run
+    // home run: the walked runner ties it, the batter (the reliever's own)
+    // puts the visitors ahead.
+    const behind = { ...lateGame(), score: { home: 1, away: 0 } };
+    const { state: relieved, starter, reliever } = relieve(playOutcome(behind, 'W'));
+    const after = playOutcome(relieved, 'HR');
+
+    assert.deepEqual(after.score, { home: 1, away: 2 });
+    assert.equal(runsCharged(after, starter), 1);
+    assert.equal(runsCharged(after, reliever), 1);
+    assert.equal(after.wlTracker.homeLP, reliever.cardId);
+});
+
+test("with the bases loaded by the starter, a grand slam's go-ahead run is the starter's", () => {
+    let start = lateGame();
+    for (let i = 0; i < 3; i++) start = playOutcome(start, 'W');
+    const { state: relieved, starter } = relieve(start);
+    const after = playOutcome(relieved, 'HR');
+
+    assert.equal(after.score.away, 4);
+    assert.equal(after.wlTracker.homeLP, starter.cardId);
+});
+
+test('a pinch runner for an inherited runner carries the loss back to the pitcher who put him on', () => {
+    // The starter walks the leadoff man and is relieved; the walked man is
+    // pinch-run for, and the pinch runner scores the go-ahead run.
+    const { state: relieved, starter, reliever } = relieve(playOutcome(lateGame(), 'W'));
+    const runner = relieved.bases.first;
+    const pinchRunner = relieved.awayTeam.bench[0];
+    let state = { ...relieved, phase: 'pre_atbat', subPhaseStep: 'offense_first' };
+    state = act(state, { type: 'PINCH_RUN', base: 'first', benchCardId: pinchRunner.cardId });
+    assert.equal(state.bases.first, pinchRunner.cardId);
+    assert.ok(!(runner in state.runnerResponsiblePitcher));
+
+    const after = playOutcome(state.phase === 'pre_atbat' ? act(state, { type: 'SKIP_SUB' }) : state, 'TR');
+    assert.equal(after.score.away, 1);
+    assert.equal(runsCharged(after, starter), 1);
+    assert.equal(runsCharged(after, reliever), 0);
+    assert.equal(after.wlTracker.homeLP, starter.cardId);
+});
+
+test('runs that only tie the game leave the pitchers of record alone', () => {
+    // Home leads 2-0; the reliever allows a single that scores the
+    // starter's runner from third. Still 2-1: nobody took the lead.
+    const behind = withRunners({ ...lateGame(), score: { home: 2, away: 0 } }, { third: 5 });
+    const { state: relieved } = relieve(behind);
+    const after = playOutcome(relieved, 'S');
+
+    assert.deepEqual(after.score, { home: 2, away: 1 });
+    assert.deepEqual(after.wlTracker, relieved.wlTracker);
+});
