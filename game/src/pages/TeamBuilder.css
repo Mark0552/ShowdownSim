@@ -120,12 +120,18 @@
     max-height: 30vh;
     overflow-y: auto;
     padding: 8px 20px 8px 38px;
+    /* A new roster lists a dozen empty slots; flow them across the width
+       instead of pushing the catalog down. One column on a phone. */
+    column-width: 260px;
+    column-gap: 40px;
     background: var(--bg-secondary);
     border-bottom: 1px solid var(--border);
     color: var(--error);
     font-size: 13px;
     line-height: 1.5;
 }
+
+.tb-issues li { break-inside: avoid; }
 
 .tb-body {
     display: grid;

@@ -54,6 +54,17 @@ test('a complete, legal team is valid', () => {
     expect(validateTeam(validTeam())).toMatchObject({ valid: true, errors: [], playerCount: 20 });
 });
 
+test('each empty required slot is named the way the builder labels it', () => {
+    const team = validTeam();
+    const without = (ids: string[]): Team => ({ ...team, slots: team.slots.filter(s => !ids.includes(s.card.id)) });
+    expect(validateTeam(without(['sp-3', 'h-LF-RF-2', 'h-C'])).errors).toEqual([
+        'Need exactly 20 players (have 17)',
+        'Empty slot: C',
+        'Empty slot: LF-RF',
+        'Empty slot: SP3',
+    ]);
+});
+
 describe('batting order', () => {
     test('a starter with no batting order makes the team invalid', () => {
         const result = validateTeam(withSlot(validTeam(), 'h-SS', { battingOrder: null }));

@@ -1,9 +1,12 @@
 import type { FieldPosition } from '../types/cards';
 import type { RosterSlot, Team, TeamValidation } from '../types/team';
-import { MAX_ROSTER, MAX_POINTS, BACKUP_COST_DIVISOR, REQUIRED_SLOT_KEYS, LINEUP_SLOT_DEFS } from '../types/team';
+import { MAX_ROSTER, MAX_POINTS, BACKUP_COST_DIVISOR, REQUIRED_SLOT_KEYS, LINEUP_SLOT_DEFS, STARTER_SLOT_DEFS } from '../types/team';
 import { canPlayPosition } from '../data/parsePosition';
 
 const LINEUP_SLOT_KEYS = new Set(LINEUP_SLOT_DEFS.map(d => d.key));
+
+/** Slot key -> the label the builder shows on that slot (C ... DH, SP1 ... SP4). */
+const SLOT_LABELS = new Map([...LINEUP_SLOT_DEFS, ...STARTER_SLOT_DEFS].map(d => [d.key, d.label]));
 
 export function getEffectivePoints(slot: RosterSlot): number {
     // Bench players are always 1/5 cost
@@ -34,8 +37,7 @@ export function validateTeam(team: Team): TeamValidation {
     const filledSlots = new Set(slots.map(s => s.assignedPosition));
     for (const key of REQUIRED_SLOT_KEYS) {
         if (!filledSlots.has(key)) {
-            const label = key.replace(/-\d$/, '').replace('Starter', 'SP');
-            errors.push(`Empty slot: ${label}`);
+            errors.push(`Empty slot: ${SLOT_LABELS.get(key) ?? key}`);
         }
     }
 
