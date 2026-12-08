@@ -44,6 +44,23 @@ function sortRows<T extends Record<string, any>>(rows: T[], key: keyof T, dir: '
     return copy;
 }
 
+/** What each column means, for screens where the header tooltips (title) never show. */
+function ColumnGuide({ columns }: { columns: { key: string; label: string; desc?: string }[] }) {
+    return (
+        <details className="sim-legend">
+            <summary>Column guide</summary>
+            <dl>
+                {columns.filter(c => c.desc).map(c => (
+                    <div key={c.key}>
+                        <dt>{c.label}</dt>
+                        <dd>{c.desc}</dd>
+                    </div>
+                ))}
+            </dl>
+        </details>
+    );
+}
+
 function formatCell(val: unknown, decimals?: number): string {
     if (val === null || val === undefined) return '';
     if (typeof val === 'number') return decimals !== undefined ? val.toFixed(decimals) : String(val);
@@ -78,6 +95,10 @@ export default function SimulationPage({ onBack }: Props) {
     // Sort state — null means use the default (value-rating desc) from grouping
     const [hitterSort, setHitterSort] = useState<{ key: keyof HitterFinal; dir: 'asc' | 'desc' } | null>(null);
     const [pitcherSort, setPitcherSort] = useState<{ key: keyof PitcherFinal; dir: 'asc' | 'desc' } | null>(null);
+    // The order the table is in: with no column clicked, the grouping's
+    // Val, highest first, so the headers show that arrow.
+    const hitterSortShown = hitterSort ?? { key: 'valueRating' as keyof HitterFinal, dir: 'desc' as const };
+    const pitcherSortShown = pitcherSort ?? { key: 'valueRating' as keyof PitcherFinal, dir: 'desc' as const };
 
     // Hovered card popup — uses the same CardTooltip as the Team Builder.
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
@@ -230,8 +251,9 @@ export default function SimulationPage({ onBack }: Props) {
 
     const handleHitterSort = (key: keyof HitterFinal) => {
         setHitterSort(prev => {
-            if (prev && prev.key === key) {
-                return { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
+            const current = prev ?? { key: 'valueRating' as keyof HitterFinal, dir: 'desc' as const };
+            if (current.key === key) {
+                return { key, dir: current.dir === 'desc' ? 'asc' : 'desc' };
             }
             // default: strings asc, numbers desc
             const col = HITTER_COLUMNS.find(c => c.key === key);
@@ -242,8 +264,9 @@ export default function SimulationPage({ onBack }: Props) {
 
     const handlePitcherSort = (key: keyof PitcherFinal) => {
         setPitcherSort(prev => {
-            if (prev && prev.key === key) {
-                return { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
+            const current = prev ?? { key: 'valueRating' as keyof PitcherFinal, dir: 'desc' as const };
+            if (current.key === key) {
+                return { key, dir: current.dir === 'desc' ? 'asc' : 'desc' };
             }
             const col = PITCHER_COLUMNS.find(c => c.key === key);
             const dir: 'asc' | 'desc' = col?.decimals === undefined && key !== 'valueRating' ? 'asc' : 'desc';
@@ -267,6 +290,11 @@ export default function SimulationPage({ onBack }: Props) {
     const hidePopup = () => {
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         setHoverCard(null);
+    };
+    // A tap opens the preview at once (touch screens have no hover).
+    const openPopupNow = (card: Card) => {
+        if (hoverTimer.current) clearTimeout(hoverTimer.current);
+        setHoverCard(card);
     };
     // On narrow screens the popup comes with a full-screen backdrop, which
     // appears under a pointer that is still on the name cell. Leaving the cell
@@ -365,7 +393,7 @@ export default function SimulationPage({ onBack }: Props) {
                                 Simulation complete in {(elapsedMs / 1000).toFixed(1)}s
                                 {usedConfig?.SEED && <> &middot; seed &ldquo;{usedConfig.SEED}&rdquo;</>}
                             </span>
-                            <button className="sim-btn sim-btn-primary" onClick={exportHtml}>Export HTML</button>
+                            <button className="sim-btn" onClick={exportHtml}>Export HTML</button>
                         </div>
 
                         <div className="sim-tabs">
@@ -391,15 +419,16 @@ export default function SimulationPage({ onBack }: Props) {
                                     <table className="sim-table">
                                         <thead>
                                             <tr>{HITTER_COLUMNS.map(c => {
-                                                const active = hitterSort?.key === c.key;
+                                                const active = hitterSortShown.key === c.key;
                                                 return (
                                                     <th
                                                         key={c.key}
                                                         title={c.desc}
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
+                                                        aria-sort={active ? (hitterSortShown.dir === 'desc' ? 'descending' : 'ascending') : undefined}
                                                         onClick={() => handleHitterSort(c.key)}
                                                     >
-                                                        {c.label}{sortArrow(active, hitterSort?.dir || 'desc')}
+                                                        {c.label}{sortArrow(active, hitterSortShown.dir)}
                                                     </th>
                                                 );
                                             })}</tr>
@@ -416,6 +445,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showHitterPopup(p) : undefined}
                                                                 onMouseLeave={isName ? leaveNameCell : undefined}
+                                                                onClick={isName ? () => openPopupNow(hitterFinalToCard(p)) : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>
@@ -426,6 +456,7 @@ export default function SimulationPage({ onBack }: Props) {
                                         </tbody>
                                     </table>
                                 </div>
+                                <ColumnGuide columns={HITTER_COLUMNS} />
                             </>
                         )}
 
@@ -442,15 +473,16 @@ export default function SimulationPage({ onBack }: Props) {
                                     <table className="sim-table">
                                         <thead>
                                             <tr>{PITCHER_COLUMNS.map(c => {
-                                                const active = pitcherSort?.key === c.key;
+                                                const active = pitcherSortShown.key === c.key;
                                                 return (
                                                     <th
                                                         key={c.key}
                                                         title={c.desc}
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
+                                                        aria-sort={active ? (pitcherSortShown.dir === 'desc' ? 'descending' : 'ascending') : undefined}
                                                         onClick={() => handlePitcherSort(c.key)}
                                                     >
-                                                        {c.label}{sortArrow(active, pitcherSort?.dir || 'desc')}
+                                                        {c.label}{sortArrow(active, pitcherSortShown.dir)}
                                                     </th>
                                                 );
                                             })}</tr>
@@ -467,6 +499,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showPitcherPopup(p) : undefined}
                                                                 onMouseLeave={isName ? leaveNameCell : undefined}
+                                                                onClick={isName ? () => openPopupNow(pitcherFinalToCard(p)) : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>
@@ -477,6 +510,7 @@ export default function SimulationPage({ onBack }: Props) {
                                         </tbody>
                                     </table>
                                 </div>
+                                <ColumnGuide columns={PITCHER_COLUMNS} />
                             </>
                         )}
                     </div>

@@ -124,6 +124,13 @@ describe('SimulationPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('opens the card popup at once on a tap of the name cell', async () => {
+        await runToResults();
+        // No hover delay: a touch screen gets the popup on the tap itself.
+        fireEvent.click(document.querySelector('td.sim-name-cell')!);
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+    });
+
     test('closes the card popup when the backdrop is tapped', async () => {
         await runToResults();
         fireEvent.mouseEnter(document.querySelector('td.sim-name-cell')!);
@@ -163,6 +170,28 @@ describe('SimulationPage', () => {
         const ratings = [...document.querySelectorAll('.sim-table tbody tr td:first-child')].map(td => Number(td.textContent));
         expect(ratings).toHaveLength(HITTERS.length);
         expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
+    });
+
+    test('marks Val as the sorted column before any header is clicked, and flips it on the first click', async () => {
+        await runToResults();
+        const val = () => document.querySelector('.sim-table thead th')!;
+        expect(val().textContent).toBe('Val ▼');
+        fireEvent.click(val());
+        expect(val().textContent).toBe('Val ▲');
+        const ratings = [...document.querySelectorAll('.sim-table tbody tr td:first-child')].map(td => Number(td.textContent));
+        expect(ratings).toEqual([...ratings].sort((a, b) => a - b));
+    });
+
+    test('tells assistive tech which column is sorted and explains the columns without hover', async () => {
+        await runToResults();
+        const sorted = [...document.querySelectorAll('.sim-table thead th[aria-sort]')];
+        expect(sorted.map(th => [th.textContent, th.getAttribute('aria-sort')])).toEqual([['Val ▼', 'descending']]);
+        // The header tooltips (title) never show on a touch screen; the guide lists them.
+        const guide = document.querySelector('details.sim-legend')!;
+        expect(guide.querySelector('summary')!.textContent).toBe('Column guide');
+        const terms = [...guide.querySelectorAll('dt')].map(dt => dt.textContent);
+        expect(terms).toContain('Val');
+        expect(terms).toContain('OPS±');
     });
 
     test('sends a typed seed to the worker and shows the seed the run used', async () => {

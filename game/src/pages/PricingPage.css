@@ -9,20 +9,25 @@
     margin: 0 auto;
 }
 
+/* Back | title | empty column of the same flexible width, so the title
+   sits at the true centre whatever the Back button's width. */
 .pricing-header {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     margin-bottom: 18px;
 }
 
 .pricing-header h1 {
+    text-align: center;
     font-size: 24px;
     color: var(--accent);
     margin: 0;
 }
 
 .pricing-back {
+    justify-self: start;
+    white-space: nowrap;
     background: none;
     border: 1px solid var(--border);
     color: var(--text-dim);
@@ -69,7 +74,7 @@
 .pricing-tab {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     font-weight: 600;
     padding: 8px 18px;
@@ -97,17 +102,20 @@
 }
 
 .pricing-fit-summary b { color: var(--text); }
-.pricing-fit-note { color: var(--text-muted); font-style: italic; }
+.pricing-fit-note { color: var(--text-dim); font-style: italic; }
 
 .pricing-layout {
     display: grid;
-    grid-template-columns: 260px 1fr;
+    /* minmax(0, …): a plain 1fr track grows to the min-content width of the
+       wide card table, which pushed the page sideways. Only
+       .pricing-table-wrap scrolls horizontally. */
+    grid-template-columns: 260px minmax(0, 1fr);
     gap: 14px;
 }
 
 @media (max-width: 1100px) {
     .pricing-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 
@@ -132,7 +140,7 @@
 
 .pricing-coef-sub {
     margin: 0 0 10px 0;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 11px;
     font-style: italic;
 }
@@ -226,7 +234,7 @@
     user-select: none;
 }
 
-.pricing-table th.sortable:hover { background: rgba(212, 160, 24, 0.15); }
+.pricing-table th.sortable:hover { background: rgba(233, 69, 96, 0.15); }
 
 .pricing-table th.num, .pricing-table td.num { text-align: right; }
 
@@ -238,7 +246,7 @@
 }
 
 .pricing-table tr:nth-child(even) td { background: rgba(255, 255, 255, 0.02); }
-.pricing-table tr:hover td { background: rgba(212, 160, 24, 0.08); }
+.pricing-table tr:hover td { background: rgba(233, 69, 96, 0.08); }
 
 .pricing-table td.name-cell {
     color: var(--text);
@@ -293,11 +301,14 @@
     }
 
     /* Coefs panel + table panel stack via existing 1100px rule; just
-       ensure the sticky position doesn't strand the panel off-screen. */
+       ensure the sticky position doesn't strand the panel off-screen.
+       The card table (what people come to search) goes first; the
+       30-row Feature Weights list follows it. */
     .pricing-coefs {
         position: static;
         padding: 10px 12px;
     }
+    .pricing-rows { order: -1; }
     .pricing-coef-table { font-size: 11px; }
 
     /* Card-level table: search full-width, count below. */
@@ -314,7 +325,21 @@
     }
     .pricing-row-count { font-size: 11px; }
 
-    .pricing-table-wrap { max-height: 60vh; }
+    .pricing-table-wrap { max-height: 60vh; background: var(--bg-primary); }
+
+    /* The Name column stays put while the numbers scroll sideways under
+       it; long names end in an ellipsis (a tap shows the card). */
+    .pricing-table th:first-child {
+        left: 0;
+        z-index: 2;
+    }
+    .pricing-table tbody tr td.name-cell {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        max-width: 140px;
+        background: var(--bg-primary);
+    }
     .pricing-table { font-size: 10px; }
     .pricing-table th { padding: 5px 6px; font-size: 9px; }
     .pricing-table td { padding: 3px 6px; }

@@ -3,7 +3,7 @@
  * to agree with what the server engine does or with the card data.
  */
 
-import { describe, test, expect } from 'vitest';
+import { describe, test, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -110,5 +110,23 @@ describe('RulesPage', () => {
         expect(pitcher.Icons).toBe((halladay.Icons ?? '').split(' ').join(', '));
         expect([pitcher.PU, pitcher.SO, pitcher.GB, pitcher.FB, pitcher.W, pitcher.S, pitcher.DB, pitcher.HR])
             .toEqual([halladay.PU, halladay.SO, halladay.GB, halladay.FB, halladay.W, halladay.S, halladay.DB, halladay.HR].map(dash));
+    });
+
+    test('marks the contents link of the section jumped to as the current one', () => {
+        // jsdom has no scrollIntoView.
+        const original = Element.prototype.scrollIntoView;
+        const scrollIntoView = vi.fn();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        try {
+            openAdvanced();
+            const link = screen.getByRole('button', { name: 'Icons Reference' });
+            fireEvent.click(link);
+            expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+            expect(link.getAttribute('aria-current')).toBe('location');
+            expect(link.classList.contains('active')).toBe(true);
+            expect(document.querySelectorAll('.rules-toc-link.active')).toHaveLength(1);
+        } finally {
+            Element.prototype.scrollIntoView = original;
+        }
     });
 });

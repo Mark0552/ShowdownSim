@@ -54,6 +54,24 @@ describe('PricingPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('marks the sorted column for assistive tech and moves the mark with the sort', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        const sorted = () => [...document.querySelectorAll('.pricing-table th[aria-sort]')]
+            .map(th => [th.textContent, th.getAttribute('aria-sort')]);
+        expect(sorted()).toEqual([['Residual ▲', 'ascending']]);
+        fireEvent.click(screen.getByText('Actual'));
+        expect(sorted()).toEqual([['Actual ▼', 'descending']]);
+    });
+
+    test('opens the card popup at once on a tap of the name cell', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        // No hover delay: a touch screen gets the popup on the tap itself.
+        fireEvent.click(document.querySelector('td.name-cell')!);
+        expect(document.querySelector('.card-tooltip')).not.toBeNull();
+    });
+
     test('keeps the card popup open when the pointer moves from the cell onto the backdrop', async () => {
         render(<PricingPage onBack={() => {}} />);
         await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });

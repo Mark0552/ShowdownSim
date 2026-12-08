@@ -5,24 +5,29 @@
 }
 
 .strategy-cards-container {
-    max-width: 1100px;
+    max-width: 1200px;
     margin: 0 auto;
 }
 
+/* Back | title | empty column of the same flexible width, so the title
+   sits at the true centre whatever the Back button's width. */
 .strategy-cards-header {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     margin-bottom: 16px;
 }
 
 .strategy-cards-header h1 {
+    text-align: center;
     font-size: 24px;
     color: var(--accent);
     margin: 0;
 }
 
 .strategy-cards-back {
+    justify-self: start;
+    white-space: nowrap;
     background: none;
     border: 1px solid var(--border);
     color: var(--text-dim);
@@ -33,8 +38,6 @@
 }
 
 .strategy-cards-back:hover { border-color: var(--accent); color: var(--text); }
-
-.strategy-cards-header-spacer { width: 90px; }
 
 /* Filter controls — three groups (Year / Expansion / Type) of checkboxes
    in a horizontal flex bar above the card view. Each group has its own
@@ -49,6 +52,9 @@
     border-radius: 6px;
     margin-bottom: 16px;
 }
+
+/* The phone-only toggle that folds the filter box (hidden on desktop). */
+.sc-filter-toggle { display: none; }
 
 .sc-filter-group {
     display: flex;
@@ -146,7 +152,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
 }
 
@@ -193,6 +199,23 @@
     color: var(--text);
 }
 
+/* An icon named in the card text ({G}, {SB}, {20} …). */
+.sc-icon {
+    display: inline-block;
+    min-width: 1.7em;
+    padding: 0 5px;
+    margin: 0 1px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-card);
+    color: var(--text);
+    font-size: 0.85em;
+    font-weight: 700;
+    line-height: 1.5;
+    text-align: center;
+    vertical-align: 0.05em;
+}
+
 .sc-empty,
 .sc-loading,
 .sc-error {
@@ -210,13 +233,14 @@
     border-color: var(--error);
 }
 
-.sc-error p {
+.sc-error p,
+.sc-empty p {
     margin: 0 0 16px 0;
 }
 
 .sc-hint {
     margin-top: 12px;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     text-align: center;
 }
@@ -227,37 +251,69 @@
     .strategy-cards-page { padding: 12px; }
 
     .strategy-cards-header {
-        display: grid;
-        grid-template-columns: auto 1fr;
-        grid-template-areas: "back title";
-        gap: 8px 12px;
-        align-items: center;
+        gap: 8px;
         margin-bottom: 12px;
     }
     .strategy-cards-back {
-        grid-area: back;
         padding: 8px 12px;
         min-height: 40px;
         font-size: 13px;
     }
     .strategy-cards-header h1 {
-        grid-area: title;
         font-size: 20px;
     }
-    .strategy-cards-header-spacer { display: none; }
+
+    /* The filter box folds behind a toggle that says how many cards pass,
+       so the card's name and text are on screen without scrolling. */
+    .sc-filter-toggle {
+        display: flex;
+        width: 100%;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        min-height: 44px;
+        padding: 10px 12px;
+        margin-bottom: 12px;
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .sc-filter-toggle[aria-expanded='true'] {
+        margin-bottom: 0;
+        border-bottom-left-radius: 0;
+        border-bottom-right-radius: 0;
+    }
+    .sc-filter-toggle-count {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text-dim);
+        font-weight: 400;
+    }
+    .sc-filter-toggle-chevron { font-size: 10px; }
 
     /* Filters stack vertically — each group on its own row so the labels
        and checkboxes don't compete for horizontal space on narrow screens. */
     .sc-controls {
+        display: none;
         flex-direction: column;
         gap: 14px;
         padding: 12px;
         margin-bottom: 12px;
+        border-top: none;
+        border-top-left-radius: 0;
+        border-top-right-radius: 0;
     }
+    .sc-controls.open { display: flex; }
 
+    .sc-filter-row { column-gap: 18px; row-gap: 0; }
     .sc-filter-option {
         font-size: 14px;
-        min-height: 32px;
+        min-height: 40px;
     }
     .sc-filter-option input[type='checkbox'] {
         width: 18px;
@@ -282,11 +338,13 @@
         padding: 14px;
         gap: 14px;
     }
+    /* Capped at 40% of the screen height so the name, When Played and
+       Description start on screen below it. */
     .sc-img,
     .sc-img-missing {
-        width: 100%;
-        max-width: 251px;
-        height: auto;
+        width: auto;
+        max-width: 100%;
+        height: min(40vh, 350px);
         aspect-ratio: 251 / 350;
         margin: 0 auto;
     }
@@ -294,4 +352,7 @@
     .sc-meta { gap: 6px; margin-bottom: 12px; }
     .sc-pill { font-size: 11px; padding: 3px 8px; }
     .sc-section p { font-size: 14px; }
+
+    /* No arrow keys on a phone. */
+    .sc-hint-keys { display: none; }
 }

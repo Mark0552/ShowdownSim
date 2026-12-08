@@ -14,13 +14,27 @@ import './StatsPage.css';
 
 interface Props {
     onBack: () => void;
+    /** Where an empty history points: the lobby. The button shows only when given. */
+    onPlay?: () => void;
 }
 
 type Tab = 'history' | 'career';
+
+/** "Derek Jeter ('05 UL #221)" → the name and the card details, so a phone
+ *  can set the details on a second, smaller line. */
+function splitCardName(full: string): [string, string] {
+    const m = /^(.*\S)\s+(\([^()]*\))$/.exec(full || '');
+    return m ? [m[1], m[2]] : [full, ''];
+}
+
+function CardName({ full }: { full: string }) {
+    const [name, details] = splitCardName(full);
+    return <>{name}{details && <span className="career-card-details"> {details}</span>}</>;
+}
 type CareerTab = 'hitters' | 'pitchers';
 type SortDir = 'asc' | 'desc';
 
-export default function StatsPage({ onBack }: Props) {
+export default function StatsPage({ onBack, onPlay }: Props) {
     const [tab, setTab] = useState<Tab>('history');
     const [careerTab, setCareerTab] = useState<CareerTab>('hitters');
     const [loading, setLoading] = useState(true);
@@ -49,6 +63,14 @@ export default function StatsPage({ onBack }: Props) {
         if (c) setHoveredCard(c);
     };
     const hideCard = () => setHoveredCard(null);
+    // On a phone the preview comes with a full-screen backdrop, which can
+    // appear under a pointer that is still on the name. Moving onto that
+    // backdrop or the preview must not close it, or it would shut as soon
+    // as it opened; from there the backdrop and its × close it.
+    const leaveCard = () => {
+        if (document.querySelector('.ct-backdrop:hover, .card-tooltip:hover')) return;
+        hideCard();
+    };
 
     // Career
     const [battingStats, setBattingStats] = useState<any[]>([]);
@@ -62,16 +84,29 @@ export default function StatsPage({ onBack }: Props) {
         }).catch(() => { /* the data loads below fail the same way and end the spinner */ });
     }, []);
 
+    // A request still in flight for the tab that was left must not end
+    // the spinner of the tab now showing, or fill it with its rows.
     useEffect(() => {
-        setLoading(true);
+        let current = true;
+        const done = () => { if (current) setLoading(false); };
         if (tab === 'history') {
-            getGameHistory().then(data => { setGames(data); setLoading(false); }).catch(() => setLoading(false));
+            getGameHistory().then(data => { if (current) setGames(data); }).then(done, done);
         } else {
             Promise.all([getCareerBattingStats(), getCareerPitchingStats()])
-                .then(([b, p]) => { setBattingStats(b); setPitchingStats(p); setLoading(false); })
-                .catch(() => setLoading(false));
+                .then(([b, p]) => { if (current) { setBattingStats(b); setPitchingStats(p); } })
+                .then(done, done);
         }
+        return () => { current = false; };
     }, [tab]);
+
+    // The spinner goes up with the tab switch itself, so the new tab never
+    // shows a frame of its empty state ("No batting stats recorded yet.")
+    // before its data is asked for.
+    const selectTab = (next: Tab) => {
+        if (next === tab) return;
+        setLoading(true);
+        setTab(next);
+    };
 
     // Fetch series rows referenced by history games
     useEffect(() => {
@@ -110,6 +145,7 @@ export default function StatsPage({ onBack }: Props) {
     };
 
     const sortIndicator = (key: string) => sortKey === key ? (sortDir === 'desc' ? ' \u25BC' : ' \u25B2') : '';
+    const ariaSort = (key: string) => sortKey === key ? (sortDir === 'desc' ? 'descending' : 'ascending') : undefined;
 
     const calcBatVal = (s: any, key: string) => {
         if (key === 'avg') return s.ab > 0 ? s.h / s.ab : 0;
@@ -155,15 +191,24 @@ export default function StatsPage({ onBack }: Props) {
                 </div>
 
                 <div className="stats-tabs">
-                    <button className={`stats-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>Game History</button>
-                    <button className={`stats-tab ${tab === 'career' ? 'active' : ''}`} onClick={() => setTab('career')}>Career Stats</button>
+                    <button className={`stats-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => selectTab('history')}>Game History</button>
+                    <button className={`stats-tab ${tab === 'career' ? 'active' : ''}`} onClick={() => selectTab('career')}>Career Stats</button>
                 </div>
 
                 {loading && <p className="stats-loading">Loading...</p>}
 
                 {!loading && tab === 'history' && (() => {
                     if (games.length === 0) {
-                        return <div className="stats-history"><p className="stats-empty">No finished games yet.</p></div>;
+                        return (
+                            <div className="stats-history">
+                                <p className="stats-empty">No finished games yet.</p>
+                                {onPlay && (
+                                    <div className="stats-empty-action">
+                                        <button className="stats-play-btn" onClick={onPlay}>Find a game</button>
+                                    </div>
+                                )}
+                            </div>
+                        );
                     }
 
                     // Overall + last-10 record
@@ -269,30 +314,30 @@ export default function StatsPage({ onBack }: Props) {
                         </div>
 
                         {careerTab === 'hitters' && (
-                            <div className="stats-table-wrap">
+                            <div className="career-table-wrap">
                                 {sortedBatting.length === 0 && <p className="stats-empty">No batting stats recorded yet.</p>}
                                 {sortedBatting.length > 0 && (
-                                    <table className="stats-table">
+                                    <table className="career-table">
                                         <thead>
                                             <tr>
                                                 <th>Player</th>
-                                                <th className="sortable" onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
-                                                <th className="sortable" onClick={() => handleSort('pa')}>PA{sortIndicator('pa')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ab')}>AB{sortIndicator('ab')}</th>
-                                                <th className="sortable" onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
-                                                <th className="sortable" onClick={() => handleSort('db')}>2B{sortIndicator('db')}</th>
-                                                <th className="sortable" onClick={() => handleSort('tr')}>3B{sortIndicator('tr')}</th>
-                                                <th className="sortable" onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
-                                                <th className="sortable" onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
-                                                <th className="sortable" onClick={() => handleSort('rbi')}>RBI{sortIndicator('rbi')}</th>
-                                                <th className="sortable" onClick={() => handleSort('sb')}>SB{sortIndicator('sb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
-                                                <th className="sortable" onClick={() => handleSort('avg')}>AVG{sortIndicator('avg')}</th>
-                                                <th className="sortable" onClick={() => handleSort('obp')}>OBP{sortIndicator('obp')}</th>
-                                                <th className="sortable" onClick={() => handleSort('slg')}>SLG{sortIndicator('slg')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ops')}>OPS{sortIndicator('ops')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('pa')} onClick={() => handleSort('pa')}>PA{sortIndicator('pa')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ab')} onClick={() => handleSort('ab')}>AB{sortIndicator('ab')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('db')} onClick={() => handleSort('db')}>2B{sortIndicator('db')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('tr')} onClick={() => handleSort('tr')}>3B{sortIndicator('tr')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('rbi')} onClick={() => handleSort('rbi')}>RBI{sortIndicator('rbi')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('sb')} onClick={() => handleSort('sb')}>SB{sortIndicator('sb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('avg')} onClick={() => handleSort('avg')}>AVG{sortIndicator('avg')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('obp')} onClick={() => handleSort('obp')}>OBP{sortIndicator('obp')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('slg')} onClick={() => handleSort('slg')}>SLG{sortIndicator('slg')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ops')} onClick={() => handleSort('ops')}>OPS{sortIndicator('ops')}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -300,7 +345,8 @@ export default function StatsPage({ onBack }: Props) {
                                                 <tr key={s.card_id}>
                                                     <td className="stats-player-name stats-card-hover"
                                                         onMouseEnter={() => showCard(s.card_id)}
-                                                        onMouseLeave={hideCard}>{s.card_name}</td>
+                                                        onMouseLeave={leaveCard}
+                                                        onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
                                                     <td>{s.games}</td>
                                                     <td>{s.pa}</td>
                                                     <td>{s.ab}</td>
@@ -327,27 +373,27 @@ export default function StatsPage({ onBack }: Props) {
                         )}
 
                         {careerTab === 'pitchers' && (
-                            <div className="stats-table-wrap">
+                            <div className="career-table-wrap">
                                 {sortedPitching.length === 0 && <p className="stats-empty">No pitching stats recorded yet.</p>}
                                 {sortedPitching.length > 0 && (
-                                    <table className="stats-table">
+                                    <table className="career-table">
                                         <thead>
                                             <tr>
                                                 <th>Player</th>
-                                                <th className="sortable" onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
-                                                <th className="sortable" onClick={() => handleSort('wins')}>W{sortIndicator('wins')}</th>
-                                                <th className="sortable" onClick={() => handleSort('losses')}>L{sortIndicator('losses')}</th>
-                                                <th className="sortable" onClick={() => handleSort('saves')}>SV{sortIndicator('saves')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ip')}>IP{sortIndicator('ip')}</th>
-                                                <th className="sortable" onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
-                                                <th className="sortable" onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
-                                                <th className="sortable" onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
-                                                <th className="sortable" onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
-                                                <th className="sortable" onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
-                                                <th className="sortable" onClick={() => handleSort('bf')}>BF{sortIndicator('bf')}</th>
-                                                <th className="sortable" onClick={() => handleSort('era')}>ERA{sortIndicator('era')}</th>
-                                                <th className="sortable" onClick={() => handleSort('whip')}>WHIP{sortIndicator('whip')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('games')} onClick={() => handleSort('games')}>G{sortIndicator('games')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('wins')} onClick={() => handleSort('wins')}>W{sortIndicator('wins')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('losses')} onClick={() => handleSort('losses')}>L{sortIndicator('losses')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('saves')} onClick={() => handleSort('saves')}>SV{sortIndicator('saves')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ip')} onClick={() => handleSort('ip')}>IP{sortIndicator('ip')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('h')} onClick={() => handleSort('h')}>H{sortIndicator('h')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('r')} onClick={() => handleSort('r')}>R{sortIndicator('r')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('bb')} onClick={() => handleSort('bb')}>BB{sortIndicator('bb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('ibb')} onClick={() => handleSort('ibb')}>IBB{sortIndicator('ibb')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('so')} onClick={() => handleSort('so')}>SO{sortIndicator('so')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('hr')} onClick={() => handleSort('hr')}>HR{sortIndicator('hr')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('bf')} onClick={() => handleSort('bf')}>BF{sortIndicator('bf')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('era')} onClick={() => handleSort('era')}>ERA{sortIndicator('era')}</th>
+                                                <th className="sortable" aria-sort={ariaSort('whip')} onClick={() => handleSort('whip')}>WHIP{sortIndicator('whip')}</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -355,7 +401,8 @@ export default function StatsPage({ onBack }: Props) {
                                                 <tr key={s.card_id}>
                                                     <td className="stats-player-name stats-card-hover"
                                                         onMouseEnter={() => showCard(s.card_id)}
-                                                        onMouseLeave={hideCard}>{s.card_name}</td>
+                                                        onMouseLeave={leaveCard}
+                                                        onClick={() => showCard(s.card_id)}><CardName full={s.card_name} /></td>
                                                     <td>{s.games}</td>
                                                     <td>{s.wins}</td>
                                                     <td>{s.losses}</td>
@@ -381,7 +428,7 @@ export default function StatsPage({ onBack }: Props) {
                 )}
             </div>
 
-            {hoveredCard && <CardTooltip card={hoveredCard} />}
+            {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
 
             {detailStatus && (
                 <div className="stats-game-modal" onClick={() => setDetailStatus(null)}>
@@ -414,10 +461,10 @@ export default function StatsPage({ onBack }: Props) {
                                 <BoxScore
                                     awayTeam={selectedGame.state.awayTeam}
                                     homeTeam={selectedGame.state.homeTeam}
-                                    awayName={selectedGame.away_lineup_name || 'Away'}
-                                    homeName={selectedGame.home_lineup_name || 'Home'}
+                                    awayName={selectedGame.away_username || selectedGame.away_lineup_name || 'Away'}
+                                    homeName={selectedGame.home_username || selectedGame.home_lineup_name || 'Home'}
                                     onCardHover={showCard}
-                                    onCardLeave={hideCard}
+                                    onCardLeave={leaveCard}
                                 />
                             ) : (
                                 <GameLogOverlay

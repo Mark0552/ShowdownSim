@@ -4,24 +4,31 @@
     padding: 24px;
 }
 
+/* Wide enough for the 18-column career hitters table (through OPS) on a
+   desktop window; same width as Rules and the game-detail modal. */
 .stats-container {
-    max-width: 900px;
+    max-width: 1200px;
     margin: 0 auto;
 }
 
+/* Back | title | empty column of the same flexible width, so the title
+   sits at the true centre whatever the Back button's width. */
 .stats-header {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     margin-bottom: 24px;
 }
 
 .stats-header h1 {
+    text-align: center;
     font-size: 24px;
     color: var(--accent);
 }
 
 .stats-back {
+    justify-self: start;
+    white-space: nowrap;
     background: none;
     border: 1px solid var(--border);
     color: var(--text-dim);
@@ -46,7 +53,7 @@
 .stats-tab {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 14px;
     font-weight: 600;
     padding: 10px 20px;
@@ -66,24 +73,52 @@
 }
 
 .stats-loading, .stats-empty {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 14px;
     text-align: center;
     padding: 40px 0;
 }
 
-.stats-table-wrap {
+/* The next step offered under an empty history. */
+.stats-empty-action {
+    display: flex;
+    justify-content: center;
+    margin-top: -16px;
+}
+
+.stats-play-btn {
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 22px;
+    min-height: 40px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.stats-play-btn:hover {
+    filter: brightness(1.1);
+}
+
+/* Career tables. Not ".stats-table": that class is the box score's
+   (GameBoard.css), and rules here used to override it everywhere. */
+.career-table-wrap {
     overflow-x: auto;
 }
 
-.stats-table {
+.career-table {
     width: 100%;
     border-collapse: collapse;
+    font-family: 'Consolas', monospace;
     font-size: 13px;
 }
 
-.stats-table th {
-    text-align: left;
+/* Numbers are right-aligned, header labels with them, so each label sits
+   over its column; the player column reads left to right. */
+.career-table th {
+    text-align: right;
     padding: 10px 12px;
     color: var(--text-dim);
     font-size: 11px;
@@ -93,28 +128,35 @@
     white-space: nowrap;
 }
 
-.stats-table th.sortable {
+.career-table th.sortable {
     cursor: pointer;
     user-select: none;
 }
 
-.stats-table th.sortable:hover {
+.career-table th.sortable:hover {
     color: var(--accent);
 }
 
-.stats-table td {
+.career-table td {
+    text-align: right;
     padding: 10px 12px;
+    color: #8aade0;
     border-bottom: 1px solid rgba(255, 255, 255, 0.05);
     white-space: nowrap;
 }
 
-.stats-table tbody tr:hover {
-    background: var(--bg-secondary);
+.career-table th:first-child,
+.career-table td:first-child {
+    text-align: left;
 }
 
-.stats-player-name {
-    font-weight: 600;
-    color: var(--text);
+.career-table td:first-child {
+    color: #c8d8f8;
+    font-weight: normal;
+}
+
+.career-table tbody tr:hover td {
+    background: var(--bg-secondary);
 }
 
 .stats-record-strip {
@@ -145,7 +187,7 @@
 
 .stats-record-pct {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    color: var(--text-muted);
+    color: var(--text-dim);
     margin-left: 4px;
 }
 
@@ -166,7 +208,7 @@
 }
 
 .stats-standalone-date {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     min-width: 90px;
@@ -204,7 +246,7 @@
 .stats-career-tab {
     background: var(--bg-card);
     border: 1px solid var(--border);
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     font-weight: 600;
     padding: 8px 18px;
@@ -221,13 +263,13 @@
 .stats-career-tab.active {
     border-color: var(--accent);
     color: var(--accent);
-    background: rgba(212, 160, 24, 0.1);
+    background: rgba(233, 69, 96, 0.1);
 }
 
 
 /* View button on game-history rows */
 .stats-view-btn {
-    background: rgba(212, 160, 24, 0.1);
+    background: rgba(233, 69, 96, 0.1);
     border: 1px solid var(--accent-dim);
     color: var(--accent);
     font-size: 12px;
@@ -239,7 +281,7 @@
 }
 
 .stats-view-btn:hover {
-    background: rgba(212, 160, 24, 0.25);
+    background: rgba(233, 69, 96, 0.25);
     border-color: var(--accent);
 }
 
@@ -286,7 +328,7 @@
 }
 
 .stats-game-modal-date {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     font-weight: 400;
 }
@@ -318,7 +360,7 @@
 .stats-game-modal-tab {
     background: none;
     border: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 13px;
     font-weight: 600;
     padding: 8px 18px;
@@ -418,7 +460,7 @@
     .stats-career-tab {
         padding: 8px 12px;
         font-size: 12px;
-        min-height: 36px;
+        min-height: 40px;
         flex: 0 0 auto;
     }
 
@@ -457,9 +499,26 @@
     /* Tables stay native — overflow-x on the wrapper handles narrow
        viewports. Tighten cell padding so more columns fit before
        scrolling kicks in. */
-    .stats-table { font-size: 12px; }
-    .stats-table th { padding: 8px 8px; font-size: 10px; }
-    .stats-table td { padding: 8px 8px; }
+    .career-table { font-size: 12px; }
+    .career-table th { padding: 8px 8px; font-size: 10px; }
+    .career-table td { padding: 8px 8px; }
+
+    /* The player column stays put while the numbers scroll sideways under
+       it; the card details drop to a smaller second line so the column
+       stays narrow. */
+    .career-table-wrap { background: var(--bg-primary); }
+    .career-table th:first-child,
+    .career-table td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--bg-primary);
+    }
+    .career-card-details {
+        display: block;
+        font-size: 10px;
+        color: var(--text-dim);
+    }
 
     /* Game-detail modal: full-viewport on phone (matches the rest of
        the in-game modal pattern). */
@@ -472,23 +531,29 @@
         border-radius: 0;
         border-width: 0;
     }
+    /* The × stays top-right whatever the title length; a long title
+       wraps (the date under it) instead of pushing the × to its own row. */
     .stats-game-modal-header {
         padding: 10px 12px;
         gap: 8px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
     }
     .stats-game-modal-title {
         font-size: 14px;
+        flex: 1;
+        min-width: 0;
         flex-wrap: wrap;
-        gap: 6px;
+        gap: 2px 6px;
+        overflow-wrap: anywhere;
     }
     .stats-game-modal-date { font-size: 11px; }
     /* Collapse CLOSE label to × icon, matching ModalFrame and overlay-panel. */
     .stats-game-modal-close {
         font-size: 0;
-        padding: 4px 10px;
-        min-width: 32px;
-        min-height: 32px;
+        padding: 0;
+        flex-shrink: 0;
+        min-width: 40px;
+        min-height: 40px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -512,5 +577,27 @@
         min-height: 40px;
     }
     .stats-game-modal-body { padding: 10px 12px; }
+
+    /* Box score in the game-detail modal: GameBoard.css sizes the in-game
+       box score down to 9px for the board's overlay; this full-screen view
+       has the room for the larger size it has always had here. */
+    .stats-game-modal-body .stats-table { font-size: 12px; }
+    .stats-game-modal-body .stats-table th { padding: 8px; font-size: 10px; }
+    .stats-game-modal-body .stats-table td { padding: 8px; }
+    .stats-game-modal-body .stats-table th,
+    .stats-game-modal-body .stats-table td { white-space: nowrap; }
+    /* Each table scrolls sideways on its own (the section label above it
+       stays put), with the player column pinned. */
+    .stats-game-modal-body .stats-table {
+        display: block;
+        overflow-x: auto;
+    }
+    .stats-game-modal-body .stats-table th:first-child,
+    .stats-game-modal-body .stats-table td:first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background: var(--bg-primary);
+    }
 }
 

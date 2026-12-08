@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './RulesPage.css';
 
 interface Props {
@@ -53,18 +53,99 @@ export default function RulesPage({ onBack }: Props) {
     const sections = tab === 'start' ? START_SECTIONS
         : tab === 'advanced' ? ADVANCED_SECTIONS
         : EXPERT_SECTIONS;
+    const [activeId, setActiveId] = useState(sections[0].id);
+
+    const pageRef = useRef<HTMLDivElement>(null);
+    const stickyRef = useRef<HTMLDivElement>(null);
+    const tocRef = useRef<HTMLElement>(null);
+
+    // The pinned header (and, on a phone, the pinned contents row under it)
+    // publish their real heights as CSS variables: the contents row sticks
+    // right under the header, and a section jumped to lands below both
+    // instead of under them (scroll-margin-top in RulesPage.css).
+    useLayoutEffect(() => {
+        const page = pageRef.current, sticky = stickyRef.current, toc = tocRef.current;
+        if (!page || !sticky || !toc) return;
+        const update = () => {
+            page.style.setProperty('--rules-sticky-h', `${sticky.offsetHeight}px`);
+            page.style.setProperty('--rules-toc-h', `${toc.offsetHeight}px`);
+        };
+        update();
+        if (typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(update);
+        observer.observe(sticky);
+        observer.observe(toc);
+        return () => observer.disconnect();
+    }, []);
+
+    // "You are here" in the contents: the last section whose top has reached
+    // the bottom of the pinned area, or the last section once the page can
+    // scroll no further.
+    useEffect(() => {
+        let frame = 0;
+        const track = () => {
+            frame = 0;
+            const sticky = stickyRef.current, toc = tocRef.current;
+            if (!sticky || !toc) return;
+            const tocPinned = window.matchMedia?.('(max-width: 899px)').matches;
+            const pinnedBottom = Math.max(
+                sticky.getBoundingClientRect().bottom,
+                tocPinned ? toc.getBoundingClientRect().bottom : 0,
+            );
+            const els = sections
+                .map(sec => document.getElementById(sec.id))
+                .filter((el): el is HTMLElement => !!el);
+            if (els.length === 0) return;
+            const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+            let current = els[0];
+            if (atBottom && window.scrollY > 0) current = els[els.length - 1];
+            else for (const el of els) if (el.getBoundingClientRect().top <= pinnedBottom + 40) current = el;
+            setActiveId(current.id);
+        };
+        const onScroll = () => { if (!frame) frame = requestAnimationFrame(track); };
+        track();
+        window.addEventListener('scroll', onScroll, { passive: true });
+        window.addEventListener('resize', onScroll);
+        return () => {
+            window.removeEventListener('scroll', onScroll);
+            window.removeEventListener('resize', onScroll);
+            if (frame) cancelAnimationFrame(frame);
+        };
+    }, [sections]);
+
+    // On a phone the contents is one sideways-scrolling row: keep the
+    // active link in view as the reader moves down the page.
+    useEffect(() => {
+        const toc = tocRef.current;
+        const link = toc?.querySelector<HTMLElement>('.rules-toc-link.active');
+        if (!toc || !link || toc.scrollWidth <= toc.clientWidth) return;
+        const left = link.offsetLeft - toc.offsetLeft;
+        if (left < toc.scrollLeft || left + link.offsetWidth > toc.scrollLeft + toc.clientWidth) {
+            toc.scrollTo?.({ left: Math.max(0, left - 12), behavior: 'smooth' });
+        }
+    }, [activeId]);
+
+    const selectTab = (next: Tab) => {
+        setTab(next);
+        const nextSections = next === 'start' ? START_SECTIONS
+            : next === 'advanced' ? ADVANCED_SECTIONS
+            : EXPERT_SECTIONS;
+        setActiveId(nextSections[0].id);
+    };
 
     const scrollTo = (id: string) => {
         const el = document.getElementById(id);
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!el) return;
+        setActiveId(id);
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
 
     return (
-        <div className="rules-page">
+        <div className="rules-page" ref={pageRef}>
             <div className="rules-container">
-                <div className="rules-stickytop">
+                <div className="rules-stickytop" ref={stickyRef}>
                     <div className="rules-header">
-                        <button className="rules-back" onClick={onBack}>&larr; Menu</button>
+                        <button className="rules-back" onClick={onBack}>&larr; Back</button>
                         <h1>Showdown Rules</h1>
                         <div className="rules-header-spacer" />
                     </div>
@@ -72,25 +153,26 @@ export default function RulesPage({ onBack }: Props) {
                     <div className="rules-tabs">
                         <button
                             className={`rules-tab ${tab === 'start' ? 'active' : ''}`}
-                            onClick={() => setTab('start')}
+                            onClick={() => selectTab('start')}
                         >Getting Started</button>
                         <button
                             className={`rules-tab ${tab === 'advanced' ? 'active' : ''}`}
-                            onClick={() => setTab('advanced')}
+                            onClick={() => selectTab('advanced')}
                         >Advanced Rules</button>
                         <button
                             className={`rules-tab ${tab === 'expert' ? 'active' : ''}`}
-                            onClick={() => setTab('expert')}
+                            onClick={() => selectTab('expert')}
                         >Expert Rules</button>
                     </div>
                 </div>
 
                 <div className="rules-layout">
-                    <nav className="rules-toc">
+                    <nav className="rules-toc" ref={tocRef} aria-label="Sections">
                         {sections.map(s => (
                             <button
                                 key={s.id}
-                                className="rules-toc-link"
+                                className={`rules-toc-link ${activeId === s.id ? 'active' : ''}`}
+                                aria-current={activeId === s.id ? 'location' : undefined}
                                 onClick={() => scrollTo(s.id)}
                             >{s.title}</button>
                         ))}
