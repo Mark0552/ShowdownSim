@@ -97,6 +97,8 @@ describe('actions outside their phase or side', () => {
         await home.sync();
         assert.equal(home.latestState(), before, 'nothing was applied');
         assert.equal(before.state.controlModifier, 0);
+        assert.deepEqual(defence.peek('action_rejected').map(m => m.message), ['', '', '', ''],
+            'each one is answered, without a notice');
         home.close();
         away.close();
     });
@@ -157,6 +159,35 @@ describe('mistimed actions', () => {
             latest = home.latestState();
         }
         assert.equal(home.peek('error').length + away.peek('error').length, 0);
+        home.close();
+        away.close();
+    });
+
+    test('an action the phase does not offer is answered with an empty refusal', async () => {
+        // The client holds its buttons until the server answers an action.
+        // A click left over from the previous phase (the turn stayed on this
+        // side) has nothing to show, but it still needs that answer.
+        const { home, away } = await startGame();
+        home.action({ type: 'ROLL_SWING' });    // sp_roll is home's, but only ROLL_STARTERS belongs to it
+        const refusal = await home.next('action_rejected');
+        assert.equal(refusal.message, '', 'a stale action has nothing to show');
+        await home.sync();
+        await away.sync();
+        assert.equal(home.peek('error').length, 0);
+        assert.equal(home.peek('game_state').length + away.peek('game_state').length, 0, 'the game did not move');
+        assert.equal(away.peek('action_rejected').length, 0, 'only the sender is answered');
+        home.close();
+        away.close();
+    });
+
+    test('a double tap is answered twice: the state, then a refusal', async () => {
+        const { home, away } = await startGame();
+        home.action({ type: 'ROLL_STARTERS' });
+        home.action({ type: 'ROLL_STARTERS' });
+        await home.sync();
+        assert.equal(home.peek('game_state').length, 1);
+        assert.equal(home.peek('action_rejected').length, 1, 'the second tap gets an answer too');
+        assert.equal(home.peek('error').length, 0);
         home.close();
         away.close();
     });

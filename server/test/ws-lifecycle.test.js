@@ -55,6 +55,7 @@ describe('replaced connections', () => {
         assert.match(notice.message, /another tab or device/i);
 
         oldHome.action({ type: 'ROLL_STARTERS' });
+        assert.equal((await oldHome.next('action_rejected')).message, '', 'answered, so its lock is released');
         await oldHome.sync();
         await away.sync();
         assert.equal(away.peek('game_state').length, 0, 'the replaced socket must not move the game');

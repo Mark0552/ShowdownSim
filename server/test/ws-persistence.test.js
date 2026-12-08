@@ -400,6 +400,8 @@ describe('acting with cards the sender does not hold', () => {
         await home.sync();
         await away.sync();
         assert.equal(away.peek('game_state').length, 0);
+        assert.deepEqual(home.peek('action_rejected').map(m => m.message), ['', '', ''],
+            'each one is answered, so the sender is not left waiting');
         home.close();
         away.close();
     });

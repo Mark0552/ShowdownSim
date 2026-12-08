@@ -25,7 +25,12 @@
  *     set_lineup_update                the draft-mode counterparts
  *     player_left, player_joined       the opponent's connection came or went
  *     action_rejected { message }      an action was refused; the session
- *                                      carries on
+ *                                      carries on. Every action the server
+ *                                      does not apply gets one (or an
+ *                                      error). An empty message means the
+ *                                      action was merely stale (a duplicate,
+ *                                      or sent for a phase or seat the game
+ *                                      has left): nothing to show
  *     error { message }                this connection cannot proceed; the
  *                                      clients treat it as fatal
  *
@@ -391,6 +396,17 @@ function send(ws, message) {
  */
 function rejectAction(ws, message) {
     send(ws, { type: 'action_rejected', message });
+}
+
+/**
+ * Answer an action that is simply stale: a duplicate, or one sent for a
+ * phase or seat the game has since left. There is nothing to tell the
+ * player, so the message is empty and the clients release their action lock
+ * without a notice; the state that made the action stale reaches them (or
+ * has already) as usual.
+ */
+function ignoreAction(ws) {
+    rejectAction(ws, '');
 }
 
 // A connection that dies without a FIN (phone asleep, signal lost) still
@@ -913,7 +929,10 @@ function handleDraftAction(ws, action, userId, room) {
     // two never connect at the same instant. The draft itself still waits
     // for both (startDraftIfReady).
     if (actionType === 'READY_FOR_DRAFT') {
-        if (room.state) return; // already started, ignore
+        if (room.state) {
+            ignoreAction(ws); // already started
+            return;
+        }
         room.draftReady[role] = true;
         room.broadcast({ type: 'draft_ready_update', ready: room.draftReady });
         startDraftIfReady(room);
@@ -1129,7 +1148,10 @@ function handleAction(conn, msg) {
     }
     // A socket whose seat was taken over by a newer connection has already
     // been told; it no longer acts for the player.
-    if (!room.isSeated(userId, ws)) return;
+    if (!room.isSeated(userId, ws)) {
+        ignoreAction(ws);
+        return;
+    }
 
     const action = msg.action;
     if (!action || typeof action !== 'object' || Array.isArray(action) || typeof action.type !== 'string') {
@@ -1173,11 +1195,13 @@ function handleAction(conn, msg) {
         return;
     }
 
-    // Validate action is valid for current phase (silently ignore race conditions)
+    // Validate action is valid for current phase. Usually a race: a click
+    // left over from the phase before, with the turn still on this side.
     const actionType = action.type;
     const allowed = VALID_ACTIONS[room.state.phase] || [];
     if (!allowed.includes(actionType)) {
         console.log(`Ignored invalid action '${actionType}' for phase '${room.state.phase}' (likely race condition)`);
+        ignoreAction(ws);
         return;
     }
     const iconsHere = USE_ICON_BY_PHASE[room.state.phase];
@@ -1190,6 +1214,7 @@ function handleAction(conn, msg) {
         const holder = [ownTeam?.pitcher, ...(ownTeam?.lineup || [])].find(p => p && p.cardId === action.cardId);
         if (!iconsHere.includes(action.icon) || !holder?.icons?.includes(action.icon)) {
             console.log(`Ignored USE_ICON '${String(action.icon)}' in phase '${room.state.phase}' (game ${room.gameId})`);
+            ignoreAction(ws);
             return;
         }
     }
