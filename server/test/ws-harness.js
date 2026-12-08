@@ -224,7 +224,9 @@ export async function startFakeSupabase() {
     /** Environment that points a spawned server at this fake. */
     fake.env = { SUPABASE_URL: fake.url, SUPABASE_SERVICE_KEY: 'test-service-key' };
     fake.reads = (table) => fake.requests.filter(r => r.method === 'GET' && (!table || r.table === table));
-    fake.writes = (table) => fake.requests.filter(r => r.method === 'PATCH' && (!table || r.table === table));
+    /** Saves of one game. Tests share the fake, so "no writes" is asked per game. */
+    fake.gameWrites = (gameId) => fake.requests.filter(r =>
+        r.method === 'PATCH' && r.table === 'games' && r.query.includes(`id=eq.${gameId}`));
     fake.stop = () => new Promise(resolve => {
         httpServer.closeAllConnections();
         httpServer.close(resolve);

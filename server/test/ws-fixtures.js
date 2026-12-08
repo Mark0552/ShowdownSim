@@ -15,14 +15,28 @@ import { buildLineup, initializeGame, act, acceptDefenseSetup } from './helpers.
  * A play state a few steps into game 1 (starters rolled, first at-bat
  * pending), stamped with both lineups the way the server saves it.
  * `overrides` are merged on top, e.g. `{ inning: 7 }` to make a restored
- * state easy to tell from a freshly initialised one.
+ * state easy to tell from a freshly initialised one. `spRoll` is the d20 for
+ * the starting-pitcher roll (1-5 = SP1, 6-10 = SP2, ...).
  */
-export function playState(homeId, awayId, overrides = {}) {
+export function playState(homeId, awayId, overrides = {}, spRoll = 1) {
     const homeLineup = buildLineup();
     const awayLineup = buildLineup({ offset: 12 });
     let state = initializeGame(homeLineup, awayLineup, homeId, awayId);
-    state = acceptDefenseSetup(act(state, { type: 'ROLL_STARTERS' }, [1]));
+    state = acceptDefenseSetup(act(state, { type: 'ROLL_STARTERS' }, [spRoll]));
     return { ...state, homeLineup, awayLineup, ...overrides };
+}
+
+/**
+ * A finished game in which the home starter and the listed home relievers
+ * (card ids) each faced batters, as the series bookkeeping reads it.
+ */
+export function finishedGameState(homeId, awayId, { spRoll = 1, homeRelieversUsed = [] } = {}) {
+    const state = playState(homeId, awayId, { isOver: true, winnerId: homeId }, spRoll);
+    const pitcherStats = { ...state.homeTeam.pitcherStats };
+    for (const cardId of [state.homeTeam.pitcher.cardId, ...homeRelieversUsed]) {
+        pitcherStats[cardId] = { ...pitcherStats[cardId], bf: 9 };
+    }
+    return { ...state, homeTeam: { ...state.homeTeam, pitcherStats } };
 }
 
 /**

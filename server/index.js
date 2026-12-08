@@ -131,8 +131,8 @@ async function writeGameRow(gameId, update, superseded) {
 }
 
 /**
- * Fallback for seriesContext when series.reliever_history hasn't been synced
- * yet. Scans every finished game's bullpen + archivedPlayers for non-starter
+ * Which relievers pitched in which games of a series, for seriesContext.
+ * Scans every finished game's bullpen + archivedPlayers for non-starter
  * pitchers with bf > 0 and attributes them to the creator or opponent bucket
  * based on each game's home_user_id. Mirrors the client's
  * syncSeriesRelieverHistoryFromGames. Takes an array of games and the
@@ -172,11 +172,11 @@ function deriveRelieverHistoryFromGames(games, creatorUserId) {
 }
 
 /**
- * Fallback for seriesContext when series.starter_offset hasn't been synced
- * yet. Scans game 1's home team for the Starter-N assignment (active pitcher
- * + bullpen + archivedPlayers, so a mid-game pitching change doesn't hide
- * the original starter). Returns 1-4 or null. Mirror of the client's
- * findGame1StarterNumber in game/src/lib/games.ts.
+ * Which rotation slot started game 1 of a series, for seriesContext. Scans
+ * game 1's home team for the Starter-N assignment (active pitcher + bullpen
+ * + archivedPlayers, so a mid-game pitching change doesn't hide the original
+ * starter). Returns 1-4 or null. Mirror of the client's
+ * findGame1StarterNumber in game/src/lib/series/sync.ts.
  */
 function deriveStarterOffsetFromGame1(state) {
     const home = state?.homeTeam;
@@ -830,6 +830,12 @@ async function initializeIfReady(room, row) {
  * Series context for games 2+ (which starter is up, which relievers are
  * tired), built from the database so it never depends on what a client
  * sends. Returns null for single games and for game 1.
+ *
+ * The finished games are the record. series.starter_offset and
+ * series.reliever_history are copies the clients write after each game; they
+ * can be missing, or one game behind when a client's sync did not land, and
+ * a history that is one game behind erases exactly the appearance fatigue
+ * depends on. They are used only when the games cannot answer.
  */
 async function buildSeriesContext(row) {
     const seriesId = row.series_id;
@@ -841,43 +847,27 @@ async function buildSeriesContext(row) {
         .select('home_user_id, starter_offset, reliever_history')
         .eq('id', seriesId)
         .maybeSingle());
+    const games = await dbRead(`games of series ${seriesId}`, () => supabase
+        .from('games')
+        .select('game_number, status, state, home_user_id, away_user_id')
+        .eq('series_id', seriesId)) || [];
 
-    // The clients sync starter_offset and reliever_history after each game,
-    // but the next game can start before that lands; fall back to deriving
-    // them from the finished games themselves.
-    let offset = series?.starter_offset || 0;
-    if (!offset) {
-        const game1 = await dbRead(`game 1 of series ${seriesId}`, () => supabase
-            .from('games')
-            .select('state')
-            .eq('series_id', seriesId)
-            .eq('game_number', 1)
-            .maybeSingle());
-        offset = deriveStarterOffsetFromGame1(game1?.state) || 1;
-    }
+    const game1 = games.find(game => game.game_number === 1);
+    const offset = deriveStarterOffsetFromGame1(game1?.state) || series?.starter_offset || 1;
 
-    let relieverHistory = series?.reliever_history;
-    const emptyHistory = !relieverHistory
-        || (Object.keys(relieverHistory.creator || {}).length === 0
-            && Object.keys(relieverHistory.opponent || {}).length === 0
-            && Object.keys(relieverHistory.home || {}).length === 0
-            && Object.keys(relieverHistory.away || {}).length === 0);
-    if (emptyHistory && series?.home_user_id) {
-        const siblingGames = await dbRead(`games of series ${seriesId}`, () => supabase
-            .from('games')
-            .select('game_number, status, state, home_user_id, away_user_id')
-            .eq('series_id', seriesId));
-        if (siblingGames && siblingGames.length > 0) {
-            relieverHistory = deriveRelieverHistoryFromGames(siblingGames, series.home_user_id);
-        }
-    }
+    // Without the creator's id the games cannot be split into the two
+    // buckets, so the stored history is the best there is.
+    const creatorUserId = series?.home_user_id || null;
+    const relieverHistory = creatorUserId
+        ? deriveRelieverHistoryFromGames(games, creatorUserId)
+        : (series?.reliever_history || { creator: {}, opponent: {} });
 
     return {
         gameNumber,
         homeStarterOffset: offset,
         awayStarterOffset: offset,
-        relieverHistory: relieverHistory || { creator: {}, opponent: {} },
-        creatorUserId: series?.home_user_id || null,
+        relieverHistory,
+        creatorUserId,
     };
 }
 

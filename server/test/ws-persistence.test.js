@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import { startServer, startFakeSupabase, connect, join, uuid, sleep, waitFor } from './ws-harness.js';
 import { buildLineup } from './helpers.js';
-import { playState, lateGameState, gameRow, legalAction } from './ws-fixtures.js';
+import { playState, lateGameState, finishedGameState, gameRow, legalAction } from './ws-fixtures.js';
 
 let fake;
 let server;
@@ -53,7 +53,7 @@ describe('restoring a saved game', () => {
         assert.equal((await home.next('game_state')).state.inning, 7);
         assert.equal((await away.next('game_state')).state.inning, 7);
         await sleep(50);
-        assert.equal(fake.writes('games').length, 0);
+        assert.equal(fake.gameWrites(gameId).length, 0);
         home.close();
         away.close();
     });
@@ -72,7 +72,7 @@ describe('restoring a saved game', () => {
             client.close();
         }
         await sleep(50);
-        assert.equal(fake.writes('games').length, 0, 'the saved game must not be overwritten');
+        assert.equal(fake.gameWrites(gameId).length, 0, 'the saved game must not be overwritten');
         assert.equal(row.state.inning, 7);
 
         // Once the database answers again the same game comes back.
@@ -147,7 +147,7 @@ describe('restoring a saved game', () => {
         const away = await join(server, { gameId, userId: awayId, role: 'away' });
         assert.equal((await away.next('game_state')).state.inning, 7);
         assert.equal((await home.next('player_joined')).userId, awayId);
-        assert.equal(fake.writes('games').length, 0);
+        assert.equal(fake.gameWrites(gameId).length, 0);
         home.close();
         away.close();
     });
@@ -182,7 +182,7 @@ describe('restoring a saved game', () => {
         assert.match((await home.next('action_rejected')).message, /game is over/i);
         assert.equal(home.peek('error').length, 0);
         await sleep(50);
-        assert.equal(fake.writes('games').length, 0);
+        assert.equal(fake.gameWrites(game.gameId).length, 0);
         home.close();
         away.close();
     });
@@ -216,6 +216,83 @@ describe('starting a new game', () => {
         assert.equal((await client.next('error')).message, 'Game not found');
         assert.equal((await server.health()).rooms, roomsBefore);
         client.close();
+    });
+});
+
+describe('series games', () => {
+    /**
+     * A series whose creator is home throughout: games 1 and 2 finished,
+     * game 3 created by a client with only the two lineups on its row.
+     * The same home reliever pitched in both finished games.
+     */
+    function seedSeriesAtGame3(seriesFields) {
+        const series = { id: uuid(), creatorId: uuid(), opponentId: uuid() };
+        const game1 = finishedGameState(series.creatorId, series.opponentId, { spRoll: 6 });   // SP2 started
+        series.relieverId = game1.homeTeam.bullpen.find(p => p.role === 'Reliever').cardId;
+        const used = { spRoll: 6, homeRelieversUsed: [series.relieverId] };
+        const players = { home_user_id: series.creatorId, away_user_id: series.opponentId, series_id: series.id };
+
+        fake.tables.series.push({ id: series.id, home_user_id: series.creatorId, ...seriesFields(series) });
+        fake.tables.games.push(
+            gameRow({ id: uuid(), ...players, game_number: 1, status: 'finished', state: finishedGameState(series.creatorId, series.opponentId, used) }),
+            gameRow({ id: uuid(), ...players, game_number: 2, status: 'finished', state: finishedGameState(series.creatorId, series.opponentId, used) }),
+        );
+        series.game3 = gameRow({
+            id: uuid(), ...players, game_number: 3,
+            state: { homeLineup: game1.homeLineup, awayLineup: game1.awayLineup },
+        });
+        fake.tables.games.push(series.game3);
+        return series;
+    }
+
+    async function startGame3(series) {
+        const home = await join(server, { gameId: series.game3.id, userId: series.creatorId, role: 'home' });
+        const away = await join(server, { gameId: series.game3.id, userId: series.opponentId, role: 'away' });
+        const state = (await away.next('game_state')).state;
+        home.close();
+        away.close();
+        return state;
+    }
+
+    test('rotation and reliever fatigue come from the finished games when the series row was never synced', async () => {
+        const series = seedSeriesAtGame3(() => ({ starter_offset: null, reliever_history: null }));
+        const state = await startGame3(series);
+
+        assert.notEqual(state.phase, 'sp_roll', 'a series game 2+ never rolls for starters');
+        // SP2 started game 1, so game 3 is SP4's turn.
+        assert.equal(state.homeTeam.pitcher.assignedPosition, 'Starter-4');
+        assert.equal(state.awayTeam.pitcher.assignedPosition, 'Starter-4');
+        const reliever = state.homeTeam.bullpen.find(p => p.cardId === series.relieverId);
+        assert.equal(reliever.ipPenalty, 2, 'pitched in games 1 and 2');
+    });
+
+    test('a reliever history that is one game behind does not hide the latest appearance', async () => {
+        // The clients write these columns after each game; here the sync
+        // after game 2 never happened.
+        const series = seedSeriesAtGame3(s => ({
+            starter_offset: 2,
+            reliever_history: { creator: { [s.relieverId]: [1] }, opponent: {} },
+        }));
+        const state = await startGame3(series);
+
+        const reliever = state.homeTeam.bullpen.find(p => p.cardId === series.relieverId);
+        assert.equal(reliever.ipPenalty, 2);
+        assert.equal(state.homeTeam.pitcher.assignedPosition, 'Starter-4');
+    });
+
+    test('a failed series read does not start the game with a guessed rotation', async () => {
+        const series = seedSeriesAtGame3(() => ({ starter_offset: 2, reliever_history: null }));
+        fake.intercept = ({ method, table }) => (method === 'GET' && table === 'series' ? 'fail' : undefined);
+
+        const home = await join(server, { gameId: series.game3.id, userId: series.creatorId, role: 'home' });
+        const away = await connect(server);
+        away.send({ type: 'join_game', gameId: series.game3.id, userId: series.opponentId, role: 'away' });
+        assert.match((await away.next('error')).message, /could not load/i);
+        await home.sync();
+        assert.equal(home.peek('game_state').length, 0);
+        assert.equal(fake.gameWrites(series.game3.id).length, 0);
+        home.close();
+        away.close();
     });
 });
 
@@ -287,7 +364,7 @@ describe('saving', () => {
         fake.intercept = async ({ method }) => {
             if (method === 'PATCH' && !heldBack) { heldBack = true; await sleep(300); }
         };
-        const { home, away, row } = await startNewGame();
+        const { gameId, home, away, row } = await startNewGame();
 
         home.action({ type: 'ROLL_STARTERS' });
         let latest = await away.next('game_state');
@@ -300,7 +377,7 @@ describe('saving', () => {
         await sleep(400);   // anything still in flight has landed by now
         assert.deepEqual(row.state, latest.state);
 
-        const logLengths = fake.writes('games').map(w => w.body.state.gameLog.length);
+        const logLengths = fake.gameWrites(gameId).map(w => w.body.state.gameLog.length);
         assert.deepEqual(logLengths, [...logLengths].sort((a, b) => a - b), 'writes went out oldest first');
         home.close();
         away.close();
@@ -309,11 +386,11 @@ describe('saving', () => {
     test('a failed write is retried', async () => {
         let failures = 1;
         fake.intercept = ({ method }) => (method === 'PATCH' && failures-- > 0 ? 'fail' : undefined);
-        const { home, away, row } = await startNewGame();
+        const { gameId, home, away, row } = await startNewGame();
 
         await waitFor(() => row.status === 'in_progress', 'the retried save to land', 3000);
         assert.equal(row.state.phase, 'sp_roll');
-        assert.equal(fake.writes('games').length, 2);
+        assert.equal(fake.gameWrites(gameId).length, 2);
         home.close();
         away.close();
     });
