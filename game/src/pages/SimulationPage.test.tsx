@@ -132,6 +132,19 @@ describe('SimulationPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('Cancel terminates the worker and returns to the idle state', async () => {
+        render(<SimulationPage onBack={() => {}} />);
+        const runButton = await screen.findByRole('button', { name: 'Run Simulation' });
+        await waitFor(() => expect(runButton).toHaveProperty('disabled', false));
+        fireEvent.click(runButton);
+        const worker = FakeWorker.instances[FakeWorker.instances.length - 1];
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(worker.terminated).toBe(true);
+        // Terminating is the whole protocol: the worker is never sent a cancel message.
+        expect(worker.posted.map(m => m.type)).toEqual(['run']);
+        screen.getByRole('button', { name: 'Run Simulation' });
+    });
+
     test('lists the All Hitters tab in the order of the Val it displays', async () => {
         await runToResults();
         const ratings = [...document.querySelectorAll('.sim-table tbody tr td:first-child')].map(td => Number(td.textContent));

@@ -3,10 +3,12 @@
  *
  * Messages:
  *   → from main: { type: 'run'; config: SimConfig; hitters: RawHitter[]; pitchers: RawPitcher[] }
- *   → from main: { type: 'cancel' }
  *   ← from worker: { type: 'progress'; phase: 'icons-on' | 'icons-off'; done: number; total: number; elapsedMs: number }
  *   ← from worker: { type: 'done'; data: SimExportData; seed: string; elapsedMs: number }
  *   ← from worker: { type: 'error'; message: string }
+ *
+ * A run is one synchronous call, so no message can reach the worker while it
+ * is busy: the page cancels by terminating the worker.
  */
 
 /// <reference lib="webworker" />
@@ -27,18 +29,12 @@ interface RunMsg {
     hitters: RawHitter[];
     pitchers: RawPitcher[];
 }
-interface CancelMsg { type: 'cancel' }
-type InMsg = RunMsg | CancelMsg;
 
 type PhaseName = 'icons-on' | 'icons-off';
 
-let cancelled = false;
-
-self.onmessage = (e: MessageEvent<InMsg>) => {
+self.onmessage = (e: MessageEvent<RunMsg>) => {
     const msg = e.data;
-    if (msg.type === 'cancel') { cancelled = true; return; }
     if (msg.type === 'run') {
-        cancelled = false;
         try {
             runSimulation(msg);
         } catch (err: any) {
@@ -57,7 +53,7 @@ function runPhase(
     hitters: PreparedHitter[], pitchers: PreparedPitcher[],
     config: SimConfig, seed: string, mode: IconsMode,
     phase: PhaseName, startTime: number,
-): { hitters: HitterFinal[]; pitchers: PitcherFinal[] } | null {
+): { hitters: HitterFinal[]; pitchers: PitcherFinal[] } {
     const rollDie = seededDie(seed);
     // V rerolls draw from their own stream so they cannot push the icons-on
     // run out of step with the icons-off run that shares its seed.
@@ -68,7 +64,6 @@ function runPhase(
 
     let lastPost = 0;
     for (let i = 0; i < total; i++) {
-        if (cancelled) return null;
         const hitter = hitters[i];
         const stats = createHitterStats(hitter);
 
@@ -112,10 +107,7 @@ function runSimulation(msg: RunMsg) {
     const seed = msg.config.SEED || String(Date.now());
 
     const onResults = runPhase(hitters, pitchers, msg.config, seed, 'on', 'icons-on', startTime);
-    if (!onResults) return;
-
     const offResults = runPhase(hitters, pitchers, msg.config, seed, 'off', 'icons-off', startTime);
-    if (!offResults) return;
 
     const data: SimExportData = {
         hittersOn: onResults.hitters,
