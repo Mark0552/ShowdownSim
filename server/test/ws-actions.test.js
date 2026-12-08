@@ -12,7 +12,10 @@ import { buildLineup } from './helpers.js';
 import { legalAction } from './ws-fixtures.js';
 
 let server;
-before(async () => { server = await startServer(); });
+// These tests play a game as fast as the server answers, three messages a
+// step from one socket, which is well over the per-socket limit meant for
+// people clicking. The limit has its own test in ws-hardening.
+before(async () => { server = await startServer({ WS_MAX_MESSAGES_PER_SECOND: '1000000' }); });
 after(async () => { await server.stop(); });
 
 /** Two players in a freshly started game (phase sp_roll, home to act). */
