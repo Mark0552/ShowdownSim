@@ -34,6 +34,8 @@ try {
 }
 
 const PORT = process.env.PORT || 3001;
+// How long a room with nobody connected keeps its in-memory state.
+const ROOM_IDLE_MS = Number(process.env.ROOM_IDLE_MS) || 60000;
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://jdvgjiklswargnqrqiet.supabase.co';
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY || '';
 
@@ -148,12 +150,24 @@ class Room {
         // For draft mode: each player must signal READY_FOR_DRAFT before the
         // draft state is initialized. Both must be present + ready to start.
         this.draftReady = { home: false, away: false };
+        this.cleanupTimer = null;
     }
 
+    /**
+     * Seat a player on this socket. Returns the socket that held the seat
+     * before, if it was a different one, so the caller can tell it.
+     */
     addPlayer(userId, role, ws) {
+        const previous = this.players.get(userId);
         this.players.set(userId, { ws, role });
         if (role === 'home') this.homeUserId = userId;
         if (role === 'away') this.awayUserId = userId;
+        return previous && previous.ws !== ws ? previous.ws : null;
+    }
+
+    /** True while `ws` is the connection currently seated for `userId`. */
+    isSeated(userId, ws) {
+        return this.players.get(userId)?.ws === ws;
     }
 
     removePlayer(userId) {
@@ -252,20 +266,55 @@ wss.on('connection', (ws) => {
         }
     });
 
-    ws.on('close', () => {
-        const { room, userId } = conn;
-        if (room && userId) {
-            room.removePlayer(userId);
-            room.broadcast({ type: 'player_left', userId });
-            // Clean up empty rooms after a delay
-            setTimeout(() => {
-                if (room.players.size === 0) {
-                    rooms.delete(room.gameId);
-                }
-            }, 60000);
-        }
-    });
+    ws.on('close', () => leaveRoom(conn));
 });
+
+/**
+ * Give up whatever seat this socket holds (it closed, or is joining
+ * somewhere else).
+ */
+function leaveRoom(conn) {
+    const { ws, room, userId } = conn;
+    conn.room = null;
+    conn.userId = null;
+    if (!room || !userId) return;
+    // The player may already be seated on a newer connection (reconnect
+    // after a silent network drop, second tab). That seat is theirs: this
+    // older socket going away must not remove it or announce a departure.
+    if (!room.isSeated(userId, ws)) return;
+    room.removePlayer(userId);
+    room.broadcast({ type: 'player_left', userId });
+    scheduleRoomCleanup(room);
+}
+
+function getOrCreateRoom(gameId) {
+    let room = rooms.get(gameId);
+    if (!room) {
+        room = new Room(gameId);
+        rooms.set(gameId, room);
+    }
+    // Someone is arriving, so any pending cleanup no longer applies.
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = null;
+    return room;
+}
+
+/**
+ * Drop a room once it has stood empty for ROOM_IDLE_MS. One timer per room,
+ * cancelled by the next join, and it only ever removes the room it was armed
+ * for: a timer left over from an earlier disconnect must not delete a room
+ * the players have since come back to.
+ */
+function scheduleRoomCleanup(room) {
+    if (room.players.size > 0) return;
+    clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = setTimeout(() => {
+        room.cleanupTimer = null;
+        if (room.players.size === 0 && rooms.get(room.gameId) === room) {
+            rooms.delete(room.gameId);
+        }
+    }, ROOM_IDLE_MS);
+}
 
 // ============================================================================
 // MESSAGE HANDLERS
@@ -302,16 +351,23 @@ async function handleJoinGame(conn, msg) {
         return;
     }
 
-    // Get or create room
-    let room = rooms.get(gameId);
-    if (!room) {
-        room = new Room(gameId);
-        rooms.set(gameId, room);
+    // One socket holds one seat: joining another game (or as someone else)
+    // gives up the seat it had, so the old room is not left with a ghost.
+    if (conn.room && (conn.room.gameId !== gameId || conn.userId !== userId)) {
+        leaveRoom(conn);
     }
 
-    room.addPlayer(userId, role, ws);
+    const room = getOrCreateRoom(gameId);
+
+    const replaced = room.addPlayer(userId, role, ws);
     conn.userId = userId;
     conn.room = room;
+    if (replaced) {
+        // Left open on purpose: the clients reconnect whenever their socket
+        // closes, so closing it would make two tabs of the same player take
+        // the seat from each other in a loop.
+        send(replaced, { type: 'error', message: 'This game was opened in another tab or device.' });
+    }
 
     // Store lineup data on the room
     if (isLineupShaped(lineupData)) {
@@ -882,6 +938,9 @@ function handleAction(conn, msg) {
         send(ws, { type: 'error', message: 'Not in a game' });
         return;
     }
+    // A socket whose seat was taken over by a newer connection has already
+    // been told; it no longer acts for the player.
+    if (!room.isSeated(userId, ws)) return;
 
     const action = msg.action;
     if (!action || typeof action !== 'object' || Array.isArray(action) || typeof action.type !== 'string') {
