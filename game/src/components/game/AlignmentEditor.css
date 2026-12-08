@@ -67,7 +67,7 @@
 }
 
 .ae-reset:hover:not(:disabled) {
-    border-color: var(--accent);
+    border-color: #d4a018;
     color: var(--text);
 }
 
@@ -436,14 +436,16 @@
 }
 
 .ae-cancel:hover {
-    border-color: var(--accent);
+    border-color: #d4a018;
     color: var(--text);
 }
 
+/* Gold like the substitution modal's Confirm (.sm-btn-primary): it
+   commits a lineup change. Red is the board's roll-the-dice colour. */
 .ae-accept {
-    background: var(--accent);
+    background: #d4a018;
     border: none;
-    color: #fff;
+    color: #002;
     padding: 10px 26px;
     border-radius: 5px;
     cursor: pointer;
@@ -453,7 +455,7 @@
 }
 
 .ae-accept:hover:not(:disabled) {
-    background: var(--accent-dim);
+    filter: brightness(1.1);
 }
 
 .ae-accept:disabled {
