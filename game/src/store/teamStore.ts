@@ -1,12 +1,13 @@
 import { useReducer, useCallback, useMemo } from 'react';
 import type { Card } from '../types/cards';
 import type { RosterSlot, Team } from '../types/team';
+import { LINEUP_SLOT_DEFS } from '../types/team';
 import { validateTeam, calculateTotalPoints } from '../logic/teamRules';
 
-type TeamAction =
+export type TeamAction =
     | { type: 'ADD_TO_SLOT'; card: Card; slotKey: string }
     | { type: 'REMOVE_CARD'; cardId: string }
-    | { type: 'SET_LINEUP_ORDER'; orderedCardIds: string[] }
+    | { type: 'SET_SLOT_ORDER'; lineupOrder: string[] }
     | { type: 'SET_STARTER_ORDER'; orderedCardIds: string[] }
     | { type: 'CLEAR' }
     | { type: 'LOAD'; team: Team };
@@ -17,7 +18,57 @@ const UNIQUE_SLOTS = new Set([
     'Starter-1', 'Starter-2', 'Starter-3', 'Starter-4',
 ]);
 
-function teamReducer(state: Team, action: TeamAction): Team {
+const DEFAULT_LINEUP_ORDER: readonly string[] = LINEUP_SLOT_DEFS.map(d => d.key);
+
+export function emptyTeam(): Team {
+    return { name: '', slots: [], rules: 'AL', lineupOrder: [...DEFAULT_LINEUP_ORDER] };
+}
+
+function isLineupOrder(value: unknown): value is string[] {
+    return Array.isArray(value)
+        && value.length === DEFAULT_LINEUP_ORDER.length
+        && DEFAULT_LINEUP_ORDER.every(key => value.includes(key));
+}
+
+/** The nine lineup slot keys in batting order. A team without a usable
+ *  lineupOrder falls back to its stored battingOrder numbers, so the order
+ *  its owner chose survives a load; slots with no number go last. */
+export function resolveLineupOrder(team: Team): string[] {
+    if (isLineupOrder(team.lineupOrder)) return team.lineupOrder;
+    const numbered = team.slots
+        .filter(s => s.battingOrder != null && DEFAULT_LINEUP_ORDER.includes(s.assignedPosition))
+        .sort((a, b) => a.battingOrder! - b.battingOrder!)
+        .map(s => s.assignedPosition);
+    const seen = new Set(numbered);
+    return [...seen, ...DEFAULT_LINEUP_ORDER.filter(key => !seen.has(key))];
+}
+
+/** battingOrder is derived, never set directly: the filled lineup slots are
+ *  numbered 1..n in lineupOrder and every other slot gets null. Applied after
+ *  every action, so no edit (add, replace, move, load) can leave a starter
+ *  without a number or a bench player with one. */
+function withBattingOrder(team: Team): Team {
+    const lineupOrder = resolveLineupOrder(team);
+    const filled = new Set(team.slots.map(s => s.assignedPosition));
+    const numberBySlot = new Map<string, number>();
+    for (const key of lineupOrder) {
+        if (filled.has(key)) numberBySlot.set(key, numberBySlot.size + 1);
+    }
+    let changed = lineupOrder !== team.lineupOrder;
+    const slots = team.slots.map(s => {
+        const battingOrder = numberBySlot.get(s.assignedPosition) ?? null;
+        if (s.battingOrder === battingOrder) return s;
+        changed = true;
+        return { ...s, battingOrder };
+    });
+    return changed ? { ...team, lineupOrder, slots } : team;
+}
+
+export function teamReducer(state: Team, action: TeamAction): Team {
+    return withBattingOrder(applyAction(state, action));
+}
+
+function applyAction(state: Team, action: TeamAction): Team {
     switch (action.type) {
         case 'ADD_TO_SLOT': {
             if (state.slots.some(s => s.card.id === action.card.id)) return state;
@@ -37,16 +88,10 @@ function teamReducer(state: Team, action: TeamAction): Team {
         case 'REMOVE_CARD': {
             return { ...state, slots: state.slots.filter(s => s.card.id !== action.cardId) };
         }
-        case 'SET_LINEUP_ORDER': {
-            const orderMap = new Map(action.orderedCardIds.map((id, i) => [id, i + 1]));
-            return {
-                ...state,
-                slots: state.slots.map(s => ({
-                    ...s,
-                    battingOrder: orderMap.has(s.card.id) ? orderMap.get(s.card.id)! : s.battingOrder,
-                })),
-            };
-        }
+        case 'SET_SLOT_ORDER':
+            return isLineupOrder(action.lineupOrder)
+                ? { ...state, lineupOrder: action.lineupOrder }
+                : state;
         case 'SET_STARTER_ORDER': {
             // Re-assign starter slot keys based on new order
             const newSlots = state.slots.map(s => {
@@ -59,7 +104,7 @@ function teamReducer(state: Team, action: TeamAction): Team {
             return { ...state, slots: newSlots };
         }
         case 'CLEAR':
-            return { name: '', slots: [], rules: 'AL' };
+            return emptyTeam();
         case 'LOAD':
             return action.team;
         default:
@@ -67,21 +112,20 @@ function teamReducer(state: Team, action: TeamAction): Team {
     }
 }
 
-const initialTeam: Team = { name: '', slots: [], rules: 'AL' };
-
 export function useTeamStore() {
-    const [team, dispatch] = useReducer(teamReducer, initialTeam);
+    const [team, dispatch] = useReducer(teamReducer, undefined, emptyTeam);
 
     const validation = useMemo(() => validateTeam(team), [team]);
     const totalPoints = useMemo(() => calculateTotalPoints(team.slots), [team.slots]);
     const rosterCardIds = useMemo(() => new Set(team.slots.map(s => s.card.id)), [team.slots]);
+    const lineupOrder = useMemo(() => resolveLineupOrder(team), [team]);
 
     const addToSlot = useCallback((card: Card, slotKey: string) =>
         dispatch({ type: 'ADD_TO_SLOT', card, slotKey }), []);
     const removeCard = useCallback((cardId: string) =>
         dispatch({ type: 'REMOVE_CARD', cardId }), []);
-    const setLineupOrder = useCallback((orderedCardIds: string[]) =>
-        dispatch({ type: 'SET_LINEUP_ORDER', orderedCardIds }), []);
+    const setSlotOrder = useCallback((lineupOrder: string[]) =>
+        dispatch({ type: 'SET_SLOT_ORDER', lineupOrder }), []);
     const setStarterOrder = useCallback((orderedCardIds: string[]) =>
         dispatch({ type: 'SET_STARTER_ORDER', orderedCardIds }), []);
     const clearTeam = useCallback(() => dispatch({ type: 'CLEAR' }), []);
@@ -103,9 +147,9 @@ export function useTeamStore() {
         team.slots.filter(s => s.assignedPosition === 'bench'), [team.slots]);
 
     return {
-        team, validation, totalPoints, rosterCardIds, slotMap,
+        team, validation, totalPoints, rosterCardIds, slotMap, lineupOrder,
         starterSlots, bullpenSlots, benchSlots,
-        addToSlot, removeCard, setLineupOrder, setStarterOrder,
+        addToSlot, removeCard, setSlotOrder, setStarterOrder,
         clearTeam, dispatch,
     };
 }

@@ -19,7 +19,7 @@ interface Props {
 const LINEUP_DRAG_MARKER = 'application/lineup-internal';
 
 export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClick }: Props) {
-    const { team, slotMap, setLineupOrder, removeCard, addToSlot } = teamStore;
+    const { lineupOrder, slotMap, setSlotOrder, removeCard, addToSlot } = teamStore;
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -29,49 +29,15 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
     const isActive = (slotKey: string) =>
         activeSlot?.type === 'field' && activeSlot.slotKey === slotKey;
 
-    // Card order persisted via team save — derive from team slots or default
-    const [cardOrder, setCardOrder] = useState<string[]>(() => {
-        // Check if team has a saved lineup order
-        const saved = (team as any).lineupOrder;
-        if (saved && Array.isArray(saved) && saved.length === LINEUP_SLOT_DEFS.length) {
-            return saved;
-        }
-        return LINEUP_SLOT_DEFS.map(d => d.key);
-    });
-
-    // When team loads (e.g., from save), restore card order
-    useEffect(() => {
-        const saved = (team as any).lineupOrder;
-        if (saved && Array.isArray(saved) && saved.length === LINEUP_SLOT_DEFS.length) {
-            setCardOrder(saved);
-        }
-    }, [(team as any).lineupOrder]); // eslint-disable-line
-
+    // The slot order, and the batting numbers derived from it, live in the
+    // team store so they are saved with the team and follow Clear / Undo.
     const defMap = new Map(LINEUP_SLOT_DEFS.map(d => [d.key, d]));
-    const display = cardOrder.map(key => ({
+    const display = lineupOrder.map(key => ({
         key,
         label: defMap.get(key)!.label,
         filterPos: defMap.get(key)!.filterPos,
         slot: slotMap.get(key) || null,
     }));
-
-    // Sync batting order numbers to match visual order
-    const filledIds = display.filter(d => d.slot).map(d => d.slot!.card.id);
-    useEffect(() => {
-        if (filledIds.length === 0) return;
-        const currentOrder = team.slots
-            .filter(s => s.battingOrder != null)
-            .sort((a, b) => a.battingOrder! - b.battingOrder!)
-            .map(s => s.card.id);
-        if (JSON.stringify(currentOrder) !== JSON.stringify(filledIds)) {
-            setLineupOrder(filledIds);
-        }
-    }, [cardOrder, team.slots.length]); // eslint-disable-line
-
-    // Save cardOrder into team whenever it changes (for persistence)
-    useEffect(() => {
-        (team as any).lineupOrder = cardOrder;
-    }, [cardOrder]); // eslint-disable-line
 
     // If the hovered slot's card was removed (drag-to-delete, etc.), the
     // onMouseLeave may not fire — clear hover when the slot map changes.
@@ -136,12 +102,10 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
             // Internal reorder — just swap card positions in the visual order
             const fromIdx = parseInt(internalFrom);
             if (fromIdx === targetIdx) return;
-            const newOrder = [...cardOrder];
+            const newOrder = [...lineupOrder];
             const [moved] = newOrder.splice(fromIdx, 1);
             newOrder.splice(targetIdx, 0, moved);
-            setCardOrder(newOrder);
-            const newFilledIds = newOrder.map(key => slotMap.get(key)?.card.id).filter(Boolean) as string[];
-            setLineupOrder(newFilledIds);
+            setSlotOrder(newOrder);
             dragRef.current = targetIdx;
             return;
         }
@@ -212,9 +176,9 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 if (idx === 0) return;
-                                                const next = [...cardOrder];
+                                                const next = [...lineupOrder];
                                                 [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                                setCardOrder(next);
+                                                setSlotOrder(next);
                                             }}
                                             aria-label="Move left in batting order"
                                         >&lt;</button>
@@ -224,9 +188,9 @@ export default function LineupBar({ teamStore, dragStore, activeSlot, onSlotClic
                                             onClick={(e) => {
                                                 e.stopPropagation();
                                                 if (idx === display.length - 1) return;
-                                                const next = [...cardOrder];
+                                                const next = [...lineupOrder];
                                                 [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                                setCardOrder(next);
+                                                setSlotOrder(next);
                                             }}
                                             aria-label="Move right in batting order"
                                         >&gt;</button>
