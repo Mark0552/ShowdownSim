@@ -494,6 +494,13 @@ export default function GamePage({ gameId, onBack }: Props) {
 
     const isMyTurn = myTurn === myRole && !opponentDisconnected;
 
+    // series.home_wins / away_wins are the creator's / opponent's wins, but
+    // the board labels the record with THIS game's home and away names, and
+    // the schedule swaps who is home from game to game.
+    const creatorIsHome = !gameRow || !seriesRow || gameRow.home_user_id === seriesRow.home_user_id;
+    const creatorWins = seriesRow?.home_wins || 0;
+    const opponentWins = seriesRow?.away_wins || 0;
+
     return (
         <div className="game-page">
             <GameBoard
@@ -508,8 +515,8 @@ export default function GamePage({ gameId, onBack }: Props) {
                 seriesInfo={seriesRow ? {
                     gameNumber: gameRow?.game_number || 1,
                     bestOf: seriesRow.best_of,
-                    homeWins: seriesRow.home_wins || 0,
-                    awayWins: seriesRow.away_wins || 0,
+                    homeWins: creatorIsHome ? creatorWins : opponentWins,
+                    awayWins: creatorIsHome ? opponentWins : creatorWins,
                 } : undefined}
                 onNextSeriesGame={seriesRow ? handleNextSeriesGame : undefined}
                 onExit={onBack}

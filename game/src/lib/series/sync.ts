@@ -9,6 +9,7 @@
  */
 
 import { getSeries, getSeriesGames, updateSeries } from './db';
+import { tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 import type { SeriesRow } from '../../types/game';
 
 /**
@@ -109,23 +110,22 @@ export async function syncSeriesRelieverHistoryFromGames(seriesId: string): Prom
 }
 
 /**
- * Sync series.home_wins / series.away_wins + series.status from the actual
- * completed-game rows. Safe to call any number of times — uses games as the
- * source of truth so page revisits / reloads don't double-count. Returns the
- * latest series row so the caller can update its UI immediately.
+ * Sync series.home_wins (creator) / series.away_wins (opponent) + series.status
+ * from the actual completed-game rows. Safe to call any number of times — uses
+ * games as the source of truth so page revisits / reloads don't double-count.
+ * Returns the latest series row so the caller can update its UI immediately.
  */
 export async function syncSeriesWinsFromGames(seriesId: string): Promise<SeriesRow> {
     const games = await getSeriesGames(seriesId);
     const series = await getSeries(seriesId);
-    const homeWins = games.filter(g => g.status === 'finished' && g.winner_user_id === g.home_user_id).length;
-    const awayWins = games.filter(g => g.status === 'finished' && g.winner_user_id === g.away_user_id).length;
-    const decided = Math.max(homeWins, awayWins) > series.best_of / 2;
-    const updates: Partial<SeriesRow> = { home_wins: homeWins, away_wins: awayWins };
+    const { creatorWins, opponentWins } = tallySeriesWins(games, series.home_user_id);
+    const decided = isSeriesDecided(series.best_of, creatorWins, opponentWins);
+    const updates: Partial<SeriesRow> = { home_wins: creatorWins, away_wins: opponentWins };
     if (decided && series.status !== 'finished') {
         updates.status = 'finished';
-        updates.winner_user_id = homeWins > awayWins ? series.home_user_id : (series.away_user_id || null);
+        updates.winner_user_id = creatorWins > opponentWins ? series.home_user_id : (series.away_user_id || null);
     }
-    if (homeWins !== series.home_wins || awayWins !== series.away_wins || (decided && series.status !== 'finished')) {
+    if (creatorWins !== series.home_wins || opponentWins !== series.away_wins || (decided && series.status !== 'finished')) {
         await updateSeries(seriesId, updates);
     }
     return { ...series, ...updates } as SeriesRow;

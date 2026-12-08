@@ -23,7 +23,7 @@ export {
 
 export { finalizeSeriesGame } from './finalize';
 
-export { isCreatorHomeInGame, homeFieldLabel } from '../seriesSchedule';
+export { isCreatorHomeInGame, homeFieldLabel, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 export {
     computeStarterSlot,
     findStarterNameInLineup,
