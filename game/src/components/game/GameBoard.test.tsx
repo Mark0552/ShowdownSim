@@ -129,10 +129,44 @@ describe('dice freeze', () => {
         expect(frozenOnMobile(container)).toBe(true);
         expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll .label')?.textContent).toBe('STARTERS');
 
-        act(() => { vi.advanceTimersByTime(600); });
+        act(() => { vi.advanceTimersByTime(1300); });
         expect(frozenOnMobile(container)).toBe(false);
         expect(container.querySelector('.gb-m-act-btn-label')?.textContent).toBe('ROLL PITCH');
         expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll .roll-big')?.textContent).toBe('13');
+    });
+
+    it('mobile: holds the settled value on screen before a roll that ends the at-bat clears the boxes', () => {
+        setViewport(true);
+        // I bat (away, top of the inning): the pitch lands in the opponent's
+        // box, my swing in mine.
+        const pitch = makeState({
+            phase: 'swing', lastRoll: 12, lastRollType: 'pitch', lastPitchRoll: 12, lastPitchTotal: 16,
+            usedPitcherChart: true, rollSequence: 1,
+        });
+        const { container, rerender } = render(<GameBoard {...boardProps(pitch, { myRole: 'away' })} />);
+        act(() => { vi.advanceTimersByTime(1300); });
+        expect(container.querySelector('.gb-m-side-top .gb-m-sb-roll .label')?.textContent).toBe('PITCH');
+
+        // Strikeout: the same update advances the batter.
+        const strikeout = makeState({
+            phase: 'pitch', outs: 1, lastRoll: 3, lastRollType: 'swing', lastPitchRoll: 12, lastPitchTotal: 16,
+            lastSwingRoll: 3, lastOutcome: 'SO', usedPitcherChart: true, rollSequence: 2,
+            awayTeam: team('a', { currentBatterIndex: 1 }),
+        });
+        rerender(<GameBoard {...boardProps(strikeout, { myRole: 'away' })} />);
+        const myBox = () => container.querySelector('.gb-m-side-bot .gb-m-sb-roll');
+
+        act(() => { vi.advanceTimersByTime(600); });
+        expect(myBox()?.querySelector('.roll-big')?.textContent).toBe('3');
+        expect(myBox()?.classList.contains('spinning')).toBe(false);
+        act(() => { vi.advanceTimersByTime(699); });
+        expect(myBox()?.querySelector('.roll-big')?.textContent).toBe('3');
+        expect(container.querySelector('.gb-m-sb-result .outcome')).toBeNull();
+
+        // Completion: the board unfreezes, the at-bat is over, the outcome shows.
+        act(() => { vi.advanceTimersByTime(1); });
+        expect(myBox()?.classList.contains('empty')).toBe(true);
+        expect(container.querySelector('.gb-m-sb-result .outcome')?.textContent).toBe('STRIKEOUT');
     });
 
     it('mobile: releases on its own when no box draws the roll', () => {

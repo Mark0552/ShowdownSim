@@ -337,24 +337,30 @@ export function describeRoll(
     }
 }
 
-/** How long a mobile roll box flickers before it shows the real value and
- *  reports completion. */
+/** How long a mobile roll box flickers before it shows the real value. */
 const MOBILE_SPIN_MS = 600;
+/** How long the settled value (and its breakdown) then stays up before the
+ *  box reports completion. Completion unfreezes the board, and for a roll
+ *  that ends the at-bat the unfreeze is also what clears both boxes — with
+ *  no pause the real number would be on screen for a single frame. */
+const MOBILE_SETTLE_MS = 700;
+const MOBILE_ANIMATION_MS = MOBILE_SPIN_MS + MOBILE_SETTLE_MS;
 
 /** A roll freezes the board until its animation reports completion. If that
  *  report never comes — a roll type no box or spinner draws, a spinner
  *  unmounted or a box emptied mid-spin — nothing else would ever release the
  *  freeze, so the board releases it itself this long after the roll: the
  *  longest animation plus a margin for throttled timers. */
-const DICE_FREEZE_FAILSAFE_MS = Math.max(DICE_ANIMATION_MS, MOBILE_SPIN_MS) + 1000;
+const DICE_FREEZE_FAILSAFE_MS = Math.max(DICE_ANIMATION_MS, MOBILE_ANIMATION_MS) + 1000;
 
 /** Compact d20-roll readout in the mobile sidebar.
  *  Label → big roll → (equation → big total → vs) when a breakdown is present;
  *  swing/bunt skip the breakdown rows. While spinning, only the big roll
  *  number flickers — the equation/total/vs stay hidden so the user doesn't
  *  see stale calc lines next to a still-rolling value.
- *  Calls onSpinComplete after the flicker so the parent's diceAnimating
- *  state clears (the role the desktop SVG DiceSpinner plays). */
+ *  Calls onSpinComplete once the settled value has been held for
+ *  MOBILE_SETTLE_MS, so the parent's diceAnimating state clears (the role
+ *  the desktop SVG DiceSpinner plays). */
 function MobileRollBox({ roll, onSpinComplete }: {
     roll: SideRoll | null;
     onSpinComplete?: () => void;
@@ -377,13 +383,13 @@ function MobileRollBox({ roll, onSpinComplete }: {
         // on mobile, so its own playSound call never fired.
         playSound('dice-roll');
         const interval = setInterval(() => setDisplay(1 + Math.floor(Math.random() * 20)), 60);
-        const timeout = setTimeout(() => {
+        const settle = setTimeout(() => {
             clearInterval(interval);
             setSpinning(false);
             setDisplay(roll.roll);
-            onCompleteRef.current?.();
         }, MOBILE_SPIN_MS);
-        return () => { clearInterval(interval); clearTimeout(timeout); };
+        const done = setTimeout(() => onCompleteRef.current?.(), MOBILE_ANIMATION_MS);
+        return () => { clearInterval(interval); clearTimeout(settle); clearTimeout(done); };
     }, [triggerKey]); // eslint-disable-line react-hooks/exhaustive-deps
     if (!roll) return <div className="gb-m-sb-roll empty"/>;
     const showBreakdown = !spinning && !!roll.breakdown;
