@@ -1,0 +1,46 @@
+/**
+ * Component tests for the Strategy Cards browser, rendered against the real
+ * card list with the fetch replaced by an in-test stand-in.
+ */
+
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import StrategyCardsPage from './StrategyCardsPage';
+
+const CARDS: { Name: string }[] = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../simulation/strategy_cards.json'), 'utf8'),
+);
+
+function okJson(body: unknown) {
+    return { ok: true, status: 200, json: async () => body };
+}
+
+afterEach(() => {
+    vi.unstubAllGlobals();
+});
+
+describe('StrategyCardsPage', () => {
+    test('shows the first card and the size of the list', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okJson(CARDS)));
+        render(<StrategyCardsPage onBack={() => {}} />);
+        await screen.findByText(`1 / ${CARDS.length}`);
+        expect(document.querySelector('.sc-card h2')).not.toBeNull();
+    });
+
+    test('reports a failed download with its status and recovers on Retry', async () => {
+        const fetchMock = vi.fn(async () => okJson(CARDS));
+        fetchMock.mockImplementationOnce(async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token <'); } }) as any);
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(<StrategyCardsPage onBack={() => {}} />);
+        const error = await screen.findByText(/Failed to load strategy cards/);
+        expect(error.textContent).toContain('HTTP 500');
+        expect(error.textContent).not.toContain('Unexpected token');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        await screen.findByText(`1 / ${CARDS.length}`);
+        expect(screen.queryByText(/Failed to load strategy cards/)).toBeNull();
+    });
+});

@@ -54,6 +54,21 @@ describe('PricingPage', () => {
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
 
+    test('reports a failed card download with its status and recovers on Retry', async () => {
+        const fetchMock = vi.fn(async (url: string) => cardFetch(url));
+        fetchMock.mockImplementationOnce(async () => ({ ok: false, status: 503, json: async () => { throw new SyntaxError('Unexpected token <'); } }) as any);
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(<PricingPage onBack={() => {}} />);
+        const error = await screen.findByText(/Failed to load card data/);
+        expect(error.textContent).toContain('HTTP 503');
+        expect(error.textContent).not.toContain('Unexpected token');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        expect(screen.queryByText(/Failed to load card data/)).toBeNull();
+    });
+
     test('a second click on a column header reverses the sort, also under StrictMode', async () => {
         // StrictMode runs state updaters twice in development, as main.tsx does for the app.
         render(<StrictMode><PricingPage onBack={() => {}} /></StrictMode>);

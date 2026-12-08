@@ -131,4 +131,45 @@ describe('SimulationPage', () => {
         fireEvent.click(document.querySelector('.ct-backdrop')!);
         expect(document.querySelector('.card-tooltip')).toBeNull();
     });
+
+    test('lists the All Hitters tab in the order of the Val it displays', async () => {
+        await runToResults();
+        const ratings = [...document.querySelectorAll('.sim-table tbody tr td:first-child')].map(td => Number(td.textContent));
+        expect(ratings).toHaveLength(HITTERS.length);
+        expect(ratings).toEqual([...ratings].sort((a, b) => b - a));
+    });
+
+    test('sends a typed seed to the worker and shows the seed the run used', async () => {
+        render(<SimulationPage onBack={() => {}} />);
+        const runButton = await screen.findByRole('button', { name: 'Run Simulation' });
+        await waitFor(() => expect(runButton).toHaveProperty('disabled', false));
+        fireEvent.change(screen.getByLabelText(/Seed/), { target: { value: ' my-seed ' } });
+        fireEvent.click(runButton);
+        const worker = FakeWorker.instances[FakeWorker.instances.length - 1];
+        expect(worker.posted[0].config.SEED).toBe('my-seed');
+        worker.reply({ type: 'done', data: RESULTS, seed: 'my-seed', elapsedMs: 10 });
+        await screen.findByText(/seed “my-seed”/);
+    });
+
+    test('leaves the seed to the worker when the field is blank', async () => {
+        const worker = await runToResults('picked-by-worker');
+        expect(worker.posted[0].config.SEED).toBeNull();
+        screen.getByText(/seed “picked-by-worker”/);
+    });
+
+    test('reports a failed card download with its status and recovers on Retry', async () => {
+        const fetchMock = vi.fn(async (url: string) => cardFetch(url));
+        fetchMock.mockImplementationOnce(async () => ({ ok: false, status: 404, json: async () => { throw new SyntaxError('Unexpected token <'); } }) as any);
+        vi.stubGlobal('fetch', fetchMock);
+
+        render(<SimulationPage onBack={() => {}} />);
+        const error = await screen.findByText(/Failed to load card data/);
+        expect(error.textContent).toContain('HTTP 404');
+        expect(error.textContent).not.toContain('Unexpected token');
+        expect(screen.getByRole('button', { name: 'Run Simulation' })).toHaveProperty('disabled', true);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Run Simulation' })).toHaveProperty('disabled', false));
+        expect(screen.queryByText(/Failed to load card data/)).toBeNull();
+    });
 });

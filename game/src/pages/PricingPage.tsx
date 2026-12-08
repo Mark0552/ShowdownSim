@@ -16,9 +16,18 @@ interface Props { onBack: () => void; }
 type SortKey = 'overUnderPct' | 'residual' | 'actualPoints' | 'predictedPoints' | 'name' | 'onBaseOrControl' | 'speedOrIp';
 type Kind = 'hitters' | 'starters' | 'bullpen';
 
+/** GET a JSON file. A failed response becomes an error that names the status,
+ *  rather than a JSON parse failure on the body of an error page. */
+async function fetchJson<T>(url: string): Promise<T> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+    return res.json() as Promise<T>;
+}
+
 export default function PricingPage({ onBack }: Props) {
     const [rawData, setRawData] = useState<{ hitters: RawHitter[]; pitchers: RawPitcher[] } | null>(null);
     const [error, setError] = useState('');
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [kind, setKind] = useState<Kind>('hitters');
     const [sortKey, setSortKey] = useState<SortKey>('residual');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -26,13 +35,15 @@ export default function PricingPage({ onBack }: Props) {
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    // Retry bumps loadAttempt to run the load again after a failure.
     useEffect(() => {
+        setError('');
         Promise.all([
-            fetch(`${BASE}hitters.json`).then(r => r.json() as Promise<RawHitter[]>),
-            fetch(`${BASE}pitchers.json`).then(r => r.json() as Promise<RawPitcher[]>),
+            fetchJson<RawHitter[]>(`${BASE}hitters.json`),
+            fetchJson<RawPitcher[]>(`${BASE}pitchers.json`),
         ]).then(([hitters, pitchers]) => setRawData({ hitters, pitchers }))
           .catch((err) => setError(`Failed to load card data: ${err?.message || err}`));
-    }, []);
+    }, [loadAttempt]);
 
     const hitterFit: PricingFit | null = useMemo(
         () => rawData ? fitHitterPricing(rawData.hitters) : null,
@@ -169,7 +180,12 @@ export default function PricingPage({ onBack }: Props) {
                     </p>
                 </div>
 
-                {error && <div className="pricing-error">{error}</div>}
+                {error && (
+                    <div className="pricing-error">
+                        {error}
+                        <button className="pricing-back pricing-retry" onClick={() => setLoadAttempt(n => n + 1)}>Retry</button>
+                    </div>
+                )}
                 {!rawData && !error && <div className="pricing-loading">Loading card catalog…</div>}
 
                 {fit && (

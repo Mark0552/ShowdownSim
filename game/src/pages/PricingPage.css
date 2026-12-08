@@ -57,6 +57,7 @@
     text-align: center;
 }
 .pricing-error { border-color: var(--error); color: var(--error); }
+.pricing-retry { margin-left: 12px; }
 
 .pricing-tabs {
     display: flex;

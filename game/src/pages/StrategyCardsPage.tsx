@@ -36,9 +36,18 @@ function sortCards(a: StrategyCard, b: StrategyCard): number {
     return (a['#'] || 0) - (b['#'] || 0);
 }
 
+/** GET a JSON file. A failed response becomes an error that names the status,
+ *  rather than a JSON parse failure on the body of an error page. */
+async function fetchJson<T>(url: string): Promise<T> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+    return res.json() as Promise<T>;
+}
+
 export default function StrategyCardsPage({ onBack }: Props) {
     const [cards, setCards] = useState<StrategyCard[] | null>(null);
     const [error, setError] = useState('');
+    const [loadAttempt, setLoadAttempt] = useState(0);
 
     // Filter state — Set is mutated by toggling checkboxes. Start with
     // all values selected so the first view shows everything.
@@ -49,12 +58,13 @@ export default function StrategyCardsPage({ onBack }: Props) {
     const [index, setIndex] = useState(0);
     const [imgFailed, setImgFailed] = useState(false);
 
+    // Retry bumps loadAttempt to run the load again after a failure.
     useEffect(() => {
-        fetch(`${BASE}strategy_cards.json`)
-            .then(r => r.json() as Promise<StrategyCard[]>)
+        setError('');
+        fetchJson<StrategyCard[]>(`${BASE}strategy_cards.json`)
             .then(setCards)
             .catch((err) => setError(`Failed to load strategy cards: ${err?.message || err}`));
-    }, []);
+    }, [loadAttempt]);
 
     const filtered = useMemo<StrategyCard[]>(() => {
         if (!cards) return [];
@@ -139,7 +149,10 @@ export default function StrategyCardsPage({ onBack }: Props) {
                         <h1>Strategy Cards</h1>
                         <div />
                     </div>
-                    <div className="sc-error">{error}</div>
+                    <div className="sc-error">
+                        <p>{error}</p>
+                        <button className="sc-nav-btn" onClick={() => setLoadAttempt(n => n + 1)}>Retry</button>
+                    </div>
                 </div>
             </div>
         );

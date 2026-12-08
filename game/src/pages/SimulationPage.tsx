@@ -25,6 +25,14 @@ interface DoneMsg { type: 'done'; data: SimExportData; seed: string; elapsedMs: 
 interface ErrorMsg { type: 'error'; message: string }
 type WorkerOut = ProgressMsg | DoneMsg | ErrorMsg;
 
+/** GET a JSON file. A failed response becomes an error that names the status,
+ *  rather than a JSON parse failure on the body of an error page. */
+async function fetchJson<T>(url: string): Promise<T> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+    return res.json() as Promise<T>;
+}
+
 function sortRows<T extends Record<string, any>>(rows: T[], key: keyof T, dir: 'asc' | 'desc'): T[] {
     const mult = dir === 'desc' ? -1 : 1;
     const copy = [...rows];
@@ -66,6 +74,7 @@ export default function SimulationPage({ onBack }: Props) {
     const [results, setResults] = useState<SimExportData | null>(null);
     const [usedConfig, setUsedConfig] = useState<SimConfig | null>(null);
     const [rawData, setRawData] = useState<{ hitters: RawHitter[]; pitchers: RawPitcher[] } | null>(null);
+    const [loadAttempt, setLoadAttempt] = useState(0);
 
     // View-state (tabs)
     const [viewMode, setViewMode] = useState<'on' | 'off'>('on');
@@ -83,13 +92,14 @@ export default function SimulationPage({ onBack }: Props) {
 
     const workerRef = useRef<Worker | null>(null);
 
-    // Preload card data so the first run doesn't pay the fetch cost
+    // Preload card data so the first run doesn't pay the fetch cost.
+    // Retry bumps loadAttempt to run the load again after a failure.
     useEffect(() => {
         if (rawData) return;
         setPhase('loading');
         Promise.all([
-            fetch(`${BASE}hitters.json`).then(r => r.json() as Promise<RawHitter[]>),
-            fetch(`${BASE}pitchers.json`).then(r => r.json() as Promise<RawPitcher[]>),
+            fetchJson<RawHitter[]>(`${BASE}hitters.json`),
+            fetchJson<RawPitcher[]>(`${BASE}pitchers.json`),
         ]).then(([hitters, pitchers]) => {
             setRawData({ hitters, pitchers });
             setPhase('idle');
@@ -97,7 +107,7 @@ export default function SimulationPage({ onBack }: Props) {
             setErrorMsg(`Failed to load card data: ${err?.message || err}`);
             setPhase('error');
         });
-    }, [rawData]);
+    }, [rawData, loadAttempt]);
 
     const terminateWorker = useCallback(() => {
         if (workerRef.current) {
@@ -325,7 +335,14 @@ export default function SimulationPage({ onBack }: Props) {
                     )}
                 </div>
 
-                {phase === 'error' && <div className="sim-error">{errorMsg}</div>}
+                {phase === 'error' && (
+                    <div className="sim-error">
+                        {errorMsg}
+                        {!rawData && (
+                            <button className="sim-btn sim-retry" onClick={() => setLoadAttempt(n => n + 1)}>Retry</button>
+                        )}
+                    </div>
+                )}
 
                 {phase === 'running' && (
                     <div className="sim-progress-block">
