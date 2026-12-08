@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, fireEvent } from '@testing-library/react';
+import { render, fireEvent, waitFor } from '@testing-library/react';
 import type { Card, HitterCard, PitcherCard, FieldPosition, PitcherRole } from '../types/cards';
+import type { RosterSlot } from '../types/team';
 import { useTeamStore, type TeamAction } from '../store/teamStore';
 import { useDragStore } from '../store/dragStore';
+import { createLineup } from '../lib/lineups';
 import TeamBuilder from './TeamBuilder';
 
 vi.mock('../lib/lineups', () => ({
@@ -162,6 +164,52 @@ describe('lineup status', () => {
         const { one, rosterCell } = renderBuilder(legalRoster());
         fireEvent.click(rosterCell('Backup 1').querySelector('.mobile-ctl-x')!);
         expect(one('.tb-issues-btn').textContent).toBe('1 issue');
+    });
+});
+
+describe('saving', () => {
+    test('a hitter tapped into a filled lineup slot is saved with that batting spot', async () => {
+        const newShortstop = hitter('New Shortstop', 'SS');
+        const onBack = vi.fn();
+        const { one, lineupSlot, catalogTile } = renderBuilder(legalRoster(), [newShortstop], onBack);
+
+        fireEvent.click(lineupSlot('SS'));
+        fireEvent.click(catalogTile('New Shortstop'));
+        expect(lineupSlot('SS').textContent).toContain('New Shortstop');
+
+        fireEvent.change(one('.lineup-name-input'), { target: { value: 'Opening Day' } });
+        fireEvent.click(one('.save-btn'));
+        await waitFor(() => expect(onBack).toHaveBeenCalled());
+
+        const calls = vi.mocked(createLineup).mock.calls;
+        const [name, saved] = calls[calls.length - 1];
+        expect(name).toBe('Opening Day');
+        // What the server reads: the hitters that carry a batting order.
+        const batters = (saved.slots as RosterSlot[])
+            .filter(s => s.battingOrder != null)
+            .sort((a, b) => a.battingOrder! - b.battingOrder!);
+        expect(batters.map(s => s.battingOrder)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        expect(batters[4].card.name).toBe('New Shortstop');
+        expect(saved.lineupOrder).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'CF', 'DH']);
+    });
+
+    test('reordering the lineup with the arrows is what gets saved', async () => {
+        const onBack = vi.fn();
+        const { one, lineupSlot } = renderBuilder(legalRoster(), [], onBack);
+
+        fireEvent.click(lineupSlot('DH').querySelector('[aria-label="Move left in batting order"]')!);
+        fireEvent.change(one('.lineup-name-input'), { target: { value: 'Reordered' } });
+        fireEvent.click(one('.save-btn'));
+        await waitFor(() => expect(onBack).toHaveBeenCalled());
+
+        const calls = vi.mocked(createLineup).mock.calls;
+        const saved = calls[calls.length - 1][1];
+        const byOrder = (saved.slots as RosterSlot[])
+            .filter(s => s.battingOrder != null)
+            .sort((a, b) => a.battingOrder! - b.battingOrder!)
+            .map(s => s.assignedPosition);
+        expect(byOrder).toEqual(['C', '1B', '2B', '3B', 'SS', 'LF-RF-1', 'LF-RF-2', 'DH', 'CF']);
+        expect(saved.lineupOrder).toEqual(byOrder);
     });
 });
 
