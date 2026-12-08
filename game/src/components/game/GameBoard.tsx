@@ -17,7 +17,7 @@ import SubstitutionModal from './SubstitutionModal';
 import DefenseSetupModal from './DefenseSetupModal';
 import BoxScore from './BoxScore';
 import ActionButtons from './ActionButtons';
-import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms } from './DiceSpinner';
+import DiceSpinner, { DICE_ANIMATION_MS, pitchIconTerms, pitchVsLabel } from './DiceSpinner';
 import Scoreboard from './Scoreboard';
 import LineupPanel, { buildIconItems } from './LineupPanel';
 import TopBarControls from './TopBarControls';
@@ -183,7 +183,7 @@ function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
  *    big roll number (the d20 result)
  *    breakdown.equation     (e.g. "+ 6(C) − 1(F) + 3(20)")  ← only when breakdown present
  *    big total              (= breakdown.total)             ← only when breakdown present
- *    breakdown.vs           (e.g. "vs OB 11")               ← optional sub-line
+ *    breakdown.vs           (e.g. "≤ OB 11", "vs SPD 15")   ← optional sub-line
  *  Swing rolls intentionally omit `breakdown` — there's no math, just the number.
  *  Bunt is treated the same way (a single chart roll with no modifier). */
 interface SideRoll {
@@ -305,12 +305,13 @@ export function describeRoll(
             const parts = [`+ ${fieldingTeam.pitcher.control || 0}(C)`];
             if (fatigue > 0) parts.push(`− ${fatigue}(F)`);
             parts.push(...pitchIconTerms(state.lastPitchControlMod || 0, state.controlModifier || 0));
+            const total = state.lastPitchTotal || state.lastRoll;
             return {
                 side: fieldingSide, label: 'PITCH', color: 'red', result: null,
                 breakdown: {
                     equation: parts.join(' '),
-                    total: state.lastPitchTotal || state.lastRoll,
-                    vs: batter ? `vs OB ${batter.onBase}` : undefined,
+                    total,
+                    vs: batter ? pitchVsLabel(total, batter.onBase) : undefined,
                 },
             };
         }

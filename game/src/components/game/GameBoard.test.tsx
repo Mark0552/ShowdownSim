@@ -237,7 +237,7 @@ describe('pitch readout after an inning-ending swing', () => {
 
         const texts = Array.from(container.querySelectorAll('svg.game-board-svg text')).map(t => t.textContent);
         expect(texts).toContain('12 + 5(C) = 17');
-        expect(texts).toContain('vs OB 10');
+        expect(texts).toContain('> OB 10');
         // Pitcher's advantage against me: red, as it was when the pitch landed.
         expect(texts).toContain('PITCHER ADVANTAGE');
         expect(container.querySelector('rect[width="356"]')?.getAttribute('fill')).toBe(RED);
@@ -518,7 +518,7 @@ describe('mobile sidebar after an icon decides the play', () => {
         const oppBox = container.querySelector('.gb-m-side-top .gb-m-sb-roll');
         expect(oppBox?.querySelector('.label')?.textContent).toBe('PITCH');
         expect(oppBox?.querySelector('.eq')?.textContent).toBe('+ 6(C)');
-        expect(oppBox?.querySelector('.vs')?.textContent).toBe('vs OB 12');
+        expect(oppBox?.querySelector('.vs')?.textContent).toBe('> OB 12');
         expect(container.querySelector('.gb-m-side-bot .gb-m-sb-roll')?.classList.contains('empty')).toBe(true);
     });
 
@@ -722,8 +722,15 @@ describe('describeRoll', () => {
         });
         expect(describeRoll(state, 'top', 'home')).toEqual({
             side: 'home', label: 'PITCH', color: 'red', result: null,
-            breakdown: { equation: '+ 4(C) − 1(F) + 3(20)', total: 18, vs: 'vs OB 10' },
+            breakdown: { equation: '+ 4(C) − 1(F) + 3(20)', total: 18, vs: '> OB 10' },
         });
+    });
+
+    it('shows that a pitch tying On-Base goes to the batter', () => {
+        // The pitch has to beat On-Base; 11 vs OB 11 is the batter's chart.
+        const state = makeState({ lastRoll: 7, lastRollType: 'pitch', lastPitchRoll: 7, lastPitchTotal: 11 });
+        const onBase11 = { ...state, awayTeam: team('a', { lineup: SLOTS.map((slot, i) => hitter(`a${i + 1}`, slot, { onBase: 11 })) }) };
+        expect(describeRoll(onBase11, 'top', 'home')?.breakdown?.vs).toBe('\u2264 OB 11');
     });
 
     it('names an RP bonus as RP, not as the 20 icon', () => {

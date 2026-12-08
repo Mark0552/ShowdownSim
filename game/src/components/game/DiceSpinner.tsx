@@ -78,6 +78,15 @@ export function pitchIconTerms(iconMod: number, rpBonus: number): string[] {
     return terms;
 }
 
+/** The pitch total against the batter's On-Base, with the comparison that
+ *  decided the chart: the pitch must BEAT On-Base, so a tie reads
+ *  "≤ OB 11" (batter's chart) rather than a neutral "vs OB 11" that looks
+ *  like it should go to the pitcher. Shared by the desktop spinner and the
+ *  mobile roll box. */
+export function pitchVsLabel(total: number, onBase: number): string {
+    return `${total > onBase ? '>' : '\u2264'} OB ${onBase}`;
+}
+
 /** Build a linear equation string for pitch: "20 + 6(C) - 1(F) + 3(20) = 28" */
 function buildPitchEquation(roll: number, ctrl: number, fatigue: number, iconMod: number, rpBonus: number, total: number) {
     let eq = `${roll} + ${ctrl}(C)`;
@@ -195,7 +204,7 @@ export default function DiceSpinner({
                     {equation}
                 </text>
                 <text x={pitchCX} y={dieY + dieR + 34} textAnchor="middle" fontSize="13" fill="#bbb" fontWeight="normal" fontFamily="monospace">
-                    vs OB {batterOnBase}
+                    {pitchVsLabel(pitchTotal!, batterOnBase ?? 0)}
                 </text>
 
                 {/* Vertical divider */}
@@ -233,7 +242,7 @@ export default function DiceSpinner({
                         {buildPitchEquation(pitchRoll!, pitchControl, fatiguePenalty, controlModifier, rpBonus, pitchTotal!)}
                     </text>
                     <text x={cx} y={dieY + dieR + 38} textAnchor="middle" fontSize="14" fill="#bbb" fontWeight="normal" fontFamily="monospace">
-                        vs OB {batterOnBase}
+                        {pitchVsLabel(pitchTotal!, batterOnBase ?? 0)}
                     </text>
                     {/* Advantage bar */}
                     <rect x={cx - 178} y={advY} width="356" height={advH} rx="4" fill={advantageColor} />
