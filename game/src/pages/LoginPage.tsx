@@ -408,7 +408,7 @@ export default function LoginPage({ onLogin }: Props) {
 
                 {view === 'forgot' && (
                     <form onSubmit={handleForgot} noValidate>
-                        <p style={{ color: 'var(--text-dim)', fontSize: 13, margin: '0 0 12px' }}>
+                        <p className="login-hint">
                             Enter the email address for your account. We'll send you a 6-digit reset code.
                         </p>
                         <input

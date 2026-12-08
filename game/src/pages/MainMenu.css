@@ -49,8 +49,6 @@
 }
 
 .menu-btn:hover { border-color: var(--accent); background: var(--bg-card); }
-.menu-btn.disabled { opacity: 0.4; cursor: not-allowed; }
-.menu-btn.disabled:hover { border-color: var(--border); background: var(--bg-secondary); }
 
 .menu-btn-icon {
     font-size: 28px;

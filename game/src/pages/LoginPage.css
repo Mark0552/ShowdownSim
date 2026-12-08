@@ -180,13 +180,10 @@
     word-break: break-all;
 }
 
-.login-success {
-    color: var(--success);
-    font-size: 14px;
-    margin-bottom: 16px;
-    padding: 12px;
-    background: rgba(74, 222, 128, 0.1);
-    border-radius: 6px;
+.login-hint {
+    color: var(--text-dim);
+    font-size: 13px;
+    margin: 0 0 12px;
 }
 
 /* Mobile (iOS Home Screen, portrait). */
@@ -209,6 +206,7 @@
     .login-success-card { padding: 12px 14px; margin-bottom: 4px; }
     .login-success-icon { display: none; }
     .login-success-card p { margin: 4px 0; }
+    .login-hint { font-size: 14px; }
     /* Forgot password / Create account / Resend code / Back to sign in:
        thumb-sized, matching the toggle on the other views. */
     .login-links { margin-top: 0; }
