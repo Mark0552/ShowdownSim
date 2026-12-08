@@ -22,7 +22,7 @@ interface Props {
 
 export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotClick }: Props) {
     const { slotMap, starterSlots, bullpenSlots, benchSlots,
-            removeCard, setStarterOrder, addToSlot } = teamStore;
+            removeCard, swapSlots, addToSlot } = teamStore;
     const { draggedCard, eligibleSlots, startDrag, endDrag } = dragStore;
     const [hoverCard, setHoverCard] = useState<RosterSlot | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -71,26 +71,19 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
         setHoverCard(null);
     };
 
-    const handleStarterDragOver = (e: React.DragEvent, idx: number, slotKey: string) => {
+    const handleStarterDragOver = (e: React.DragEvent, slotKey: string) => {
         if (draggedCard && eligibleSlots.has(slotKey)) {
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
-        } else if (dragIdx !== null) {
-            // Internal starter reorder
-            e.preventDefault();
-            if (dragIdx !== idx) {
-                const ids = starterSlots.map(s => s.card.id);
-                const [moved] = ids.splice(dragIdx, 1);
-                ids.splice(idx, 0, moved);
-                setStarterOrder(ids);
-                setDragIdx(idx);
-            }
         }
     };
 
-    const handleStarterDragEnd = (e: React.DragEvent, slot: RosterSlot) => {
+    // `slot` is whatever the source cell holds when the drag ends: nothing
+    // after a move, the other pitcher after a swap.
+    const handleStarterDragEnd = (e: React.DragEvent, slot: RosterSlot | undefined) => {
         setDragIdx(null);
         endDrag();
+        if (!slot) return;
         const dropTarget = document.elementFromPoint(e.clientX, e.clientY);
         const isInsideRoster = dropTarget?.closest('.lineup-bar, .roster-panel, .bench-panel');
         if (!isInsideRoster) removeCard(slot.card.id);
@@ -98,13 +91,18 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
 
     const handleStarterDrop = (e: React.DragEvent, slotKey: string) => {
         e.preventDefault();
+        setDragIdx(null);
+        if (!draggedCard || !eligibleSlots.has(slotKey)) return;
         const sourceSlot = e.dataTransfer.getData('application/source-slot');
-        if (draggedCard && eligibleSlots.has(slotKey)) {
+        if (sourceSlot.startsWith('Starter-')) {
+            // Reordering the rotation: trade places with the pitcher already
+            // in the target slot instead of replacing him.
+            swapSlots(sourceSlot, slotKey);
+        } else {
             if (sourceSlot) removeCard(draggedCard.id);
             addToSlot(draggedCard, slotKey);
-            endDrag();
-            setDragIdx(null);
         }
+        endDrag();
     };
 
     // Bullpen drag
@@ -158,8 +156,8 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                 onClick={() => onSlotClick({ type: 'starter', slotKey: def.key })}
                                 draggable={!!slot}
                                 onDragStart={(e) => slot && handleStarterDragStart(e, idx, slot)}
-                                onDragOver={(e) => handleStarterDragOver(e, idx, def.key)}
-                                onDragEnd={(e) => slot && handleStarterDragEnd(e, slot)}
+                                onDragOver={(e) => handleStarterDragOver(e, def.key)}
+                                onDragEnd={(e) => handleStarterDragEnd(e, slot)}
                                 onDrop={(e) => handleStarterDrop(e, def.key)}
                                 onMouseEnter={() => slot && handleMouseEnter(slot)}
                                 onMouseLeave={handleMouseLeave}
@@ -178,21 +176,17 @@ export default function RosterPanel({ teamStore, dragStore, activeSlot, onSlotCl
                                                 onClick={(e) => {
                                                     e.stopPropagation();
                                                     if (idx === 0) return;
-                                                    const ids = starterSlots.map(s => s.card.id);
-                                                    [ids[idx - 1], ids[idx]] = [ids[idx], ids[idx - 1]];
-                                                    setStarterOrder(ids);
+                                                    swapSlots(def.key, STARTER_SLOT_DEFS[idx - 1].key);
                                                 }}
                                                 aria-label="Move up in rotation"
                                             >&lt;</button>
                                             <button
                                                 className="mobile-ctl-arrow"
-                                                disabled={idx === starterSlots.length - 1}
+                                                disabled={idx === STARTER_SLOT_DEFS.length - 1}
                                                 onClick={(e) => {
                                                     e.stopPropagation();
-                                                    if (idx === starterSlots.length - 1) return;
-                                                    const ids = starterSlots.map(s => s.card.id);
-                                                    [ids[idx + 1], ids[idx]] = [ids[idx], ids[idx + 1]];
-                                                    setStarterOrder(ids);
+                                                    if (idx === STARTER_SLOT_DEFS.length - 1) return;
+                                                    swapSlots(def.key, STARTER_SLOT_DEFS[idx + 1].key);
                                                 }}
                                                 aria-label="Move down in rotation"
                                             >&gt;</button>

@@ -8,7 +8,7 @@ export type TeamAction =
     | { type: 'ADD_TO_SLOT'; card: Card; slotKey: string }
     | { type: 'REMOVE_CARD'; cardId: string }
     | { type: 'SET_SLOT_ORDER'; lineupOrder: string[] }
-    | { type: 'SET_STARTER_ORDER'; orderedCardIds: string[] }
+    | { type: 'SWAP_SLOTS'; slotA: string; slotB: string }
     | { type: 'CLEAR' }
     | { type: 'LOAD'; team: Team };
 
@@ -92,16 +92,19 @@ function applyAction(state: Team, action: TeamAction): Team {
             return isLineupOrder(action.lineupOrder)
                 ? { ...state, lineupOrder: action.lineupOrder }
                 : state;
-        case 'SET_STARTER_ORDER': {
-            // Re-assign starter slot keys based on new order
-            const newSlots = state.slots.map(s => {
-                const idx = action.orderedCardIds.indexOf(s.card.id);
-                if (idx >= 0) {
-                    return { ...s, assignedPosition: `Starter-${idx + 1}` };
-                }
-                return s;
-            });
-            return { ...state, slots: newSlots };
+        case 'SWAP_SLOTS': {
+            // Trade the occupants of two single-card slots. Either may be
+            // empty, which makes this a plain move.
+            const { slotA, slotB } = action;
+            if (slotA === slotB || !UNIQUE_SLOTS.has(slotA) || !UNIQUE_SLOTS.has(slotB)) return state;
+            return {
+                ...state,
+                slots: state.slots.map(s =>
+                    s.assignedPosition === slotA ? { ...s, assignedPosition: slotB }
+                    : s.assignedPosition === slotB ? { ...s, assignedPosition: slotA }
+                    : s
+                ),
+            };
         }
         case 'CLEAR':
             return emptyTeam();
@@ -126,8 +129,8 @@ export function useTeamStore() {
         dispatch({ type: 'REMOVE_CARD', cardId }), []);
     const setSlotOrder = useCallback((lineupOrder: string[]) =>
         dispatch({ type: 'SET_SLOT_ORDER', lineupOrder }), []);
-    const setStarterOrder = useCallback((orderedCardIds: string[]) =>
-        dispatch({ type: 'SET_STARTER_ORDER', orderedCardIds }), []);
+    const swapSlots = useCallback((slotA: string, slotB: string) =>
+        dispatch({ type: 'SWAP_SLOTS', slotA, slotB }), []);
     const clearTeam = useCallback(() => dispatch({ type: 'CLEAR' }), []);
 
     // Slot lookup: key -> slot
@@ -149,7 +152,7 @@ export function useTeamStore() {
     return {
         team, validation, totalPoints, rosterCardIds, slotMap, lineupOrder,
         starterSlots, bullpenSlots, benchSlots,
-        addToSlot, removeCard, setSlotOrder, setStarterOrder,
+        addToSlot, removeCard, setSlotOrder, swapSlots,
         clearTeam, dispatch,
     };
 }

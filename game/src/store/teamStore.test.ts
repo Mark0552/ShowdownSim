@@ -165,3 +165,32 @@ describe('loading a saved team', () => {
         expect(team.slots[0].battingOrder).toBeNull();
     });
 });
+
+describe('swapping slots', () => {
+    /** slotKey -> cardId for the rotation. */
+    function rotation(team: Team): Record<string, string> {
+        const out: Record<string, string> = {};
+        for (const s of team.slots) if (s.assignedPosition.startsWith('Starter-')) out[s.assignedPosition] = s.card.id;
+        return out;
+    }
+    const twoStarters = () => run([
+        { type: 'ADD_TO_SLOT', card: pitcher('a'), slotKey: 'Starter-1' },
+        { type: 'ADD_TO_SLOT', card: pitcher('b'), slotKey: 'Starter-2' },
+    ]);
+
+    test('two filled slots trade occupants and nobody leaves the roster', () => {
+        const team = run([{ type: 'SWAP_SLOTS', slotA: 'Starter-1', slotB: 'Starter-2' }], twoStarters());
+        expect(rotation(team)).toEqual({ 'Starter-1': 'b', 'Starter-2': 'a' });
+    });
+
+    test('swapping with an empty slot moves the card there', () => {
+        const team = run([{ type: 'SWAP_SLOTS', slotA: 'Starter-2', slotB: 'Starter-4' }], twoStarters());
+        expect(rotation(team)).toEqual({ 'Starter-1': 'a', 'Starter-4': 'b' });
+    });
+
+    test('slots that hold several cards cannot be swapped', () => {
+        const before = run([{ type: 'ADD_TO_SLOT', card: pitcher('rp', 'Reliever'), slotKey: 'Reliever' }], twoStarters());
+        expect(teamReducer(before, { type: 'SWAP_SLOTS', slotA: 'Reliever', slotB: 'Starter-1' })).toBe(before);
+        expect(teamReducer(before, { type: 'SWAP_SLOTS', slotA: 'Starter-1', slotB: 'Starter-1' })).toBe(before);
+    });
+});
