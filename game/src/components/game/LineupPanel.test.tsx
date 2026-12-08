@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import LineupPanel, { buildIconItems, effectiveIp } from './LineupPanel';
 import type { GameState, PlayerSlot } from '../../engine/gameEngine';
-import { makeHitter, makePitcher, makeTeam } from './testFixtures';
+import { makeHitter, makePitcher, makeTeam } from './panelTestFixtures';
 
 // The server engine and its test fixtures are plain JS with no type declarations.
 // @ts-ignore

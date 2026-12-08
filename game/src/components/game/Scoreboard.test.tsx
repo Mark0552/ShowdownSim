@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
 import Scoreboard, { visibleInnings } from './Scoreboard';
-import { makeTeam } from './testFixtures';
+import { makeTeam } from './panelTestFixtures';
 
 const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
 

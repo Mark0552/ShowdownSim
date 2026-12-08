@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import SubstitutionModal from './SubstitutionModal';
-import { makeHitter, makeState, makeTeam } from './testFixtures';
+import { makeHitter, makeState, makeTeam } from './panelTestFixtures';
 
 // The modal only uses the card pool for hover tooltips.
 vi.mock('../../data/cardData', () => ({

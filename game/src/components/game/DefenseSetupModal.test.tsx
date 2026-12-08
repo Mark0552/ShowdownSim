@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import DefenseSetupModal from './DefenseSetupModal';
-import { makeState } from './testFixtures';
+import { makeState } from './panelTestFixtures';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 

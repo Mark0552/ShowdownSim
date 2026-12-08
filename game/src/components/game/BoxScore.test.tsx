@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import BoxScore from './BoxScore';
 import type { PitcherStats, TeamState } from '../../engine/gameEngine';
-import { makePitcher, makeTeam } from './testFixtures';
+import { makePitcher, makeTeam } from './panelTestFixtures';
 
 const line = (over: Partial<PitcherStats>): PitcherStats =>
     ({ ip: 0, h: 0, r: 0, bb: 0, ibb: 0, so: 0, hr: 0, bf: 0, ...over });

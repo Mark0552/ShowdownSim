@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import BullpenPanel from './BullpenPanel';
-import { makeHitter, makePitcher, makeTeam } from './testFixtures';
+import { makeHitter, makePitcher, makeTeam } from './panelTestFixtures';
 
 /** Section label -> the card names listed under it, in order. */
 function sections(container: HTMLElement): Record<string, string[]> {
