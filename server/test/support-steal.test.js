@@ -203,6 +203,59 @@ test('a runner caught stealing is no longer any pitcher\'s responsibility', () =
 });
 
 // ---------------------------------------------------------------------------
+// Gold Glove on the throw
+// ---------------------------------------------------------------------------
+
+/** Runner on 1st going, with the Gold Glove handed to the given fielder slot. */
+function stealWithGlove(slot, patch = {}) {
+    let scene = stealScene({ first: 4 }, { speeds: { first: 15 }, catcherArm: 0 });
+    const fielder = fieldingTeam(scene).lineup.find(p => p.assignedPosition === slot);
+    scene = giveIcon(scene, fielder.cardId, 'G');
+    scene = patchPlayer(scene, 'homeTeam', fielder.cardId, patch);
+    const state = act(scene, { type: 'STEAL', runnerId: scene.bases.first });
+    assert.equal(state.phase, 'steal_resolve');
+    return { state, fielder, runner: scene.bases.first };
+}
+
+test('the catcher\'s Gold Glove adds 10 to the throw', () => {
+    const { state, fielder, runner } = stealWithGlove('C');
+    assert.deepEqual(state.pendingSteal.catcherGPlayers.map(g => g.cardId), [fielder.cardId]);
+    // 10 + arm 0 = 10 is not above speed 15; with the glove it is 20.
+    const plain = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: runner }, [10]);
+    assert.equal(plain.pendingStealResult.safe, true);
+    const gloved = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: runner, goldGloveCardId: fielder.cardId }, [10]);
+    assert.equal(gloved.pendingStealResult.safe, false);
+    assert.equal(gloved.pendingStealResult.goldGloveUsed, true);
+    assert.equal(gloved.pendingStealResult.defenseTotal, 20);
+    assert.equal(gloved.homeTeam.iconUsage[fielder.cardId].G, 1);
+});
+
+test('another fielder\'s Gold Glove is not accepted on a steal throw', () => {
+    const { state, fielder, runner } = stealWithGlove('SS');
+    assert.deepEqual(state.pendingSteal.catcherGPlayers, []);
+    const after = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: runner, goldGloveCardId: fielder.cardId });
+    assert.equal(after, state, 'the action is refused, not resolved without the bonus');
+    assert.equal(fieldingTeam(after).iconUsage[fielder.cardId], undefined);
+});
+
+test('a catcher playing out of position is not offered his Gold Glove', () => {
+    // A non-catcher behind the plate: listed positions do not include C.
+    const { state, fielder, runner } = stealWithGlove('C', { positions: [{ position: '1B', fielding: 1 }] });
+    assert.deepEqual(state.pendingSteal.catcherGPlayers, []);
+    const after = act(state, { type: 'STEAL_G_DECISION', targetRunnerId: runner, goldGloveCardId: fielder.cardId });
+    assert.equal(after, state);
+});
+
+test('a used Gold Glove is not offered again', () => {
+    let scene = stealScene({ first: 4 });
+    const catcher = catcherOf(scene);
+    scene = giveIcon(scene, catcher.cardId, 'G');
+    scene = { ...scene, homeTeam: { ...scene.homeTeam, iconUsage: { [catcher.cardId]: { G: 1 } } } };
+    const state = act(scene, { type: 'STEAL', runnerId: scene.bases.first });
+    assert.deepEqual(state.pendingSteal.catcherGPlayers, []);
+});
+
+// ---------------------------------------------------------------------------
 // Steal caps (unchanged behaviour, kept under test)
 // ---------------------------------------------------------------------------
 

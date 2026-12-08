@@ -45,10 +45,14 @@ export function handleSteal(state, action) {
     const catcherArmVal = fieldingTeam.catcherArm || 0;
     const stealThirdBonus = toBase === 'third' ? 5 : 0;
 
-    // Check for G icon available on catcher (for steal defense)
+    // The throw is the catcher's, so only his Gold Glove can back it, and
+    // only when he is a catcher by trade (no G out of position).
     const catcher = fieldingTeam.lineup.find(p => (p.assignedPosition || '').replace(/-\d+$/, '') === 'C');
     const catcherGPlayers = [];
-    if (catcher && playerHasIcon(catcher, 'G') && canUseIcon(fieldingTeam, catcher.cardId, 'G')) {
+    if (catcher
+        && playerHasIcon(catcher, 'G')
+        && canUseIcon(fieldingTeam, catcher.cardId, 'G')
+        && gIconEligible(catcher, catcher.assignedPosition)) {
         catcherGPlayers.push({ cardId: catcher.cardId, name: catcher.name, position: 'C' });
     }
 
@@ -207,21 +211,18 @@ export function resolveSteal(state, goldGloveCardId, targetRunnerId) {
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     let fieldingTeam = state[fieldingSide];
 
-    const roll = target ? rollD20() : 0;
-    let armTotal = target ? (steal.catcherArm || 0) + (target.throwBonus || 0) : 0;
-    let goldGloveUsed = false;
-
-    if (goldGloveCardId) {
-        const gPlayer = fieldingTeam.lineup.find(p => p.cardId === goldGloveCardId);
-        if (gPlayer
-            && playerHasIcon(gPlayer, 'G')
-            && canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
-            && gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            armTotal += 10;
-            goldGloveUsed = true;
-            fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
-        }
+    // A Gold Glove goes with a throw and must be one offered with this
+    // steal (the catcher's). Anything else is refused outright rather than
+    // resolved without the bonus the sender asked for.
+    const goldGloveUsed = !!goldGloveCardId;
+    if (goldGloveUsed) {
+        const offered = (steal.catcherGPlayers || []).some(g => g.cardId === goldGloveCardId);
+        if (!target || !offered || !canUseIcon(fieldingTeam, goldGloveCardId, 'G')) return state;
+        fieldingTeam = recordIconUse(fieldingTeam, goldGloveCardId, 'G');
     }
+
+    const roll = target ? rollD20() : 0;
+    const armTotal = target ? (steal.catcherArm || 0) + (target.throwBonus || 0) + (goldGloveUsed ? 10 : 0) : 0;
 
     const defenseTotal = target ? roll + armTotal : 0;
     const safe = target ? !(defenseTotal > target.runnerSpeed) : true;
