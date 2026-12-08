@@ -64,7 +64,13 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
     // Card lookup for hover tooltip — cached load
     const [cardsList, setCardsList] = useState<Card[]>([]);
     const [hoveredCard, setHoveredCard] = useState<Card | null>(null);
-    useEffect(() => { loadCards().then(({ all }) => setCardsList(all)); }, []);
+    useEffect(() => {
+        loadCards()
+            .then(({ all }) => setCardsList(all))
+            // The pool only feeds the hover popups; without it every
+            // substitution still works, just without card details.
+            .catch(err => console.error('Card pool unavailable for substitution popups', err));
+    }, []);
     const cardsMap = useMemo(() => {
         const m = new Map<string, Card>();
         for (const c of cardsList) m.set(c.id, c);

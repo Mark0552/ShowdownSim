@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import SubstitutionModal from './SubstitutionModal';
+import { loadCards } from '../../data/cardData';
 import { makeHitter, makeState, makeTeam } from './panelTestFixtures';
 
 // The modal only uses the card pool for hover tooltips.
 vi.mock('../../data/cardData', () => ({
-    loadCards: () => Promise.resolve({ hitters: [], pitchers: [], all: [] }),
+    loadCards: vi.fn(() => Promise.resolve({ hitters: [], pitchers: [], all: [] })),
 }));
 
 const row = (name: string) => screen.getByText(name).closest('button') as HTMLButtonElement;
@@ -92,5 +93,24 @@ describe('Pinch Run', () => {
         expect(confirm.disabled).toBe(false);
         fireEvent.click(confirm);
         expect(onAction).toHaveBeenCalledWith({ type: 'PINCH_RUN', base: 'second', benchCardId: 'speedy' });
+    });
+});
+
+describe('card pool for the popups', () => {
+    it('keeps the modal working when the pool cannot be loaded', async () => {
+        // An unhandled rejection here fails the run.
+        const failure = new Error('offline');
+        vi.mocked(loadCards).mockRejectedValueOnce(failure);
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const onAction = vi.fn();
+        render(<SubstitutionModal state={makeState({ inning: 8, awayTeam: makeTeam('a', { bench: [makeHitter('sub')] }) })}
+            myRole="away" initialTab="PH" onAction={onAction} onClose={vi.fn()} />);
+        await act(async () => { await Promise.resolve(); });
+
+        expect(logged).toHaveBeenCalledWith(expect.any(String), failure);
+        fireEvent.click(row('sub'));
+        fireEvent.click(screen.getByText('Confirm Pinch Hit'));
+        expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ type: 'PINCH_HIT', benchCardId: 'sub' }));
+        logged.mockRestore();
     });
 });
