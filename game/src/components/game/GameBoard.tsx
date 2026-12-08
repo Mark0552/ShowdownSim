@@ -54,8 +54,6 @@ interface Props {
         homeWins: number;
         awayWins: number;
     };
-    /** Click handler to advance to the next game in the series; only used when isOver. */
-    onNextSeriesGame?: () => void;
     /** Exit-to-lobby handler. Used by the EXIT GAME button in the top bar
      *  so users always land on the lobby instead of whatever was last in
      *  browser history (which could be the "waiting for opponent" screen). */
@@ -500,7 +498,7 @@ export default function GameBoard(props: Props) {
     return <GameBoardInner {...props} />;
 }
 
-function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onNextSeriesGame, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
+function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName, pendingMovements = [], onMovementsConsumed, seriesInfo, onExit, myReadyForNext, oppReadyForNext, onToggleReadyForNext }: Props) {
     const [hoveredPlayer, setHoveredPlayer] = useState<PlayerSlot | null>(null);
     const [showAwayBullpen, setShowAwayBullpen] = useState(false);
     const [showHomeBullpen, setShowHomeBullpen] = useState(false);
@@ -1239,7 +1237,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             hasRunners={hasRunners}
                             outcomeNames={OUTCOME_NAMES}
                             onShowSubPanel={(tab) => setSubPanelTab(tab)}
-                            onNextSeriesGame={onNextSeriesGame}
                             seriesStatus={seriesInfo
                                 ? (Math.max(seriesInfo.homeWins, seriesInfo.awayWins) > seriesInfo.bestOf / 2
                                    ? 'complete' : 'in-progress')
@@ -1417,7 +1414,6 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     hasRunners={hasRunners}
                     outcomeNames={OUTCOME_NAMES}
                     onShowSubPanel={(tab) => setSubPanelTab(tab)}
-                    onNextSeriesGame={onNextSeriesGame}
                     seriesStatus={seriesInfo
                         ? (Math.max(seriesInfo.homeWins, seriesInfo.awayWins) > seriesInfo.bestOf / 2
                            ? 'complete' : 'in-progress')
