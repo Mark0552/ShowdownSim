@@ -26,10 +26,27 @@ export function buildGbOptions(state, bases) {
     };
 }
 
+/** Choices that roll d20 + infield fielding, and so can take a Gold Glove. */
+const GB_ROLL_CHOICES = ['dp', 'hold'];
+
+/** Whether the options built when the ball was hit offer this choice. */
+function gbChoiceOffered(options, choice) {
+    switch (choice) {
+        case 'dp':         return options.canDP;
+        case 'force_home': return options.canForceHome;
+        case 'hold':       return options.canHoldThird || options.canHoldRunners;
+        case 'advance':    return options.canAdvanceRunners;
+        default:           return false;
+    }
+}
+
 export function handleGbDecision(state, action) {
     if (state.phase !== 'gb_decision' || !state.gbOptions) return state;
 
     const { choice, goldGloveCardId } = action;
+    // Each choice assumes the base situation it was offered for; running
+    // one that was not offered records outs and runners that do not exist.
+    if (!gbChoiceOffered(state.gbOptions, choice)) return state;
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
     let fieldingTeam = { ...state[fieldingSide] };
@@ -46,18 +63,25 @@ export function handleGbDecision(state, action) {
     let goldGloveUsed = false;
 
     if (goldGloveCardId) {
-        // Verify: player has G icon, hasn't used it, AND is on-card at their
-        // current assigned position (out-of-position players can't use G).
+        // The Gold Glove adds to the fielding roll, so it only goes with a
+        // choice that rolls, and only from an infielder offered with the
+        // options. Verify again: player has G icon, hasn't used it, AND is
+        // on-card at their current assigned position (out-of-position
+        // players can't use G).
+        const offered = (state.gbOptions.gPlayers || []).some(g => g.cardId === goldGloveCardId);
         const gPlayer = fieldingTeam.lineup.find(p => p.cardId === goldGloveCardId);
-        if (gPlayer
-            && playerHasIcon(gPlayer, 'G')
-            && canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
-            && gIconEligible(gPlayer, gPlayer.assignedPosition)) {
-            ifFielding += 10;
-            goldGloveUsed = true;
-            fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
-            logs.push(`G (Gold Glove) from ${gPlayer.name}: +10 to infield fielding!`);
+        if (!offered
+            || !GB_ROLL_CHOICES.includes(choice)
+            || !gPlayer
+            || !playerHasIcon(gPlayer, 'G')
+            || !canUseIcon(fieldingTeam, gPlayer.cardId, 'G')
+            || !gIconEligible(gPlayer, gPlayer.assignedPosition)) {
+            return state;
         }
+        ifFielding += 10;
+        goldGloveUsed = true;
+        fieldingTeam = recordIconUse(fieldingTeam, gPlayer.cardId, 'G');
+        logs.push(`G (Gold Glove) from ${gPlayer.name}: +10 to infield fielding!`);
     }
 
     let pendingDpResult = null;
