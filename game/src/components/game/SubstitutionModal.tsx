@@ -12,7 +12,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import type { GameState, GameAction, PlayerSlot, TeamState } from '../../engine/gameEngine';
 import type { Card } from '../../types/cards';
-import { fieldingPenalty } from '../../lib/fielding';
+import { canBackupEnter, fieldingPenalty } from '../../lib/fielding';
 import { loadCards } from '../../data/cardData';
 import CardTooltip from '../cards/CardTooltip';
 import AlignmentEditor from './AlignmentEditor';
@@ -102,7 +102,10 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
         );
     }
 
-    const tabProps = { showCard, hideCard };
+    // Pinch hitters and runners come off the batting side's bench, and the
+    // server refuses a backup who is not yet allowed in.
+    const backupsBlocked = !canBackupEnter(state.inning, state.halfInning, myRole === 'home');
+    const tabProps = { showCard, hideCard, backupsBlocked };
     // Header title reflects the specific action — the action bar now opens
     // each sub type (PH / PR / PC / DS) directly via its own button, so the
     // tabs row from the old combined-SUBSTITUTIONS UI is gone. Falls back
@@ -114,7 +117,7 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
         <ModalFrame title={headerTitle} onClose={onClose} bodyClassName="mf-body-default sm-body">
             {tab === 'PH' && <PinchHitTab team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
             {tab === 'PR' && <PinchRunTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
-            {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
+            {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} showCard={showCard} hideCard={hideCard} />}
             {tab === 'DS' && <DefensiveSubTab state={state} myRole={myRole} team={myTeam} onAction={onAction} onClose={onClose} />}
             {hoveredCard && <CardTooltip card={hoveredCard} onClose={hideCard} />}
         </ModalFrame>
@@ -122,11 +125,13 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
 }
 
 interface HoverProps { showCard: (cardId: string) => void; hideCard: () => void }
+/** True while this team's backups are still too early to enter the game. */
+interface BenchProps { backupsBlocked: boolean }
 
 // ============================================================================
 // PINCH HIT
 // ============================================================================
-function PinchHitTab({ team, onAction, onClose, showCard, hideCard }: { team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps) {
+function PinchHitTab({ team, onAction, onClose, showCard, hideCard, backupsBlocked }: { team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
     const [benchCardId, setBenchCardId] = useState<string>('');
     const [lineupIndex, setLineupIndex] = useState<number>(team.currentBatterIndex);
 
@@ -140,7 +145,7 @@ function PinchHitTab({ team, onAction, onClose, showCard, hideCard }: { team: Te
         <>
             <div className="sm-grid">
                 <Section title="1. Pick a bench player">
-                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" showCard={showCard} hideCard={hideCard} />
+                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} />
                 </Section>
                 <Section title="2. Pick a lineup slot">
                     <LineupList lineup={team.lineup} selected={lineupIndex} onSelect={setLineupIndex} showCard={showCard} hideCard={hideCard} />
@@ -162,7 +167,7 @@ function PinchHitTab({ team, onAction, onClose, showCard, hideCard }: { team: Te
 // ============================================================================
 // PINCH RUN
 // ============================================================================
-function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps) {
+function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard, backupsBlocked }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
     const occupiedBases: ('first' | 'second' | 'third')[] = (['first', 'second', 'third'] as const).filter(b => state.bases[b]);
     const [benchCardId, setBenchCardId] = useState<string>('');
     // Start on a base that actually has a runner, so Confirm works without
@@ -194,7 +199,7 @@ function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard }: { s
                     </div>
                 </Section>
                 <Section title="2. Pick a bench player">
-                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" showCard={showCard} hideCard={hideCard} />
+                    <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} />
                 </Section>
             </div>
             <div className="sm-footer-sticky">
@@ -292,10 +297,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function PlayerList({
-    players, selected, onSelect, role, position, allowEmpty, showCard, hideCard,
+    players, selected, onSelect, role, position, allowEmpty, blockBackups, showCard, hideCard,
 }: {
     players: PlayerSlot[]; selected: string; onSelect: (id: string) => void;
     role?: 'hitter' | 'pitcher'; position?: string; allowEmpty?: boolean;
+    /** Disable backup players and tag them as too early to enter. */
+    blockBackups?: boolean;
 } & Partial<HoverProps>) {
     if (players.length === 0 && !allowEmpty) {
         return <div className="sm-empty">No players available.</div>;
@@ -311,15 +318,20 @@ function PlayerList({
             )}
             {players.map(p => {
                 const pen = position ? fieldingPenalty(asCard(p), position) : null;
+                const tooEarly = !!blockBackups && !!p.isBackup;
                 return (
                     <button
                         key={p.cardId}
                         className={`sm-player-row ${selected === p.cardId ? 'active' : ''}`}
                         onClick={() => onSelect(p.cardId)}
+                        disabled={tooEarly}
                         onMouseEnter={onEnter(p.cardId)}
                         onMouseLeave={onLeave}
                     >
-                        <span className="sm-player-name">{p.name}</span>
+                        <span className="sm-player-name">
+                            {p.name}
+                            {tooEarly && <span className="sm-player-blocked">BACKUP — TOO EARLY</span>}
+                        </span>
                         <span className="sm-player-meta">
                             {role === 'hitter' && `OB ${p.onBase} | Spd ${p.speed}`}
                             {role === 'pitcher' && `Ctrl ${p.control} | IP ${p.ip}`}

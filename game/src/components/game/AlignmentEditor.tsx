@@ -26,7 +26,7 @@
 
 import { useMemo, useRef, useState } from 'react';
 import type { GameState, GameAction, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import { penaltyForAssignment, rawFieldingForAssignment } from '../../lib/fielding';
+import { canBackupEnter, penaltyForAssignment, rawFieldingForAssignment } from '../../lib/fielding';
 import { playerSlotToCard } from '../cards/cardAdapters';
 import CardTooltip from '../cards/CardTooltip';
 import './AlignmentEditor.css';
@@ -92,7 +92,7 @@ export default function AlignmentEditor({
     const inLineupIds = useMemo(() => new Set(Object.values(alignment)), [alignment]);
     const benchCards = useMemo(() => allCards.filter(p => !inLineupIds.has(p.cardId)), [allCards, inLineupIds]);
 
-    const canBackupEnter = state.inning >= 7 || (isHomeDefense && state.inning === 6 && state.halfInning === 'bottom');
+    const backupsAllowed = canBackupEnter(state.inning, state.halfInning, isHomeDefense);
 
     // Pool used to decide the forced-OOP rule: what cards could theoretically
     // be used to play natively right now? Current lineup + bench cards eligible
@@ -101,10 +101,10 @@ export default function AlignmentEditor({
     const nativePool = useMemo(() => {
         const pool: PlayerSlot[] = [...team.lineup];
         for (const p of team.bench) {
-            if (!p.isBackup || canBackupEnter) pool.push(p);
+            if (!p.isBackup || backupsAllowed) pool.push(p);
         }
         return pool;
-    }, [team.lineup, team.bench, canBackupEnter]);
+    }, [team.lineup, team.bench, backupsAllowed]);
 
     const nativePossible = useMemo(() => matchValidPossible(nativePool), [nativePool]);
 
@@ -201,13 +201,13 @@ export default function AlignmentEditor({
         for (const [slot, cardId] of Object.entries(alignment)) {
             if (origBenchIds.has(cardId)) {
                 const card = byId.get(cardId);
-                if (card?.isBackup && !canBackupEnter) {
+                if (card?.isBackup && !backupsAllowed) {
                     bad.push({ name: card.name, slot });
                 }
             }
         }
         return bad;
-    }, [alignment, origBenchIds, byId, canBackupEnter]);
+    }, [alignment, origBenchIds, byId, backupsAllowed]);
 
     const totals = useMemo(() => {
         let inf = 0, outf = 0, arm = 0;
@@ -317,7 +317,7 @@ export default function AlignmentEditor({
                 ) : (
                     benchCards.map(card => {
                         const displaced = !origBenchIds.has(card.cardId);
-                        const blocked = card.isBackup && !canBackupEnter;
+                        const blocked = card.isBackup && !backupsAllowed;
                         return (
                             <SlotCell
                                 key={card.cardId}

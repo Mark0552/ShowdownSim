@@ -144,5 +144,18 @@ export function rawFieldingForAssignment(
     return match?.fielding ?? 0;
 }
 
+// ============================================================================
+// SUBSTITUTION TIMING
+// Mirror of server/engine/phases/substitutions.js::canBackupEnter.
+// ============================================================================
+
+/** Backups (bench players bought at 1/5 cost) may not enter early: the home
+ *  team's can come in from the bottom of the 6th, the away team's from the
+ *  top of the 7th. Applies to every kind of substitution. */
+export function canBackupEnter(inning: number, halfInning: 'top' | 'bottom', isHomeTeam: boolean): boolean {
+    if (inning >= 7) return true;
+    return isHomeTeam && inning === 6 && halfInning === 'bottom';
+}
+
 // Re-export type aliases used by callers
 export type { PitcherCard };
