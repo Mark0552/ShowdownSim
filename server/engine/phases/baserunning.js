@@ -40,10 +40,9 @@ export function applyResult(state, outcome, batterId) {
             const gbOptions = buildGbOptions(state, bases);
 
             if (!gbOptions.canDP && !gbOptions.canHoldRunners && !gbOptions.canHoldThird && !gbOptions.canForceHome) {
-                // No runners or no special options — simple GB out at 1st
+                // Every base situation with a runner on offers one of these
+                // options, so this is the bases-empty groundout at 1st.
                 outs++;
-                if (bases.third) { runs++; runnersScored.push(bases.third); logs.push('Runner scores from 3rd on groundout'); }
-                if (bases.second) { bases.third = bases.second; bases.second = null; }
                 break;
             }
 

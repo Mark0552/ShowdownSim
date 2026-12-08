@@ -47,16 +47,15 @@ export function checkExtraBaseEligible(state, outcome) {
         }
     }
 
-    if (outcome === 'FB' && state.outs < 3) {
-        // Tag-up: 2-out bonus uses outs BEFORE the fly ball (outsBeforeSwing), not after.
-        // The FB itself adds an out, so with 1 out before → 2 outs now, but the tag-up
-        // shouldn't get the 2-out bonus since there were only 1 out when the ball was hit.
-        const outsBeforeFB = state.outsBeforeSwing || 0;
+    if (outcome === 'FB') {
+        // Tag-up. There is never a 2-out bonus here: the bonus goes by the
+        // outs BEFORE the ball was hit (the fly ball itself adds one), and a
+        // fly ball hit with two outs ends the inning before any tag-up.
         // Runner on 3rd can try to score
         if (bases.third) {
             const runner = battingTeam.lineup.find(p => p.cardId === bases.third);
             if (runner) {
-                const target = runner.speed + 5 + (outsBeforeFB >= 2 ? 5 : 0);
+                const target = runner.speed + 5; // +5 home
                 eligible.push({ runnerId: runner.cardId, runnerName: runner.name, fromBase: 'third', toBase: 'home', runnerSpeed: runner.speed, targetWithBonuses: target });
             }
         }
@@ -64,8 +63,7 @@ export function checkExtraBaseEligible(state, outcome) {
         if (bases.second) {
             const runner = battingTeam.lineup.find(p => p.cardId === bases.second);
             if (runner) {
-                const target = runner.speed + (outsBeforeFB >= 2 ? 5 : 0);
-                eligible.push({ runnerId: runner.cardId, runnerName: runner.name, fromBase: 'second', toBase: 'third', runnerSpeed: runner.speed, targetWithBonuses: target });
+                eligible.push({ runnerId: runner.cardId, runnerName: runner.name, fromBase: 'second', toBase: 'third', runnerSpeed: runner.speed, targetWithBonuses: runner.speed });
             }
         }
     }
@@ -290,71 +288,4 @@ export function handleExtraBaseThrow(state, action) {
         return { ...newState, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...newState.gameLog, 'Walk-off! Home team wins!'] };
     }
     return advanceBatter({ ...newState, extraBaseEligible: null });
-}
-
-export function handleSkipExtraBase(state) {
-    if (state.phase !== 'extra_base') return state;
-    const eligible = state.extraBaseEligible || [];
-    const bases = { ...state.bases };
-    const newScore = { ...state.score };
-    const side = state.halfInning === 'top' ? 'away' : 'home';
-    const logs = [];
-    const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-    let battingTeam = { ...state[battingSide] };
-    let extraRuns = 0;
-
-    // Snapshot + pre-clear: see handleExtraBaseThrow for why. Processing
-    // sent runners sequentially would have a trailing runner overwrite a
-    // lead runner whose base is about to vacate.
-    const runnerIdAtFromBase = {};
-    for (const e of eligible) {
-        runnerIdAtFromBase[e.fromBase] = bases[e.fromBase];
-        bases[e.fromBase] = null;
-    }
-
-    for (const runner of eligible) {
-        if (runner.toBase === 'home') {
-            newScore[side]++; extraRuns++;
-            logs.push(`${runner.runnerName} scores (no throw)`);
-        } else {
-            bases[runner.toBase] = runnerIdAtFromBase[runner.fromBase];
-            logs.push(`${runner.runnerName} advances to ${runner.toBase} (no throw)`);
-        }
-    }
-
-    if (extraRuns > 0) {
-        const rpi = [...battingTeam.runsPerInning];
-        while (rpi.length < state.inning) rpi.push(0);
-        rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + extraRuns;
-        battingTeam.runsPerInning = rpi;
-    }
-
-    // Record R stat for runners who scored + RBI for the batter; SF if FB tag-up.
-    const batterIdSkip = battingTeam.lineup[battingTeam.currentBatterIndex]?.cardId;
-    let sfCreditedSkip = false;
-    for (const runner of eligible) {
-        if (runner.toBase === 'home') {
-            battingTeam = addBatterStat(battingTeam, runner.runnerId, 'r');
-            // RBI for every run the batter caused (matches applyResult convention)
-            if (batterIdSkip) battingTeam = addBatterStat(battingTeam, batterIdSkip, 'rbi');
-            // SF at most once per play
-            if (state.lastOutcome === 'FB' && runner.fromBase === 'third' && !sfCreditedSkip) {
-                if (batterIdSkip) battingTeam = addBatterStat(battingTeam, batterIdSkip, 'sf');
-                sfCreditedSkip = true;
-            }
-        }
-    }
-
-    // Credit pitcher with runs scored
-    const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
-    let fieldingTeamSkip = { ...state[fieldingSide] };
-    if (extraRuns > 0) {
-        fieldingTeamSkip = addPitcherStat(fieldingTeamSkip, fieldingTeamSkip.pitcher.cardId, 'r', extraRuns);
-    }
-    let newState = { ...state, bases, score: newScore, extraBaseEligible: null, [battingSide]: battingTeam, [fieldingSide]: fieldingTeamSkip, gameLog: [...state.gameLog, ...logs] };
-    if (extraRuns > 0) newState = updateWLTracker(newState, state.score.home, state.score.away);
-    if (state.inning >= 9 && state.halfInning === 'bottom' && newScore.home > newScore.away) {
-        return { ...newState, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...newState.gameLog, 'Walk-off! Home team wins!'] };
-    }
-    return advanceBatter(newState);
 }

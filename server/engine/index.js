@@ -1,6 +1,6 @@
 /**
  * MLB Showdown Game Engine — Server (Single Source of Truth)
- * Router module: processAction, whoseTurn, getCurrentBatter, getCurrentPitcher.
+ * Router module: processAction, whoseTurn.
  */
 
 import { initializeGame, handleRollStarters } from './init.js';
@@ -14,9 +14,9 @@ import { handleDefenseSetupCommit, handlePositionSwap } from './phases/defenseSe
 import { handleUseIcon, handleSkipIcons } from './phases/resultIcons.js';
 import { handleGbDecision } from './phases/groundball.js';
 import { handleSteal, handleStealSbDecision, handleStealTrailingDecision, handleStealGDecision } from './phases/steal.js';
-import { handleSendRunners, handleHoldRunners, handleExtraBaseThrow, handleSkipExtraBase } from './phases/extrabase.js';
+import { handleSendRunners, handleHoldRunners, handleExtraBaseThrow } from './phases/extrabase.js';
 import { handleSacBunt } from './phases/bunt.js';
-import { handleIntentionalWalk, handleSkipIBB, handleSkipBunt } from './phases/ibb.js';
+import { handleIntentionalWalk, handleSkipBunt } from './phases/ibb.js';
 
 export { initializeGame };
 
@@ -29,7 +29,6 @@ export function whoseTurn(state) {
         case 'defense_setup':     return defense;
         case 'pre_atbat':         return offense;
         case 'defense_sub':       return defense;
-        case 'ibb_decision':      return defense;
         case 'bunt_decision':     return offense;
         case 'pitch':             return defense;
         case 'swing':             return offense;
@@ -78,22 +77,9 @@ function dispatch(state, action) {
         case 'EXTRA_BASE_THROW':   return handleExtraBaseThrow(state, action);
         case 'SKIP_SUB':           return handleSkipSub(state);
         case 'SKIP_ICONS':         return handleSkipIcons(state);
-        case 'SKIP_EXTRA_BASE':    return handleSkipExtraBase(state);
         case 'INTENTIONAL_WALK':   return handleIntentionalWalk(state);
-        case 'SKIP_IBB':           return handleSkipIBB(state);
         case 'SAC_BUNT':           return handleSacBunt(state);
         case 'SKIP_BUNT':          return handleSkipBunt(state);
         default: return state;
     }
-}
-
-export function getCurrentBatter(state) {
-    const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
-    const team = state[battingSide];
-    return team.lineup[team.currentBatterIndex];
-}
-
-export function getCurrentPitcher(state) {
-    const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
-    return state[fieldingSide].pitcher;
 }

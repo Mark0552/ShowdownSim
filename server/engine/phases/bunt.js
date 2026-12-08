@@ -6,7 +6,7 @@
 
 import { rollD20, resolveChart } from '../dice.js';
 import { addBatterStat, addPitcherStat } from '../stats.js';
-import { advanceBatter, endHalfInning } from './baserunning.js';
+import { advanceBatter } from './baserunning.js';
 
 export function handleSacBunt(state) {
     if (state.phase !== 'bunt_decision') return state;
@@ -27,10 +27,8 @@ export function handleSacBunt(state) {
     const chartResult = resolveChart(pitcher.chart, roll, false);
 
     const bases = { ...state.bases };
-    let outs = state.outs + 1; // batter always out
-    let runs = 0;
+    const outs = state.outs + 1; // batter always out
     const logs = [`${batter.name} lays down a sacrifice bunt (roll: ${roll})`];
-    const side = state.halfInning === 'top' ? 'away' : 'home';
 
     if (chartResult === 'PU') {
         logs.push('Bunt popped up — runners hold.');
@@ -41,14 +39,7 @@ export function handleSacBunt(state) {
         logs.push('Sacrifice successful — runners advance.');
     }
 
-    const newScore = { ...state.score };
-    newScore[side] += runs;
-
     let battingTeam = { ...state[battingSide] };
-    const rpi = [...battingTeam.runsPerInning];
-    while (rpi.length < state.inning) rpi.push(0);
-    rpi[state.inning - 1] = (rpi[state.inning - 1] || 0) + runs;
-    battingTeam.runsPerInning = rpi;
 
     // Successful sac bunt: PA + SH (no AB).
     // Failed bunt (PU): PA + AB (official at-bat, no sacrifice credit).
@@ -64,10 +55,10 @@ export function handleSacBunt(state) {
     // Track out for IP credit (sac bunt is always 1 out)
     fieldingTeamUpdated.outsRecordedByCurrentPitcher = (fieldingTeamUpdated.outsRecordedByCurrentPitcher || 0) + 1;
 
-    let newState = {
+    const newState = {
         // A popped-up bunt is reported as 'PU' so the client can tell it
         // from a sacrifice that moved the runners.
-        ...state, bases, outs, score: newScore, lastOutcome: chartResult === 'PU' ? 'PU' : 'SAC',
+        ...state, bases, outs, lastOutcome: chartResult === 'PU' ? 'PU' : 'SAC',
         [battingSide]: battingTeam, [fieldingSide]: fieldingTeamUpdated,
         lastRoll: roll, lastRollType: 'bunt',
         // No pitch is thrown on a bunt, so an earlier fielding result would
@@ -76,9 +67,7 @@ export function handleSacBunt(state) {
         gameLog: [...state.gameLog, ...logs],
     };
 
-    if (outs >= 3) return endHalfInning(newState);
-    if (state.inning >= 9 && state.halfInning === 'bottom' && newScore.home > newScore.away) {
-        return { ...newState, phase: 'game_over', isOver: true, winnerId: state.homeTeam.userId, gameLog: [...newState.gameLog, 'Walk-off! Home team wins!'] };
-    }
+    // The guards above mean a bunt never scores a run (no runner on 3rd) and
+    // never makes the third out (fewer than two outs), so the at-bat just ends.
     return advanceBatter(newState);
 }

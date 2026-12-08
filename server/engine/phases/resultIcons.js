@@ -54,7 +54,7 @@ export function getPostResultIcons(state, outcome) {
 export function handleUseIcon(state, action) {
     const { cardId, icon } = action;
 
-    if (state.phase === 'pre_atbat' || state.phase === 'defense_sub' || state.phase === 'pitch' || state.phase === 'ibb_decision') {
+    if (state.phase === 'pre_atbat' || state.phase === 'defense_sub' || state.phase === 'pitch') {
         return handlePrePitchIcon(state, action);
     }
 
@@ -182,7 +182,7 @@ function useSbIcon(state, cardId) {
 /** RP icon: +3 control for the current pitcher for the rest of the inning. */
 function useRpIcon(state, cardId) {
     // Phases in which the defense acts before the pitch.
-    if (state.phase !== 'defense_sub' && state.phase !== 'ibb_decision' && state.phase !== 'pitch') return state;
+    if (state.phase !== 'defense_sub' && state.phase !== 'pitch') return state;
     if (state.inning <= 6) return state;
 
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';

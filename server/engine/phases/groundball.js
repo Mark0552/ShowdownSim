@@ -94,9 +94,9 @@ export function handleGbDecision(state, action) {
             bases.first = null; // runner on 1st out (no roll needed)
             outs++; // that's the second out (runner on 1st)
 
-            // Runners on 2nd/3rd advance
-            if (bases.third && outs < 3) { runs++; runnersScored.push(bases.third); logs.push('Runner scores from 3rd'); }
-            else if (bases.third) { logs.push('Runner on 3rd held — 3rd out'); }
+            // Runners on 2nd/3rd advance. A ground-ball decision is only
+            // offered with fewer than two outs, so this out is never the third.
+            if (bases.third) { runs++; runnersScored.push(bases.third); logs.push('Runner scores from 3rd'); }
             // ALWAYS clear third then shift 2nd -> 3rd. The old code only
             // overwrote bases.third when bases.second was truthy, leaving
             // the just-scored runner still "on" 3rd in state, which broke

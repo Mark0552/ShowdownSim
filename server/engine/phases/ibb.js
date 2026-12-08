@@ -1,6 +1,6 @@
 /**
  * Intentional walk (IBB) handler.
- * Defense can choose to intentionally walk the batter after substitutions.
+ * Defense can choose to intentionally walk the batter from its pre-pitch menu.
  * Batter goes to first, runners forced forward. No pitch, no swing.
  * Tracked as IBB stat (separate from BB).
  */
@@ -9,7 +9,7 @@ import { addBatterStat, addPitcherStat, updateWLTracker } from '../stats.js';
 import { advanceBatter, endHalfInning } from './baserunning.js';
 
 export function handleIntentionalWalk(state) {
-    if (state.phase !== 'ibb_decision' && state.phase !== 'defense_sub') return state;
+    if (state.phase !== 'defense_sub') return state;
 
     const fieldingSide = state.halfInning === 'top' ? 'homeTeam' : 'awayTeam';
     const battingSide = state.halfInning === 'top' ? 'awayTeam' : 'homeTeam';
@@ -78,20 +78,6 @@ export function handleIntentionalWalk(state) {
     }
 
     return advanceBatter(newState);
-}
-
-export function handleSkipIBB(state) {
-    if (state.phase !== 'ibb_decision') return state;
-
-    // Check if bunt is available: runners on 1st/2nd, no runner on 3rd, <2 outs
-    const bases = state.bases;
-    const canBunt = state.outs < 2 && (bases.first || bases.second) && !bases.third;
-
-    if (canBunt) {
-        return { ...state, phase: 'bunt_decision' };
-    }
-
-    return { ...state, phase: 'pitch', controlModifier: state.controlModifier || 0 };
 }
 
 export function handleSkipBunt(state) {

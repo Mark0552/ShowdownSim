@@ -8,8 +8,8 @@ import { applyResult } from './baserunning.js';
 import { playerHasIcon, canUseIcon, recordIconUse } from '../icons.js';
 
 export function handlePitch(state, action) {
-    // Allow rolling pitch directly from defense_sub or ibb_decision (skips bunt if not eligible)
-    if (state.phase === 'defense_sub' || state.phase === 'ibb_decision') {
+    // Allow rolling pitch directly from defense_sub (skips bunt if not eligible)
+    if (state.phase === 'defense_sub') {
         const bases = state.bases;
         const canBunt = state.outs < 2 && (bases.first || bases.second) && !bases.third;
         if (canBunt) return state; // must go through bunt decision first
@@ -56,12 +56,9 @@ export function handlePitch(state, action) {
     // Fatigue: current inning the pitcher is IN (not completed) vs effective IP
     const inningsPitching = state.inning - (fieldingTeam.pitcherEntryInning || 1) + 1;
     const fatiguePenalty = Math.max(0, inningsPitching - effectiveIp);
-    // RP bonus only applies if this pitcher is the one who activated it
-    let inningBonus = state.controlModifier || 0;
-    if (inningBonus > 0 && state.rpActivePitcherId && state.rpActivePitcherId !== pitcher.cardId) {
-        // RP bonus is +3; strip it since this pitcher didn't activate it
-        inningBonus = Math.max(0, inningBonus - 3);
-    }
+    // controlModifier is the RP bonus of the pitcher on the mound: a pitching
+    // change and the end of the half-inning both reset it to 0.
+    const inningBonus = state.controlModifier || 0;
     const controlMod = inningBonus + icon20Bonus;
     const effectiveControl = Math.max(0, baseControl - fatiguePenalty + controlMod);
     const total = roll + effectiveControl;
