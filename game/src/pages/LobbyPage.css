@@ -83,7 +83,7 @@
 .game-info { display: flex; flex-direction: column; gap: 2px; }
 .game-host { font-weight: 600; }
 .game-opponent { font-weight: 600; }
-.game-time { font-size: 12px; color: var(--text-muted); }
+.game-time { font-size: 12px; color: var(--text-dim); }
 .game-status { font-size: 12px; text-transform: capitalize; }
 .status-lineup_select { color: var(--warning); }
 .status-in_progress { color: var(--success); }
@@ -104,7 +104,7 @@
 
 .game-delete {
     background: var(--bg-card);
-    color: var(--text-muted);
+    color: var(--text-dim);
     border: 1px solid var(--border);
     padding: 8px 14px;
     border-radius: 5px;
@@ -176,7 +176,7 @@
 
 .matchup-label { font-weight: 600; font-size: 14px; }
 .matchup-lineup { font-size: 12px; color: var(--accent); }
-.matchup-status { font-size: 12px; color: var(--text-muted); }
+.matchup-status { font-size: 12px; color: var(--text-dim); }
 .matchup-status.ready { color: var(--success); font-weight: 600; }
 .matchup-vs { font-size: 24px; font-weight: 700; color: var(--accent); }
 
@@ -481,6 +481,8 @@
         font-size: 14px;
         min-height: 44px;
     }
+    /* The primary action takes the width; Delete stays content-sized. */
+    .game-delete { flex: 0 0 auto; padding: 12px 18px; }
 
     /* Matchup display (lineup-select phase): the two player cards side by
        side with a small VS between, so the lineup list starts high up. */

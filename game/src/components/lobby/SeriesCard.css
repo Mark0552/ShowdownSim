@@ -77,7 +77,7 @@
 }
 
 .series-game.upcoming {
-    opacity: 0.55;
+    opacity: 0.8; /* the UPCOMING badge carries the state */
 }
 
 .series-game.clickable {
@@ -121,7 +121,7 @@
 
 .series-game-host {
     font-size: 11px;
-    color: var(--text-muted);
+    color: var(--text-dim);
     letter-spacing: 0.02em;
     margin-left: auto;
 }
@@ -189,7 +189,7 @@
 }
 
 .series-pitcher {
-    color: var(--text-muted);
+    color: var(--text-dim);
     font-size: 12px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -239,7 +239,7 @@
 
 .series-delete {
     background: none;
-    color: var(--text-muted);
+    color: var(--text-dim);
     border: 1px solid var(--border);
     padding: 8px 14px;
     border-radius: 5px;
@@ -308,4 +308,6 @@
         font-size: 13px;
         min-height: 44px;
     }
+    /* The primary action takes the width; Delete stays content-sized. */
+    .series-delete { flex: 0 0 auto; padding: 12px 18px; }
 }

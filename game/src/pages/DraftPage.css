@@ -76,7 +76,7 @@
 .draft-points-badge.highlight { border-color: var(--accent); }
 .draft-points-label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; }
 .draft-points-value { font-size: 18px; font-weight: 700; color: var(--accent); }
-.draft-points-meta { font-size: 11px; color: var(--text-muted); }
+.draft-points-meta { font-size: 11px; color: var(--text-dim); }
 
 .draft-paused-banner {
     background: rgba(233, 69, 96, 0.12);
