@@ -118,6 +118,13 @@ export default function StrategyCardsPage({ onBack }: Props) {
         setIndex(0);
     };
 
+    const resetFilters = () => {
+        setYearFilter(new Set(YEAR_ORDER));
+        setExpansionFilter(new Set(EXPANSION_ORDER));
+        setTypeFilter(new Set(TYPE_ORDER));
+        setIndex(0);
+    };
+
     const renderFilterGroup = (
         label: string,
         values: readonly string[],
@@ -221,7 +228,10 @@ export default function StrategyCardsPage({ onBack }: Props) {
                 </div>
 
                 {!current ? (
-                    <div className="sc-empty">No cards match these filters.</div>
+                    <div className="sc-empty">
+                        <p>No cards match these filters.</p>
+                        <button className="sc-nav-btn" onClick={resetFilters}>Reset filters</button>
+                    </div>
                 ) : (
                     <div className="sc-card">
                         {imgFailed ? (

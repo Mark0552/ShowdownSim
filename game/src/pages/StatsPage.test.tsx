@@ -152,3 +152,14 @@ describe('StatsPage tab switch', () => {
         expect(screen.getByText('No batting stats recorded yet.')).toBeTruthy();
     });
 });
+
+describe('StatsPage empty history', () => {
+    it('points to the lobby when there are no finished games', async () => {
+        vi.mocked(getGameHistory).mockReset().mockResolvedValue([]);
+        const onPlay = vi.fn();
+        render(<StatsPage onBack={vi.fn()} onPlay={onPlay} />);
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Find a game' }));
+        expect(onPlay).toHaveBeenCalled();
+    });
+});

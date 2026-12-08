@@ -74,6 +74,29 @@
     padding: 40px 0;
 }
 
+/* The next step offered under an empty history. */
+.stats-empty-action {
+    display: flex;
+    justify-content: center;
+    margin-top: -16px;
+}
+
+.stats-play-btn {
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    padding: 10px 22px;
+    min-height: 40px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.stats-play-btn:hover {
+    filter: brightness(1.1);
+}
+
 /* Career tables. Not ".stats-table": that class is the box score's
    (GameBoard.css), and rules here used to override it everywhere. */
 .career-table-wrap {

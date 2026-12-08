@@ -14,13 +14,15 @@ import './StatsPage.css';
 
 interface Props {
     onBack: () => void;
+    /** Where an empty history points: the lobby. The button shows only when given. */
+    onPlay?: () => void;
 }
 
 type Tab = 'history' | 'career';
 type CareerTab = 'hitters' | 'pitchers';
 type SortDir = 'asc' | 'desc';
 
-export default function StatsPage({ onBack }: Props) {
+export default function StatsPage({ onBack, onPlay }: Props) {
     const [tab, setTab] = useState<Tab>('history');
     const [careerTab, setCareerTab] = useState<CareerTab>('hitters');
     const [loading, setLoading] = useState(true);
@@ -184,7 +186,16 @@ export default function StatsPage({ onBack }: Props) {
 
                 {!loading && tab === 'history' && (() => {
                     if (games.length === 0) {
-                        return <div className="stats-history"><p className="stats-empty">No finished games yet.</p></div>;
+                        return (
+                            <div className="stats-history">
+                                <p className="stats-empty">No finished games yet.</p>
+                                {onPlay && (
+                                    <div className="stats-empty-action">
+                                        <button className="stats-play-btn" onClick={onPlay}>Find a game</button>
+                                    </div>
+                                )}
+                            </div>
+                        );
                     }
 
                     // Overall + last-10 record

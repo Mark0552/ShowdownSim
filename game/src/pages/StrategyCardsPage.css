@@ -230,7 +230,8 @@
     border-color: var(--error);
 }
 
-.sc-error p {
+.sc-error p,
+.sc-empty p {
     margin: 0 0 16px 0;
 }
 

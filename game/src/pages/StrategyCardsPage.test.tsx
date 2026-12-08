@@ -74,4 +74,18 @@ describe('StrategyCardsPage', () => {
         expect(description.textContent).toBe('If one of your outfielders has the G icon draw a card.');
         expect([...description.querySelectorAll('.sc-icon')].map(e => e.textContent)).toEqual(['G']);
     });
+
+    test('offers a way back from an empty filter result', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => okJson(CARDS)));
+        render(<StrategyCardsPage onBack={() => {}} />);
+        await screen.findByText(`1 / ${CARDS.length}`);
+        fireEvent.click(screen.getByLabelText("'04"));
+        fireEvent.click(screen.getByLabelText("'05"));
+        expect(screen.getByText('No cards match these filters.')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+
+        expect(screen.getByText(`1 / ${CARDS.length}`)).toBeTruthy();
+        expect(screen.queryByText('No cards match these filters.')).toBeNull();
+    });
 });
