@@ -45,6 +45,7 @@ export function whoseTurn(state) {
 
 export function processAction(state, action) {
     if (state.isOver) return state;
+    if (!action || typeof action !== 'object') return state;
     switch (action.type) {
         case 'ROLL_STARTERS':      return handleRollStarters(state);
         case 'ROLL_PITCH':         return handlePitch(state, action);

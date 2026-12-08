@@ -76,7 +76,8 @@ export function checkExtraBaseEligible(state, outcome) {
 export function handleSendRunners(state, action) {
     if (state.phase !== 'extra_base_offer') return state;
     const eligible = state.extraBaseEligible || [];
-    const sentIds = action.runnerIds || [];
+    const sentIds = action.runnerIds ?? [];
+    if (!Array.isArray(sentIds)) return state;
     if (sentIds.length === 0) return handleHoldRunners(state);
 
     const sent = eligible.filter(e => sentIds.includes(e.runnerId));

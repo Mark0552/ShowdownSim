@@ -40,7 +40,10 @@ export function bumpRollSequence() {
 }
 
 export function parseRange(range) {
-    if (!range) return null;
+    // Charts come from card data the client supplies in lineup mode, so a
+    // value that is not a string (or a bare number) counts as "no range".
+    if (typeof range === 'number') range = String(range);
+    if (typeof range !== 'string' || !range) return null;
     if (range.includes('-')) {
         const [low, high] = range.split('-').map(Number);
         if (high < low) return { low, high: low };
