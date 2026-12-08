@@ -20,7 +20,6 @@ export interface GameRow {
     home_ready_next: boolean;
     away_ready_next: boolean;
     state: any;
-    pending_action: any;
     password: string | null;
     winner_user_id: string | null;
     series_id: string | null;
