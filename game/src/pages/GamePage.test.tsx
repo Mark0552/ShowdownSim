@@ -1,0 +1,256 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, act, waitFor, cleanup } from '@testing-library/react';
+import type { GameRow, SeriesRow } from '../types/game';
+
+// --- Collaborators -----------------------------------------------------------
+// GamePage owns the socket, the series bookkeeping and the game-over flow; the
+// board itself is replaced by a stub that exposes the props under test.
+
+vi.mock('../components/game/GameBoard', () => ({
+    default: (props: any) => (
+        <div
+            data-testid="board"
+            data-my-turn={String(props.isMyTurn)}
+            data-series={JSON.stringify(props.seriesInfo ?? null)}
+            data-my-ready={String(!!props.myReadyForNext)}
+        >
+            <button onClick={() => props.onAction({ type: 'ROLL_PITCH' })}>act</button>
+            <button onClick={() => props.onToggleReadyForNext?.()}>ready</button>
+        </div>
+    ),
+}));
+
+vi.mock('../engine/movements', () => ({ computeRunnerMovements: () => [] }));
+vi.mock('../lib/sounds', () => ({ playSound: vi.fn() }));
+vi.mock('../lib/stats', () => ({ saveGameStats: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('../lib/lineups', () => ({ getLineups: vi.fn().mockResolvedValue([]) }));
+vi.mock('../lib/auth', () => ({ getUser: vi.fn().mockResolvedValue({ id: 'home-id' }) }));
+
+/** The games row as the ready-next poll sees it. */
+const readyRow = vi.hoisted(() => ({ home_ready_next: false, away_ready_next: false }));
+
+vi.mock('../lib/supabase', () => {
+    const query: any = {};
+    for (const m of ['select', 'eq']) query[m] = () => query;
+    query.maybeSingle = () => Promise.resolve({ data: { ...readyRow }, error: null });
+    const channel: any = { on: () => channel, subscribe: () => channel, unsubscribe: vi.fn() };
+    return {
+        supabase: {
+            from: () => query,
+            channel: () => channel,
+            removeChannel: vi.fn(),
+        },
+    };
+});
+
+vi.mock('../lib/games', () => ({
+    getGame: vi.fn(),
+    getMyRole: (game: GameRow, userId: string) =>
+        game.home_user_id === userId ? 'home' : game.away_user_id === userId ? 'away' : null,
+}));
+
+vi.mock('../lib/series', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../lib/series')>()),
+    getSeries: vi.fn(),
+    ensureNextSeriesGame: vi.fn(),
+    syncSeriesWinsFromGames: vi.fn(),
+    updateSeries: vi.fn().mockResolvedValue(undefined),
+    subscribeToSeriesGames: vi.fn(() => () => {}),
+    setReadyForNextGame: vi.fn(async (_gameId: string, role: 'home' | 'away', ready: boolean) => {
+        readyRow[`${role}_ready_next`] = ready;
+    }),
+    finalizeSeriesGame: vi.fn(),
+}));
+
+import GamePage from './GamePage';
+import { getGame } from '../lib/games';
+import { getSeries, ensureNextSeriesGame, syncSeriesWinsFromGames, finalizeSeriesGame } from '../lib/series';
+
+// --- Fake socket -------------------------------------------------------------
+
+class FakeWebSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSING = 2;
+    static CLOSED = 3;
+    static instances: FakeWebSocket[] = [];
+
+    readyState = FakeWebSocket.CONNECTING;
+    sent: any[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((e: { data: string }) => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+
+    constructor(public url: string) {
+        FakeWebSocket.instances.push(this);
+    }
+    send(data: string) { this.sent.push(JSON.parse(data)); }
+    close() { this.readyState = FakeWebSocket.CLOSED; }
+
+    // Test drivers
+    open() { this.readyState = FakeWebSocket.OPEN; this.onopen?.(); }
+    receive(msg: any) { this.onmessage?.({ data: JSON.stringify(msg) }); }
+    drop() { this.readyState = FakeWebSocket.CLOSED; this.onclose?.(); }
+    sentOfType(type: string) { return this.sent.filter(m => m.type === type); }
+}
+
+// --- Fixtures ----------------------------------------------------------------
+
+function gameRow(overrides: Partial<GameRow> = {}): GameRow {
+    return {
+        id: 'g1',
+        status: 'in_progress',
+        mode: 'lineup',
+        home_user_id: 'home-id',
+        away_user_id: 'away-id',
+        home_username: 'Homer',
+        away_username: 'Visitor',
+        home_lineup_id: null,
+        away_lineup_id: null,
+        home_ready_next: false,
+        away_ready_next: false,
+        state: { homeLineup: { slots: [] }, awayLineup: { slots: [] } },
+        series_id: null,
+        game_number: 1,
+        ...overrides,
+    } as GameRow;
+}
+
+function seriesRow(overrides: Partial<SeriesRow> = {}): SeriesRow {
+    return {
+        id: 's1',
+        home_user_id: 'home-id',
+        away_user_id: 'away-id',
+        best_of: 3,
+        home_wins: 0,
+        away_wins: 0,
+        status: 'waiting',
+        starter_offset: 1,
+        ...overrides,
+    } as SeriesRow;
+}
+
+function playState(overrides: Record<string, unknown> = {}) {
+    return {
+        phase: 'pitch',
+        isOver: false,
+        winnerId: null,
+        score: { home: 0, away: 0 },
+        homeTeam: { userId: 'home-id', lineup: [{ cardId: 'h1' }], pitcher: { cardId: 'hp' } },
+        awayTeam: { userId: 'away-id', lineup: [{ cardId: 'a1' }], pitcher: { cardId: 'ap' } },
+        ...overrides,
+    };
+}
+
+const finalState = () => playState({ isOver: true, winnerId: 'home-id', score: { home: 3, away: 1 } });
+
+/** Mount the page and walk the socket through join + first state. */
+async function mountInGame(row: GameRow, state: any = playState(), turn = 'home') {
+    vi.mocked(getGame).mockResolvedValue(row);
+    const onBack = vi.fn();
+    render(<GamePage gameId={row.id} onBack={onBack} />);
+    await waitFor(() => expect(FakeWebSocket.instances).toHaveLength(1));
+    const ws = FakeWebSocket.instances[0];
+    act(() => ws.open());
+    act(() => ws.receive({ type: 'joined', gameId: row.id, role: 'home', players: 2 }));
+    act(() => ws.receive({ type: 'game_state', state, turn }));
+    await screen.findByTestId('board');
+    return { ws, onBack };
+}
+
+const board = () => screen.getByTestId('board');
+const seriesInfo = () => JSON.parse(board().getAttribute('data-series')!);
+
+beforeEach(() => {
+    FakeWebSocket.instances = [];
+    vi.stubGlobal('WebSocket', FakeWebSocket);
+    readyRow.home_ready_next = false;
+    readyRow.away_ready_next = false;
+    window.location.hash = '';
+    vi.mocked(getSeries).mockReset();
+    vi.mocked(syncSeriesWinsFromGames).mockReset();
+    vi.mocked(ensureNextSeriesGame).mockReset();
+    vi.mocked(finalizeSeriesGame).mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
+
+// --- Tests -------------------------------------------------------------------
+
+describe('GamePage series record', () => {
+    it('shows creator/opponent wins against this game\'s home and away sides', async () => {
+        // Game 3 of a best-of-5 is hosted by the opponent, so the creator
+        // (2 wins) is the AWAY side here.
+        const row = gameRow({
+            id: 'g3', series_id: 's1', game_number: 3,
+            home_user_id: 'away-id', away_user_id: 'home-id',
+        });
+        vi.mocked(syncSeriesWinsFromGames).mockResolvedValue(
+            seriesRow({ best_of: 5, home_wins: 2, away_wins: 0 }),
+        );
+
+        await mountInGame(row);
+
+        expect(seriesInfo()).toMatchObject({ gameNumber: 3, bestOf: 5, homeWins: 0, awayWins: 2 });
+    });
+});
+
+describe('GamePage series auto-advance', () => {
+    it('does not create another game when the re-synced tally shows the series is decided', async () => {
+        // Both players are already ready. The tally loaded at mount (1-0) is
+        // stale: the game being finished here is the clincher.
+        const row = gameRow({
+            id: 'g2', series_id: 's1', game_number: 2,
+            home_ready_next: true, away_ready_next: true,
+        });
+        readyRow.home_ready_next = true;
+        readyRow.away_ready_next = true;
+        const stale = seriesRow({ home_wins: 1 });
+        const decided = seriesRow({ home_wins: 2, status: 'finished', winner_user_id: 'home-id' });
+        vi.mocked(syncSeriesWinsFromGames).mockResolvedValue(stale);
+        // Reads at game over still miss the final write; the read made just
+        // before advancing sees it.
+        vi.mocked(finalizeSeriesGame)
+            .mockResolvedValueOnce(stale)
+            .mockResolvedValueOnce(stale)
+            .mockResolvedValue(decided);
+        vi.mocked(ensureNextSeriesGame).mockResolvedValue(gameRow({ id: 'g3' }));
+
+        const { ws } = await mountInGame(row);
+        vi.useFakeTimers();
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+
+        expect(ensureNextSeriesGame).not.toHaveBeenCalled();
+        expect(window.location.hash).toBe('');
+        expect(seriesInfo()).toMatchObject({ homeWins: 2, awayWins: 0 });
+    });
+
+    it('advances to the next game when the series is still open', async () => {
+        const row = gameRow({
+            id: 'g1', series_id: 's1', game_number: 1,
+            home_ready_next: true, away_ready_next: true,
+        });
+        readyRow.home_ready_next = true;
+        readyRow.away_ready_next = true;
+        vi.mocked(getSeries).mockResolvedValue(seriesRow());
+        vi.mocked(finalizeSeriesGame).mockResolvedValue(seriesRow({ home_wins: 1 }));
+        vi.mocked(ensureNextSeriesGame).mockResolvedValue(gameRow({ id: 'g2', game_number: 2 }));
+
+        const { ws } = await mountInGame(row);
+        vi.useFakeTimers();
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+
+        expect(ensureNextSeriesGame).toHaveBeenCalledWith('s1', 2);
+        expect(window.location.hash).toBe('#game/g2');
+    });
+});

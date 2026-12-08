@@ -10,6 +10,7 @@ export {
     updateSeries,
     deleteSeries,
     ensureNextSeriesGame,
+    nextSeriesGameBlocker,
     setReadyForNextGame,
     subscribeToSeriesGames,
 } from './db';

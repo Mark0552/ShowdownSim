@@ -9,7 +9,7 @@
 
 import { supabase } from '../supabase';
 import { getUser, getUsername } from '../auth';
-import { isCreatorHomeInGame } from '../seriesSchedule';
+import { isCreatorHomeInGame, tallySeriesWins, isSeriesDecided } from '../seriesSchedule';
 import { deleteGame } from '../games';
 import type { GameRow, SeriesRow, PlayerRole } from '../../types/game';
 import type { RealtimeChannel } from '@supabase/supabase-js';
@@ -120,6 +120,33 @@ export async function deleteSeries(seriesId: string): Promise<void> {
 // ============================================================================
 
 /**
+ * Why game `gameNumber` of a series must not be created, or null when it may
+ * be. Judged from the game rows themselves: series.home_wins / status are
+ * written by clients after the fact and can lag behind the game that just
+ * ended, and callers decide to advance from that possibly-stale copy.
+ */
+export function nextSeriesGameBlocker(
+    series: Pick<SeriesRow, 'best_of' | 'home_user_id'>,
+    games: Array<Pick<GameRow, 'game_number' | 'status' | 'winner_user_id'>>,
+    gameNumber: number,
+): string | null {
+    if (gameNumber > series.best_of) {
+        return `a best-of-${series.best_of} series has no game ${gameNumber}.`;
+    }
+    const { creatorWins, opponentWins } = tallySeriesWins(games, series.home_user_id);
+    if (isSeriesDecided(series.best_of, creatorWins, opponentWins)) {
+        return 'the series is already decided.';
+    }
+    if (gameNumber > 1) {
+        const prev = games.find(g => g.game_number === gameNumber - 1);
+        if (!prev || prev.status !== 'finished') {
+            return `game ${gameNumber - 1} has not finished yet.`;
+        }
+    }
+    return null;
+}
+
+/**
  * Create the next game in a series, or return the existing one if already
  * created (race-safe). Either client can call this.
  *
@@ -135,6 +162,8 @@ export async function deleteSeries(seriesId: string): Promise<void> {
  *
  * Both ready flags are set to true so the lobby skips lineup-select. The
  * server reads state.homeLineup/awayLineup on join and starts immediately.
+ *
+ * Throws when the game must not exist (see nextSeriesGameBlocker).
  */
 export async function ensureNextSeriesGame(seriesId: string, gameNumber: number): Promise<GameRow> {
     const games = await getSeriesGames(seriesId);
@@ -142,6 +171,8 @@ export async function ensureNextSeriesGame(seriesId: string, gameNumber: number)
     if (existing) return existing;
 
     const series = await getSeries(seriesId);
+    const blocker = nextSeriesGameBlocker(series, games, gameNumber);
+    if (blocker) throw new Error(`Cannot advance series: ${blocker}`);
     const creatorUserId = series.home_user_id;
     const creatorUsername = series.home_username;
     // series.away_user_id wasn't populated for older series (joinGame only

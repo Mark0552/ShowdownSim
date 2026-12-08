@@ -11,6 +11,7 @@ import {
     subscribeToSeriesGames,
     setReadyForNextGame,
     finalizeSeriesGame,
+    isSeriesDecided,
 } from '../lib/series';
 import { getLineups } from '../lib/lineups';
 import { saveGameStats } from '../lib/stats';
@@ -276,12 +277,28 @@ export default function GamePage({ gameId, onBack }: Props) {
             })();
         }
         if (gameRow?.series_id) {
+            const seriesId = gameRow.series_id;
+            const gameNumber = gameRow.game_number || 1;
+            let cancelled = false;
             // Consolidate wins + reliever history + starter offset into a
-            // single call. finalizeSeriesGame awaits each sync in order and
-            // returns the updated series row for the scoreboard.
-            finalizeSeriesGame(gameRow.series_id)
-                .then(setSeriesRow)
-                .catch(console.error);
+            // single call. The server broadcasts the final state before its
+            // DB write lands, so the first read can miss this game's result:
+            // retry until the tally accounts for every game played so far,
+            // otherwise the board keeps offering READY UP on a decided series.
+            (async () => {
+                for (let attempt = 0; attempt < 5 && !cancelled; attempt++) {
+                    try {
+                        const fresh = await finalizeSeriesGame(seriesId);
+                        if (cancelled) return;
+                        setSeriesRow(fresh);
+                        if ((fresh.home_wins || 0) + (fresh.away_wins || 0) >= gameNumber) return;
+                    } catch (e) {
+                        console.error(e);
+                    }
+                    await new Promise(r => setTimeout(r, 1500));
+                }
+            })();
+            return () => { cancelled = true; };
         }
     }, [gameState?.isOver, gameId, gameRow?.series_id]);
 
@@ -345,15 +362,20 @@ export default function GamePage({ gameId, onBack }: Props) {
     // Hold the advance for 2.5s with a visible countdown so the game-over
     // card stays readable when the other player readies last.
     const [advanceCountdown, setAdvanceCountdown] = useState<number | null>(null);
+    // Bumped to re-run the effect below after a failed advance attempt.
+    const [advanceRetry, setAdvanceRetry] = useState(0);
+    const advanceFailuresRef = useRef(0);
     useEffect(() => {
-        if (!readyNext.home || !readyNext.away) { setAdvanceCountdown(null); return; }
+        if (!readyNext.home || !readyNext.away) {
+            setAdvanceCountdown(null);
+            advanceFailuresRef.current = 0;
+            return;
+        }
         if (advancingRef.current) return;
         if (!gameRow?.series_id) return;
         if (!gameState?.isOver) return;
         // Series already decided — nothing to advance to
-        const bestOf = seriesRow?.best_of || 1;
-        const maxWins = Math.max(seriesRow?.home_wins || 0, seriesRow?.away_wins || 0);
-        if (maxWins > bestOf / 2) return;
+        if (isSeriesDecided(seriesRow?.best_of || 1, seriesRow?.home_wins || 0, seriesRow?.away_wins || 0)) return;
         if (!gameRow.away_user_id) return; // guarded at ensureNextSeriesGame too; short-circuit
 
         advancingRef.current = true;
@@ -373,7 +395,19 @@ export default function GamePage({ gameId, onBack }: Props) {
                         // a belt-and-suspenders await that closes the race
                         // that otherwise relied on server-side derivation
                         // fallbacks.
-                        await finalizeSeriesGame(gameRow.series_id!).catch(console.error);
+                        const fresh = await finalizeSeriesGame(gameRow.series_id!)
+                            .catch((e) => { console.error(e); return null; });
+                        if (fresh) {
+                            setSeriesRow(fresh);
+                            // The countdown was started from seriesRow, which
+                            // can predate the game that just ended. The
+                            // re-synced row is the one to trust.
+                            if (isSeriesDecided(fresh.best_of, fresh.home_wins || 0, fresh.away_wins || 0)) {
+                                advancingRef.current = false;
+                                setAdvanceCountdown(null);
+                                return;
+                            }
+                        }
                         const next = await ensureNextSeriesGame(
                             gameRow.series_id!,
                             (gameRow.game_number || 1) + 1,
@@ -386,6 +420,17 @@ export default function GamePage({ gameId, onBack }: Props) {
                         console.warn('Auto-advance hiccup', e);
                         advancingRef.current = false;
                         setAdvanceCountdown(null);
+                        // The usual cause is the finished game's final write
+                        // not having reached the DB yet (ensureNextSeriesGame
+                        // refuses until it has). Run the countdown again
+                        // shortly instead of leaving both players on READY
+                        // with nothing happening.
+                        if (advanceFailuresRef.current < 3) {
+                            advanceFailuresRef.current += 1;
+                            setTimeout(() => {
+                                if (mountedRef.current) setAdvanceRetry(r => r + 1);
+                            }, 2000);
+                        }
                     }
                 })();
             } else {
@@ -393,7 +438,7 @@ export default function GamePage({ gameId, onBack }: Props) {
             }
         }, 1000);
         return () => { clearInterval(tick); };
-    }, [readyNext.home, readyNext.away, gameState?.isOver, gameRow?.series_id, seriesRow?.best_of, seriesRow?.home_wins, seriesRow?.away_wins]); // eslint-disable-line
+    }, [readyNext.home, readyNext.away, gameState?.isOver, gameRow?.series_id, seriesRow?.best_of, seriesRow?.home_wins, seriesRow?.away_wins, advanceRetry]); // eslint-disable-line
 
     const toggleReadyForNext = useCallback(async () => {
         if (!gameId || !myRole) return;
