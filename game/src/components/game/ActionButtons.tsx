@@ -39,6 +39,12 @@ interface ActionButtonsProps {
     myReadyForNext?: boolean;
     oppReadyForNext?: boolean;
     onToggleReadyForNext?: () => void;
+    /** The opponent's name, for the game-over score line. */
+    oppName?: string;
+    /** Game-over card: leave for the lobby / open the box score. Offered
+     *  when there is no next series game to ready up for. */
+    onExit?: () => void;
+    onShowBoxScore?: () => void;
     /** "svg" (default) renders SVG groups inside the parent game-board SVG
      *  using the fixed BOT_Y/CX coordinates. "html" renders a flex-wrap
      *  list of native HTML buttons sized for mobile portrait. */
@@ -155,6 +161,15 @@ function stackedRows(gRows: number) {
     return { labelY: mainY - 6, mainY, gY, gPitch, gH: gPitch - 4 };
 }
 
+/** Final score from the viewer's side: mine first, each labelled, so a
+ *  home win no longer reads "YOU WIN! 6 – 7". */
+export function finalScoreLine(state: GameState, myRole: 'home' | 'away', oppName = 'OPP'): string {
+    const mine = myRole === 'home' ? state.score.home : state.score.away;
+    const theirs = myRole === 'home' ? state.score.away : state.score.home;
+    const opp = oppName.length > 16 ? `${oppName.slice(0, 15)}\u2026` : oppName;
+    return `YOU ${mine} \u2013 ${theirs} ${opp.toUpperCase()}`;
+}
+
 /** Button text for a result-icon choice. The server describes each icon as
  *  "K: Override to Strikeout"; the button names the icon and keeps the
  *  explanation as its sub-line, where a bare "K" said nothing. */
@@ -183,7 +198,7 @@ function GSubButton({ x, y, w, h, title, math, onClick }: {
 }
 
 /** All phase-specific action button groups rendered as an SVG <g> element */
-export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, layout = 'svg' }: ActionButtonsProps) {
+export default function ActionButtons({ state, myRole, isMyTurn, onAction, battingTeam, fieldingTeam, hasRunners, outcomeNames, onShowSubPanel, seriesStatus, diceAnimating, myReadyForNext, oppReadyForNext, onToggleReadyForNext, oppName, onExit, onShowBoxScore, layout = 'svg' }: ActionButtonsProps) {
     const curBatter = getCurrentBatter(state);
     const curPitcher = getCurrentPitcher(state);
     const ctrl = curPitcher.control || 0;
@@ -209,23 +224,35 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
         if (state.isOver && !diceAnimating) {
             const iWon = state.winnerId === (myRole === 'home' ? state.homeTeam.userId : state.awayTeam.userId);
             const titleCls = iWon ? 'win' : 'lose';
+            const readyUp = !!onToggleReadyForNext && seriesStatus === 'in-progress';
+            // With no next game to ready up for, the card itself offers the
+            // way out — otherwise it is only the small menu button.
+            const leaveRow = !readyUp && (onShowBoxScore || onExit);
             return (
                 <div className={`gb-m-actions-gameover ${titleCls}`}>
-                    <div className="gb-m-go-title">{iWon ? 'YOU WIN!' : 'YOU LOSE!'}</div>
-                    <div className="gb-m-go-score">{state.score.away} {'–'} {state.score.home}</div>
-                    {onToggleReadyForNext && seriesStatus === 'in-progress' && (
-                        <>
+                    <div className="gb-m-go-head">
+                        <div className="gb-m-go-title">{iWon ? 'YOU WIN!' : 'YOU LOSE!'}</div>
+                        {seriesStatus === 'complete' && (
+                            <div className="gb-m-go-complete">SERIES OVER</div>
+                        )}
+                    </div>
+                    <div className="gb-m-go-score">{finalScoreLine(state, myRole, oppName)}</div>
+                    {readyUp && (
+                        <div className="gb-m-go-ready-row">
                             <button className={`gb-m-go-ready${myReadyForNext ? ' on' : ''}`} onClick={onToggleReadyForNext}>
                                 <span className="gb-m-act-btn-label">{myReadyForNext ? 'READY ✓' : 'READY UP'}</span>
-                                <span className="gb-m-act-btn-sub">{myReadyForNext ? 'Click to cancel' : 'Toggle ready for next game'}</span>
+                                <span className="gb-m-act-btn-sub">{myReadyForNext ? 'Tap to cancel' : 'Toggle ready for next game'}</span>
                             </button>
                             <div className={`gb-m-go-opp${oppReadyForNext ? ' on' : ''}`}>
                                 {oppReadyForNext ? 'Opponent: READY ✓' : 'Opponent: not ready'}
                             </div>
-                        </>
+                        </div>
                     )}
-                    {seriesStatus === 'complete' && (
-                        <div className="gb-m-go-complete">SERIES OVER</div>
+                    {leaveRow && (
+                        <div className="gb-m-go-leave">
+                            {onShowBoxScore && <MobileBtn label="BOX SCORE" color="gray" onClick={onShowBoxScore}/>}
+                            {onExit && <MobileBtn label="EXIT TO LOBBY" color="gray" onClick={onExit}/>}
+                        </div>
                     )}
                 </div>
             );
@@ -1296,7 +1323,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             {iWon ? 'YOU WIN!' : 'YOU LOSE!'}
                         </text>
                         <text x={CX} y={ROW1 + 58} textAnchor="middle" fontSize="22" fill="white" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="2">
-                            {state.score.away} {'\u2013'} {state.score.home}
+                            {finalScoreLine(state, myRole, oppName)}
                         </text>
                         {/* Ready-up toggle for the next series game. Clicking
                             toggles your flag; GamePage auto-advances once both
@@ -1330,6 +1357,21 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                 <text x={CX + 300} y={ROW1 + 58} textAnchor="middle" fontSize="13" fill="#fff" fontFamily="Arial">Best-of complete</text>
                             </g>
                         )}
+                        {/* No next game to ready up for: a plain way back to
+                            the lobby, so the red EXIT GAME in the corner
+                            (which reads like a forfeit) is not the only one.
+                            In the READY UP slot, or left of the card when a
+                            finished series has SERIES OVER there. */}
+                        {onExit && seriesStatus !== 'in-progress' && (() => {
+                            const lx = seriesStatus === 'complete' ? CX - 390 : CX + 210;
+                            return (
+                                <g className="roll-button" cursor="pointer" onClick={onExit}>
+                                    <rect x={lx} y={ROW1 - 10} width="180" height="86" rx="10" fill="#334155" stroke="#64748b" strokeWidth="2"/>
+                                    <text x={lx + 90} y={ROW1 + 32} textAnchor="middle" fontSize="20" fill="#ccc" fontWeight="normal" fontFamily="Impact,sans-serif" letterSpacing="2">BACK TO LOBBY</text>
+                                    <text x={lx + 90} y={ROW1 + 58} textAnchor="middle" fontSize="13" fill="rgba(255,255,255,0.7)" fontFamily="Arial">Leave the finished game</text>
+                                </g>
+                            );
+                        })()}
                     </g>
                 );
             })()}

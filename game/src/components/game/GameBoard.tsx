@@ -1343,6 +1343,9 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                             myReadyForNext={myReadyForNext}
                             oppReadyForNext={oppReadyForNext}
                             onToggleReadyForNext={onToggleReadyForNext}
+                            oppName={myRole === 'home' ? awayName : homeName}
+                            onExit={onExit}
+                            onShowBoxScore={() => setShowStats(true)}
                         />
                     </div>
                 </div>
@@ -1520,6 +1523,8 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
                     myReadyForNext={myReadyForNext}
                     oppReadyForNext={oppReadyForNext}
                     onToggleReadyForNext={onToggleReadyForNext}
+                    oppName={myRole === 'home' ? awayName : homeName}
+                    onExit={onExit}
                 />
 
                 {/* DICE SECTION (26%: x=820..1180) — spinner + settled display */}

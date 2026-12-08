@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render } from '@testing-library/react';
 import type { GameAction, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import ActionButtons from './ActionButtons';
+import ActionButtons, { finalScoreLine } from './ActionButtons';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -515,3 +515,50 @@ describe.each(LAYOUTS)('pitch math preview (%s)', (layout) => {
             .toBe('ROLL PITCH | d20+Ctrl(4) vs OB(10)');
     });
 });
+
+describe('game-over card', () => {
+    // Home won 7-6.
+    const final = makeState({ isOver: true, winnerId: 'h-user', score: { home: 7, away: 6 } });
+    const renderOver = (layout: Layout, over: Partial<Parameters<typeof ActionButtons>[0]> = {}) => {
+        const props = {
+            layout, state: final, myRole: 'home' as const, isMyTurn: false, onAction: vi.fn(),
+            battingTeam: final.homeTeam, fieldingTeam: final.awayTeam, hasRunners: false,
+            outcomeNames: {}, onShowSubPanel: vi.fn(), oppName: 'the_big_unit_51',
+            onExit: vi.fn(), onShowBoxScore: vi.fn(), ...over,
+        };
+        const buttons = <ActionButtons {...props} />;
+        return { props, ...render(layout === 'svg' ? <svg>{buttons}</svg> : buttons) };
+    };
+
+    it('reads the score from my side, labelled', () => {
+        expect(finalScoreLine(final, 'home', 'the_big_unit_51')).toBe('YOU 7 – 6 THE_BIG_UNIT_51');
+        expect(finalScoreLine(final, 'away', 'skipper_joe')).toBe('YOU 6 – 7 SKIPPER_JOE');
+        expect(finalScoreLine(final, 'home', 'a_very_long_username')).toBe('YOU 7 – 6 A_VERY_LONG_USE…');
+    });
+
+    it('mobile: offers the box score and the lobby when no series game follows', () => {
+        const { container, props } = renderOver('html');
+        expect(container.textContent).toContain('YOU WIN!');
+        expect(container.textContent).toContain('YOU 7 – 6 THE_BIG_UNIT_51');
+        const byLabel = (l: string) => Array.from(container.querySelectorAll('button')).find(b => b.textContent === l);
+        byLabel('BOX SCORE')!.click();
+        byLabel('EXIT TO LOBBY')!.click();
+        expect(props.onShowBoxScore).toHaveBeenCalled();
+        expect(props.onExit).toHaveBeenCalled();
+    });
+
+    it('mobile: shows READY UP instead while the series goes on', () => {
+        const { container } = renderOver('html', { seriesStatus: 'in-progress', onToggleReadyForNext: vi.fn(), myReadyForNext: true });
+        const labels = Array.from(container.querySelectorAll('button')).map(b => b.textContent);
+        expect(labels).toEqual(['READY ✓Tap to cancel']);
+    });
+
+    it('desktop: offers a way back to the lobby beside the card', () => {
+        const { container, props } = renderOver('svg');
+        const lobby = Array.from(container.querySelectorAll('g.roll-button')).find(g => g.textContent?.startsWith('BACK TO LOBBY'));
+        lobby!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(props.onExit).toHaveBeenCalled();
+        expect(container.textContent).toContain('YOU 7 – 6 THE_BIG_UNIT_51');
+    });
+});
+
