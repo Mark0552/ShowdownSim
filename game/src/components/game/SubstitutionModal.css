@@ -70,7 +70,8 @@
     color: #fff;
 }
 
-/* A backup who may not enter the game yet. */
+/* A row that cannot be picked: a backup who may not enter the game yet,
+   or (in the lineup list) a slot whose player is on base. */
 .sm-player-row:disabled {
     opacity: 0.55;
     cursor: not-allowed;
@@ -117,10 +118,13 @@
 }
 .sm-lineup-row:hover { border-color: #d4a018; background: rgba(212, 160, 24, 0.08); }
 .sm-lineup-row.active { border-color: #d4a018; background: rgba(212, 160, 24, 0.18); color: #fff; }
-.sm-lineup-row.highlight { border-color: #4ade80; }
 .sm-lineup-row:disabled {
-    opacity: 0.4;
+    opacity: 0.55;
     cursor: not-allowed;
+}
+.sm-lineup-row:disabled:hover {
+    border-color: #1f4068;
+    background: #0a1628;
 }
 
 .sm-lineup-num { color: #6a8aba; font-weight: 600; }

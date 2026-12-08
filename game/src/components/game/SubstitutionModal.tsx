@@ -115,7 +115,7 @@ export default function SubstitutionModal({ state, myRole, onAction, onClose, in
 
     return (
         <ModalFrame title={headerTitle} onClose={onClose} bodyClassName="mf-body-default sm-body">
-            {tab === 'PH' && <PinchHitTab team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
+            {tab === 'PH' && <PinchHitTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
             {tab === 'PR' && <PinchRunTab state={state} team={myTeam} onAction={onAction} onClose={onClose} {...tabProps} />}
             {tab === 'PC' && <PitchingChangeTab team={myTeam} onAction={onAction} onClose={onClose} showCard={showCard} hideCard={hideCard} />}
             {tab === 'DS' && <DefensiveSubTab state={state} myRole={myRole} team={myTeam} onAction={onAction} onClose={onClose} />}
@@ -131,9 +131,12 @@ interface BenchProps { backupsBlocked: boolean }
 // ============================================================================
 // PINCH HIT
 // ============================================================================
-function PinchHitTab({ team, onAction, onClose, showCard, hideCard, backupsBlocked }: { team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
+function PinchHitTab({ state, team, onAction, onClose, showCard, hideCard, backupsBlocked }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps & BenchProps) {
     const [benchCardId, setBenchCardId] = useState<string>('');
     const [lineupIndex, setLineupIndex] = useState<number>(team.currentBatterIndex);
+    // Replacing a runner's lineup slot would leave his card on the bases
+    // with no player behind it. Runners are replaced through Pinch Run.
+    const onBase = new Set([state.bases.first, state.bases.second, state.bases.third]);
 
     const submit = () => {
         if (!benchCardId) return;
@@ -148,7 +151,11 @@ function PinchHitTab({ team, onAction, onClose, showCard, hideCard, backupsBlock
                     <PlayerList players={team.bench} selected={benchCardId} onSelect={setBenchCardId} role="hitter" blockBackups={backupsBlocked} showCard={showCard} hideCard={hideCard} />
                 </Section>
                 <Section title="2. Pick a lineup slot">
-                    <LineupList lineup={team.lineup} selected={lineupIndex} onSelect={setLineupIndex} showCard={showCard} hideCard={hideCard} />
+                    <LineupList
+                        lineup={team.lineup} selected={lineupIndex} onSelect={setLineupIndex}
+                        blockedTag={p => onBase.has(p.cardId) ? 'ON BASE — USE PINCH RUN' : null}
+                        showCard={showCard} hideCard={hideCard}
+                    />
                 </Section>
             </div>
             <div className="sm-footer-sticky">
@@ -352,27 +359,34 @@ function PlayerList({
 }
 
 function LineupList({
-    lineup, selected, onSelect, highlight, disabled, showCard, hideCard,
+    lineup, selected, onSelect, blockedTag, showCard, hideCard,
 }: {
     lineup: PlayerSlot[]; selected: number; onSelect: (idx: number) => void;
-    highlight?: number; disabled?: number;
+    /** Returns the reason a slot cannot be picked (shown on the row), or null. */
+    blockedTag?: (p: PlayerSlot) => string | null;
 } & Partial<HoverProps>) {
     return (
         <div className="sm-lineup-list">
-            {lineup.map((p, i) => (
-                <button
-                    key={i}
-                    className={`sm-lineup-row ${selected === i ? 'active' : ''} ${highlight === i ? 'highlight' : ''}`}
-                    onClick={() => i !== disabled && onSelect(i)}
-                    disabled={i === disabled}
-                    onMouseEnter={() => showCard?.(p.cardId)}
-                    onMouseLeave={() => hideCard?.()}
-                >
-                    <span className="sm-lineup-num">{i + 1}.</span>
-                    <span className="sm-lineup-name">{p.name}</span>
-                    <span className="sm-lineup-pos">{p.assignedPosition?.replace(/-\d+$/, '')}</span>
-                </button>
-            ))}
+            {lineup.map((p, i) => {
+                const tag = blockedTag?.(p) ?? null;
+                return (
+                    <button
+                        key={i}
+                        className={`sm-lineup-row ${selected === i ? 'active' : ''}`}
+                        onClick={() => onSelect(i)}
+                        disabled={tag !== null}
+                        onMouseEnter={() => showCard?.(p.cardId)}
+                        onMouseLeave={() => hideCard?.()}
+                    >
+                        <span className="sm-lineup-num">{i + 1}.</span>
+                        <span className="sm-lineup-name">
+                            {p.name}
+                            {tag && <span className="sm-player-blocked">{tag}</span>}
+                        </span>
+                        <span className="sm-lineup-pos">{p.assignedPosition?.replace(/-\d+$/, '')}</span>
+                    </button>
+                );
+            })}
         </div>
     );
 }

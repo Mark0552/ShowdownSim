@@ -52,6 +52,28 @@ describe('backups on the bench', () => {
     });
 });
 
+describe('Pinch Hit', () => {
+    it('does not offer the lineup slot of a player who is on base', () => {
+        // Away bats; a1 is up, a2 stands on first.
+        const state = makeState({
+            bases: { first: 'a2', second: null, third: null },
+            awayTeam: makeTeam('a', { bench: [makeHitter('bat')] }),
+        });
+        const onAction = vi.fn();
+        render(<SubstitutionModal state={state} myRole="away" initialTab="PH" onAction={onAction} onClose={vi.fn()} />);
+
+        expect(row('a2').disabled).toBe(true);
+        expect(row('a2').textContent).toContain('ON BASE');
+        expect(row('a3').disabled).toBe(false);
+
+        // The runner's slot cannot be selected: the sub still targets the batter.
+        fireEvent.click(row('bat'));
+        fireEvent.click(row('a2'));
+        fireEvent.click(screen.getByText('Confirm Pinch Hit'));
+        expect(onAction).toHaveBeenCalledWith({ type: 'PINCH_HIT', benchCardId: 'bat', lineupIndex: 0 });
+    });
+});
+
 describe('Pinch Run', () => {
     it('starts on the occupied base when first is empty', () => {
         // Top of the inning: away bats. Runner a3 on second only.
