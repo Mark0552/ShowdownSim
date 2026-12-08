@@ -39,3 +39,25 @@ test('every hitter has a position and every pitcher a role', () => {
         }
     }
 });
+
+test('a hitter lists each position once, at his best rating there', () => {
+    const hitters = allCards().filter(c => c.type === 'hitter');
+    for (const c of hitters) {
+        const names = c.positions.map(p => p.position);
+        assert.equal(new Set(names).size, names.length, `${c.id} repeats a position: ${names.join(', ')}`);
+    }
+    // The two cards whose text names a position and a group containing it.
+    const byName = (name) => hitters.find(c => c.name === name);
+    // "3B+3, IF+1"
+    assert.deepEqual(byName('Shane Halter').positions, [
+        { position: '3B', fielding: 3 },
+        { position: '2B', fielding: 1 },
+        { position: 'SS', fielding: 1 },
+    ]);
+    // "LF-RF+1, OF+0"
+    assert.deepEqual(byName('Roger Cedeno').positions, [
+        { position: 'LF', fielding: 1 },
+        { position: 'RF', fielding: 1 },
+        { position: 'CF', fielding: 0 },
+    ]);
+});
