@@ -31,8 +31,23 @@
  *                                      action was merely stale (a duplicate,
  *                                      or sent for a phase or seat the game
  *                                      has left): nothing to show
- *     error { message }                this connection cannot proceed; the
- *                                      clients treat it as fatal
+ *     error { message, fatal, retryable? }
+ *                                      something went wrong. fatal: true
+ *                                      means this session is over: the
+ *                                      client stops and shows the message
+ *                                      (a join that can never succeed, the
+ *                                      seat taken by another tab, a game
+ *                                      that cannot start). fatal: false
+ *                                      means the session carries on and the
+ *                                      message is only a notice. A join that
+ *                                      failed for a temporary reason (the
+ *                                      database still failing after the
+ *                                      server's own retries) also carries
+ *                                      retryable: true: the socket is not
+ *                                      seated, and the client should send
+ *                                      join_game again after a delay.
+ *                                      Servers before this field sent no
+ *                                      `fatal` at all.
  *
  * Environment: PORT, SUPABASE_URL, SUPABASE_SERVICE_KEY (required when
  * NODE_ENV=production), and the tuning knobs ROOM_IDLE_MS, WS_HEARTBEAT_MS,
@@ -103,6 +118,19 @@ const SHUTDOWN_FLUSH_MS = 8000;
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
+ * A Supabase read that failed for good, as far as dbRead is concerned.
+ * `transient` is true when the cause was the network, a timeout or the
+ * database being unavailable, so the same read may well work a little
+ * later; false when the request itself was refused (a 4xx).
+ */
+class DbReadError extends Error {
+    constructor(message, transient) {
+        super(message);
+        this.transient = transient;
+    }
+}
+
+/**
  * Run a Supabase read and return its data, or throw.
  *
  * supabase-js resolves to { data, error } instead of throwing, so an
@@ -130,7 +158,7 @@ async function dbRead(what, buildQuery) {
         // say); asking again cannot help.
         const retryable = !(status >= 400 && status < 500) || status === 408 || status === 429;
         if (!retryable || attempt >= DB_READ_RETRY_DELAYS_MS.length) {
-            throw new Error(`Supabase read failed (${what}): ${error.message}`);
+            throw new DbReadError(`Supabase read failed (${what}): ${error.message}`, retryable);
         }
         await sleep(DB_READ_RETRY_DELAYS_MS[attempt]);
     }
@@ -386,13 +414,25 @@ function send(ws, message) {
 }
 
 /**
+ * End this connection's session: the client drops the board for an error
+ * page and stops reconnecting. Only for a connection that cannot go on.
+ */
+function sendFatal(ws, message) {
+    send(ws, { type: 'error', message, fatal: true });
+}
+
+/** Report a problem the session survives; the client shows it as a notice. */
+function sendNotice(ws, message) {
+    send(ws, { type: 'error', message, fatal: false });
+}
+
+/**
  * Refuse an action without ending the session.
  *
- * The clients treat `error` as fatal: they drop the board for an error page.
- * That is right when a connection cannot go on, and wrong for an action that
- * merely arrived at the wrong moment (double tap, the turn just changed, the
- * opponent just dropped), which is no fault at all. Those get this separate
- * message type instead, which a client is free to ignore.
+ * An action that merely arrived at the wrong moment (double tap, the turn
+ * just changed, the opponent just dropped) is no fault at all, and older
+ * clients end the session on any `error`. Those get this separate message
+ * type instead, which a client is free to ignore.
  */
 function rejectAction(ws, message) {
     send(ws, { type: 'action_rejected', message });
@@ -464,12 +504,12 @@ wss.on('connection', (ws) => {
         try {
             msg = JSON.parse(raw.toString());
         } catch {
-            send(ws, { type: 'error', message: 'Invalid JSON' });
+            sendNotice(ws, 'Invalid JSON');
             return;
         }
         // JSON.parse also accepts null, numbers, strings and arrays.
         if (!msg || typeof msg !== 'object' || Array.isArray(msg)) {
-            send(ws, { type: 'error', message: 'Invalid message' });
+            sendNotice(ws, 'Invalid message');
             return;
         }
 
@@ -480,7 +520,7 @@ wss.on('connection', (ws) => {
                 case 'join_game':
                     handleJoinGame(conn, msg).catch((err) => {
                         console.error('join_game failed:', err);
-                        send(ws, { type: 'error', message: 'Could not join the game. Please try again.' });
+                        sendFatal(ws, 'Could not join the game. Please try again.');
                     });
                     break;
 
@@ -497,11 +537,11 @@ wss.on('connection', (ws) => {
                     break;
 
                 default:
-                    send(ws, { type: 'error', message: `Unknown type: ${String(msg.type)}` });
+                    sendNotice(ws, `Unknown type: ${String(msg.type)}`);
             }
         } catch (err) {
             console.error(`Handling '${String(msg.type)}' failed:`, err);
-            send(ws, { type: 'error', message: 'The server could not process that message.' });
+            sendNotice(ws, 'The server could not process that message.');
         }
     });
 
@@ -605,12 +645,13 @@ async function handleJoinGame(conn, msg) {
     const { gameId, userId, role, lineupData } = msg;
 
     if (!isId(gameId) || !isId(userId) || !ROLES.has(role)) {
-        send(ws, { type: 'error', message: 'Missing or invalid gameId, userId, or role' });
+        sendFatal(ws, 'Missing or invalid gameId, userId, or role');
         return;
     }
     // A join can cost several database reads, so one at a time per socket.
     if (conn.joining) {
-        send(ws, { type: 'error', message: 'A join is already in progress on this connection' });
+        // The join already under way still answers; this one is dropped.
+        sendNotice(ws, 'A join is already in progress on this connection');
         return;
     }
 
@@ -630,7 +671,13 @@ async function handleJoinGame(conn, msg) {
         // in, so they must not be left looking seated to their opponent.
         console.error(`Join failed for game ${gameId}: ${err.message}`);
         if (conn.room === room) leaveRoom(conn);
-        send(ws, { type: 'error', message: 'Could not load the game. Please try again.' });
+        if (err instanceof DbReadError && err.transient) {
+            // The database is down or slow for now. The client keeps its
+            // session and joins again after a delay.
+            send(ws, { type: 'error', message: 'Could not load the game. Please try again.', fatal: false, retryable: true });
+        } else {
+            sendFatal(ws, 'Could not load the game. Please try again.');
+        }
     } finally {
         conn.joining = false;
         room.pendingJoins--;
@@ -654,7 +701,7 @@ async function joinRoom(conn, room, { userId, role, lineupData }) {
     if (supabase && !room.state) {
         row = await fetchGameRow(room.gameId);
         if (!row) {
-            send(ws, { type: 'error', message: 'Game not found' });
+            sendFatal(ws, 'Game not found');
             return;
         }
         // Drafted games take the draft path only before play starts. Once
@@ -668,7 +715,7 @@ async function joinRoom(conn, room, { userId, role, lineupData }) {
     // is a consistency check, not authentication: the user id itself is
     // still whatever the client says it is.
     if (room.participants && room.participants[role] !== userId) {
-        send(ws, { type: 'error', message: 'You are not a participant in this game' });
+        sendFatal(ws, 'You are not a participant in this game');
         return;
     }
     // The socket may have closed while the row was loading; seating it now
@@ -681,8 +728,9 @@ async function joinRoom(conn, room, { userId, role, lineupData }) {
     if (replaced) {
         // Left open on purpose: the clients reconnect whenever their socket
         // closes, so closing it would make two tabs of the same player take
-        // the seat from each other in a loop.
-        send(replaced, { type: 'error', message: 'This game was opened in another tab or device.' });
+        // the seat from each other in a loop. Fatal for the same reason: the
+        // old tab must stop, not join again.
+        sendFatal(replaced, 'This game was opened in another tab or device.');
     }
     send(ws, { type: 'joined', gameId: room.gameId, role, players: room.players.size });
 
@@ -839,7 +887,7 @@ async function initializeIfReady(room, row) {
         // Drop the lineups so a rejoin with good data can start the game.
         room.homeLineup = null;
         room.awayLineup = null;
-        room.broadcast({ type: 'error', message: 'Could not start the game: a lineup is invalid.' });
+        room.broadcast({ type: 'error', message: 'Could not start the game: a lineup is invalid.', fatal: true });
         return false;
     }
     // Keep the raw lineups on the play state. Drafted teams are stored
@@ -1030,7 +1078,7 @@ function handleDraftAction(ws, action, userId, room) {
         return;
     }
 
-    send(ws, { type: 'error', message: `Unknown draft action: ${actionType}` });
+    sendNotice(ws, `Unknown draft action: ${actionType}`);
 }
 
 /**
@@ -1083,6 +1131,7 @@ function startPlayFromSubmittedLineups(room) {
         room.broadcast({
             type: 'error',
             message: 'Could not start the game from the submitted lineups. Rejoin and submit them again.',
+            fatal: true,
         });
         return;
     }
@@ -1143,7 +1192,9 @@ const USE_ICON_BY_PHASE = {
 function handleAction(conn, msg) {
     const { ws, userId, room } = conn;
     if (!room) {
-        send(ws, { type: 'error', message: 'Not in a game' });
+        // Not fatal: the socket can still join, and a client retrying a
+        // join must not have that cut short by a stray click.
+        sendNotice(ws, 'Not in a game');
         return;
     }
     // A socket whose seat was taken over by a newer connection has already
@@ -1155,7 +1206,7 @@ function handleAction(conn, msg) {
 
     const action = msg.action;
     if (!action || typeof action !== 'object' || Array.isArray(action) || typeof action.type !== 'string') {
-        send(ws, { type: 'error', message: 'Invalid action' });
+        sendNotice(ws, 'Invalid action');
         return;
     }
 
@@ -1171,7 +1222,8 @@ function handleAction(conn, msg) {
     }
 
     if (!room.state) {
-        send(ws, { type: 'error', message: 'Not in a game' });
+        // Seated, with the game still to start.
+        sendNotice(ws, 'Not in a game');
         return;
     }
 
@@ -1228,7 +1280,7 @@ function handleAction(conn, msg) {
         result = applyAction(oldState, action);
     } catch (err) {
         console.error(`Action '${actionType}' failed in phase '${oldState.phase}' (game ${room.gameId}):`, err);
-        send(ws, { type: 'error', message: 'That action could not be processed.' });
+        sendNotice(ws, 'That action could not be processed.');
         return;
     }
     // The engine refused it (a substitute who may not enter yet, a runner

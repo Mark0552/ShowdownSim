@@ -67,7 +67,10 @@ describe('restoring a saved game', () => {
         for (const [userId, role, lineupData] of [[homeId, 'home', homeLineup()], [awayId, 'away', awayLineup()]]) {
             const client = await connect(server);
             client.send({ type: 'join_game', gameId, userId, role, lineupData });
-            assert.match((await client.next('error')).message, /could not load/i);
+            const reply = await client.next('error');
+            assert.match(reply.message, /could not load/i);
+            assert.equal(reply.fatal, false, 'a database outage does not end the session');
+            assert.equal(reply.retryable, true);
             assert.equal(client.peek('game_state').length, 0);
             client.close();
         }
@@ -83,6 +86,47 @@ describe('restoring a saved game', () => {
         assert.equal((await away.next('game_state')).state.inning, 7);
         home.close();
         away.close();
+    });
+
+    test('after a retryable join failure the same socket can join again', async () => {
+        const { gameId, homeId, awayId } = seedSavedGame();
+        fake.intercept = ({ method }) => (method === 'GET' ? 'fail' : undefined);
+
+        const home = await connect(server);
+        home.send({ type: 'join_game', gameId, userId: homeId, role: 'home' });
+        assert.equal((await home.next('error')).retryable, true);
+        // Not seated: the opponent arriving now does not see home.
+        const away = await connect(server);
+        fake.intercept = null;
+        away.send({ type: 'join_game', gameId, userId: awayId, role: 'away' });
+        await away.next('joined');
+        assert.equal((await away.next('game_state')).state.inning, 7);
+        assert.equal((await away.next('player_left')).userId, homeId);
+
+        // What the client does: join again on the socket it kept.
+        home.send({ type: 'join_game', gameId, userId: homeId, role: 'home' });
+        await home.next('joined');
+        assert.equal((await home.next('game_state')).state.inning, 7);
+        assert.equal((await away.next('player_joined')).userId, homeId);
+        await home.sync();
+        assert.equal(home.peek('error').length, 0);
+        home.close();
+        away.close();
+    });
+
+    test('a read the database refuses outright ends the session', async () => {
+        // A 4xx (here an id PostgREST cannot parse) will fail the same way
+        // however often it is asked, so joining again cannot help.
+        const { gameId, homeId } = seedSavedGame();
+        fake.intercept = ({ method }) => (method === 'GET' ? 'reject' : undefined);
+
+        const client = await connect(server);
+        client.send({ type: 'join_game', gameId, userId: homeId, role: 'home' });
+        const reply = await client.next('error');
+        assert.equal(reply.fatal, true);
+        assert.ok(!reply.retryable);
+        assert.equal(fake.reads('games').length, 1, 'not retried either');
+        client.close();
     });
 
     test('a read that fails once is retried without the player noticing', async () => {
@@ -213,7 +257,9 @@ describe('starting a new game', () => {
         const roomsBefore = (await server.health()).rooms;
         const client = await connect(server);
         client.send({ type: 'join_game', gameId: uuid(), userId: uuid(), role: 'home', lineupData: homeLineup() });
-        assert.equal((await client.next('error')).message, 'Game not found');
+        const reply = await client.next('error');
+        assert.equal(reply.message, 'Game not found');
+        assert.equal(reply.fatal, true, 'no retry can find it');
         assert.equal((await server.health()).rooms, roomsBefore);
         client.close();
     });
@@ -306,10 +352,21 @@ describe('series games', () => {
         const home = await join(server, { gameId: series.game3.id, userId: series.creatorId, role: 'home' });
         const away = await connect(server);
         away.send({ type: 'join_game', gameId: series.game3.id, userId: series.opponentId, role: 'away' });
-        assert.match((await away.next('error')).message, /could not load/i);
+        const reply = await away.next('error');
+        assert.match(reply.message, /could not load/i);
+        assert.equal(reply.fatal, false);
+        assert.equal(reply.retryable, true, 'the series read can work next time');
         await home.sync();
         assert.equal(home.peek('game_state').length, 0);
         assert.equal(fake.gameWrites(series.game3.id).length, 0);
+
+        // Once the series can be read, the retried join starts the game with
+        // the rotation the finished games give.
+        fake.intercept = null;
+        away.send({ type: 'join_game', gameId: series.game3.id, userId: series.opponentId, role: 'away' });
+        const started = (await away.next('game_state')).state;
+        assert.equal((await home.next('game_state')).state.homeTeam.pitcher.cardId, started.homeTeam.pitcher.cardId);
+        assert.notEqual(started.phase, 'sp_roll', 'series game 3 takes its starter from the rotation');
         home.close();
         away.close();
     });
@@ -462,7 +519,9 @@ describe('who may join', () => {
         for (const claim of refused) {
             const client = await connect(server);
             client.send({ type: 'join_game', gameId, ...claim });
-            assert.match((await client.next('error')).message, /not a participant/i);
+            const reply = await client.next('error');
+            assert.match(reply.message, /not a participant/i);
+            assert.equal(reply.fatal, true);
             assert.equal(client.peek('joined').length, 0);
             assert.equal(client.peek('game_state').length, 0, 'no state for someone outside the game');
             client.close();

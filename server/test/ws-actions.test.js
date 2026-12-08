@@ -1,8 +1,8 @@
 /**
- * What the server does with actions it will not apply. The browser clients
- * treat an `error` message as fatal and replace the board with an error
- * page, so a mistimed click (double tap, turn just changed, opponent just
- * dropped) must never be answered with one.
+ * What the server does with actions it will not apply. Older browser
+ * clients treat any `error` message as fatal and replace the board with an
+ * error page, so a mistimed click (double tap, turn just changed, opponent
+ * just dropped) must never be answered with one; it gets action_rejected.
  */
 
 import { test, describe, before, after } from 'node:test';
