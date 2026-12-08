@@ -109,10 +109,10 @@ describe('restoring a saved game', () => {
 
         assert.equal((await home.next('game_state')).state.inning, 7);
         assert.equal((await away.next('game_state')).state.inning, 7);
-        // Home restores nothing on its own (its opponent is not seated yet)
-        // and away restores for both: one read each, no second snapshot that
-        // could land late and roll the room back.
-        assert.equal(fake.reads('games').length, 2);
+        // Whoever gets there first restores the game; the other join finds
+        // it in the room. A second snapshot, read by the slower join, could
+        // land late and roll the room back.
+        assert.equal(fake.reads('games').length, 1);
         home.close();
         away.close();
     });
@@ -129,6 +129,39 @@ describe('restoring a saved game', () => {
         assert.equal((await homeAgain.next('game_state')).state.inning, 7);
         assert.equal(fake.requests.length, 0);
         homeAgain.close();
+        away.close();
+    });
+
+    test('a player returning alone gets the saved game and is told the opponent is away', async () => {
+        const { gameId, homeId, awayId } = seedSavedGame();
+        const home = await join(server, { gameId, userId: homeId, role: 'home' });
+        assert.equal((await home.next('game_state')).state.inning, 7);
+        await home.next('player_left');
+        assert.equal(home.peek('waiting').length, 0);
+
+        // Acting alone is still refused; the game waits for the opponent.
+        home.action({ type: 'SKIP_SUB' });
+        await home.sync();
+        assert.equal(home.peek('game_state').length, 0);
+
+        const away = await join(server, { gameId, userId: awayId, role: 'away' });
+        assert.equal((await away.next('game_state')).state.inning, 7);
+        assert.equal((await home.next('player_joined')).userId, awayId);
+        assert.equal(fake.writes('games').length, 0);
+        home.close();
+        away.close();
+    });
+
+    test('a finished game can be reopened by one player', async () => {
+        const game = seedSavedGame();
+        game.row.status = 'finished';
+        game.row.winner_user_id = game.awayId;
+        game.row.state = { ...game.row.state, isOver: true, winnerId: game.awayId };
+
+        const away = await join(server, { gameId: game.gameId, userId: game.awayId, role: 'away' });
+        const restored = await away.next('game_state');
+        assert.equal(restored.state.isOver, true);
+        assert.equal(restored.state.winnerId, game.awayId);
         away.close();
     });
 

@@ -82,6 +82,48 @@ describe('replaced connections', () => {
     });
 });
 
+describe('presence', () => {
+    let server;
+    before(async () => { server = await startServer(); });
+    after(async () => { await server.stop(); });
+
+    test('a reconnect is announced to the opponent, not echoed to the player who reconnected', async () => {
+        const { gameId, homeId, home, away } = await startGame(server);
+        home.close();
+        assert.equal((await away.next('player_left')).userId, homeId);
+
+        const homeAgain = await join(server, { gameId, userId: homeId, role: 'home' });
+        await homeAgain.next('game_state');
+        assert.equal((await away.next('player_joined')).userId, homeId);
+        await homeAgain.sync();
+        assert.equal(homeAgain.peek('player_joined').length, 0);
+        assert.equal(homeAgain.peek('player_left').length, 0, 'the opponent is here');
+        homeAgain.close();
+        away.close();
+    });
+
+    test('a player who reconnects while the opponent is away is told so, after the state', async () => {
+        const { gameId, homeId, awayId, home, away } = await startGame(server);
+        away.close();
+        await home.next('player_left');
+        home.close();
+
+        // The client clears its "opponent disconnected" flag on game_state,
+        // so the notice has to follow it.
+        const homeAgain = await join(server, { gameId, userId: homeId, role: 'home' });
+        await homeAgain.sync();
+        const types = homeAgain.drain().map(m => m.type);
+        assert.deepEqual(types.filter(t => t === 'game_state' || t === 'player_left'), ['game_state', 'player_left']);
+
+        // When the opponent returns the notice is lifted.
+        const awayAgain = await join(server, { gameId, userId: awayId, role: 'away' });
+        await awayAgain.next('game_state');
+        assert.equal((await homeAgain.next('player_joined')).userId, awayId);
+        homeAgain.close();
+        awayAgain.close();
+    });
+});
+
 describe('heartbeat', () => {
     let server;
     before(async () => { server = await startServer({ WS_HEARTBEAT_MS: '100' }); });

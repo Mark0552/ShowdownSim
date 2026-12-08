@@ -298,13 +298,22 @@ class Room {
         this.players.delete(userId);
     }
 
-    broadcast(message) {
+    /** Send to every seated player, or to everyone but `exceptUserId`. */
+    broadcast(message, exceptUserId = null) {
         const data = JSON.stringify(message);
-        for (const [, { ws }] of this.players) {
-            if (ws.readyState === WebSocket.OPEN) {
+        for (const [userId, { ws }] of this.players) {
+            if (userId !== exceptUserId && ws.readyState === WebSocket.OPEN) {
                 ws.send(data);
             }
         }
+    }
+
+    /** True while some connection is seated as `role`. */
+    hasRole(role) {
+        for (const player of this.players.values()) {
+            if (player.role === role) return true;
+        }
+        return false;
     }
 
     sendTo(userId, message) {
@@ -614,11 +623,10 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
     // players who joined earlier are still waiting for it.
     let stateJustSet = false;
     if (!room.state && row) {
-        if (room.mode === 'draft') {
-            stateJustSet = restoreDraftState(room, row);
-        } else if (room.homeUserId && room.awayUserId) {
-            stateJustSet = restorePlayState(room, row);
-        }
+        // Restoring needs nobody else: a player returning alone gets their
+        // game (or its final board) back. Only starting a new game waits for
+        // both players.
+        stateJustSet = room.mode === 'draft' ? restoreDraftState(room, row) : restorePlayState(room, row);
     }
     if (!room.state && room.mode !== 'draft') {
         stateJustSet = await initializeIfReady(room, row);
@@ -637,7 +645,15 @@ async function joinRoom(conn, room, { userId, role, lineupData, seriesContext })
         room.broadcast(stateMessage(room));
     } else {
         send(ws, stateMessage(room));
-        room.broadcast({ type: 'player_joined', userId });
+        room.broadcast({ type: 'player_joined', userId }, userId);
+    }
+
+    // The clients take a state message to mean the opponent is connected,
+    // and unblock their controls. When that is not so, say it, after the
+    // state so it is the last word.
+    const opponent = role === 'home' ? 'away' : 'home';
+    if (!room.hasRole(opponent)) {
+        send(ws, { type: 'player_left', userId: opponent === 'home' ? room.homeUserId : room.awayUserId });
     }
 }
 
