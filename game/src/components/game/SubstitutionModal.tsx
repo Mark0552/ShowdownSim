@@ -163,10 +163,12 @@ function PinchHitTab({ team, onAction, onClose, showCard, hideCard }: { team: Te
 // PINCH RUN
 // ============================================================================
 function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard }: { state: GameState; team: TeamState; onAction: (a: GameAction) => void; onClose: () => void } & HoverProps) {
-    const [benchCardId, setBenchCardId] = useState<string>('');
-    const [base, setBase] = useState<'first' | 'second' | 'third'>('first');
-
     const occupiedBases: ('first' | 'second' | 'third')[] = (['first', 'second', 'third'] as const).filter(b => state.bases[b]);
+    const [benchCardId, setBenchCardId] = useState<string>('');
+    // Start on a base that actually has a runner, so Confirm works without
+    // the user having to notice that nothing is selected.
+    const [base, setBase] = useState<'first' | 'second' | 'third'>(occupiedBases[0] ?? 'first');
+
     const runner = state.bases[base] ? team.lineup.find(p => p.cardId === state.bases[base]) : undefined;
 
     const submit = () => {
@@ -200,7 +202,7 @@ function PinchRunTab({ state, team, onAction, onClose, showCard, hideCard }: { s
                     incoming={team.bench.find(p => p.cardId === benchCardId)}
                     outgoing={runner}
                 />
-                <button className="sm-btn-primary" onClick={submit} disabled={!benchCardId || occupiedBases.length === 0}>
+                <button className="sm-btn-primary" onClick={submit} disabled={!benchCardId || !state.bases[base]}>
                     Confirm Pinch Run
                 </button>
             </div>
