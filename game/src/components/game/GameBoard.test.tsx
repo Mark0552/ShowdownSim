@@ -531,6 +531,13 @@ describe('describeRoll', () => {
             expect(resolveRollType(state)).toBe('extra_base');
         });
 
+        it('does not dress a roll in an earlier play\'s ground-ball result', () => {
+            // A bunt (roll 6) stamped 'fielding' while the previous at-bat's
+            // double-play result (roll 9) is still in the state.
+            const state = makeState({ lastRoll: 6, lastRollType: 'fielding', lastOutcome: 'SAC', pendingDpResult: dp });
+            expect(describeRoll(state, 'top', 'home')).toEqual({ side: 'home', label: 'FIELD', color: 'blue', result: null });
+        });
+
         it('keeps a real ground-ball roll as fielding', () => {
             const state = makeState({ lastRoll: 9, lastRollType: 'fielding', pendingDpResult: dp, pendingStealResult: caught });
             expect(resolveRollType(state)).toBe('fielding');

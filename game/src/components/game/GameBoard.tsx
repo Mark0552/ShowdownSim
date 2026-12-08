@@ -170,7 +170,7 @@ function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
 
 /** Roll info displayed in the mobile sidebar's per-side roll box.
  *  Render layout (top to bottom):
- *    label (PITCH / SWING / FIELD / THROW / CATCH / BUNT)
+ *    label (STARTERS / PITCH / SWING / FIELD / THROW / CATCH / BUNT)
  *    big roll number (the d20 result)
  *    breakdown.equation     (e.g. "+ 6(C) − 1(F) + 3(20)")  ← only when breakdown present
  *    big total              (= breakdown.total)             ← only when breakdown present
@@ -301,7 +301,9 @@ export function describeRoll(
         case 'fielding': {
             // Ground-ball play: d20 + IF (+10 G) vs batter speed (double
             // play) or the batter / lead-runner average (hold).
-            const dp = state.pendingDpResult;
+            // Only a result made by THIS roll: an old server could stamp a
+            // bunt 'fielding' while an earlier play's result was still set.
+            const dp = state.pendingDpResult?.roll === state.lastRoll ? state.pendingDpResult : null;
             if (!dp) return { side: fieldingSide, label: 'FIELD', color: 'blue', result: null };
             // On a hold the roll decides only the batter: beat the throw
             // (ties go to him) and he is on first with a hit. Every other
@@ -797,6 +799,7 @@ function GameBoardInner({ state, myRole, isMyTurn, onAction, homeName, awayName,
     useEffect(() => {
         prevHalfInningRef.current = state.halfInning;
     }, [state.halfInning]);
+
     // Icon-change soft freeze: when iconChangeSequence increments, freeze the
     // lineup/state for ~700ms so the user sees the icon-driven change before
     // the highlight jumps to the next batter. No dice re-spin.
