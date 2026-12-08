@@ -1,10 +1,9 @@
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react';
 import type { SimConfig, RawHitter, RawPitcher } from '../sim/simEngine';
 import { DEFAULT_CONFIG } from '../sim/simEngine';
-import type { HitterFinal, PitcherFinal } from '../sim/simStats';
+import type { HitterFinal, PitcherFinal, PriceResiduals } from '../sim/simStats';
 import {
-    calculateRegressions, calculatePercentiles,
-    calculateHitterValueScore, calculatePitcherValueScore,
+    groupHittersByPosition, groupPitchersByRole, HITTER_POSITIONS, PITCHER_ROLES,
 } from '../sim/simStats';
 import type { SimExportData } from '../sim/simHtmlExport';
 import { buildHtmlReport } from '../sim/simHtmlExport';
@@ -13,56 +12,6 @@ import CardTooltip from '../components/cards/CardTooltip';
 import { hitterFinalToCard, pitcherFinalToCard } from '../components/cards/cardAdapters';
 import { fitHitterPricing, fitStarterPricing, fitBullpenPricing } from '../pricing/pricingRegression';
 import './SimulationPage.css';
-
-function stdev(values: number[]): number {
-    if (values.length < 2) return 0;
-    const mean = values.reduce((a, b) => a + b, 0) / values.length;
-    let s = 0;
-    for (const v of values) s += (v - mean) ** 2;
-    return Math.sqrt(s / values.length);
-}
-function mean(values: number[]): number {
-    if (values.length === 0) return 0;
-    return values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-/** Compute combined z-score = avg(perf z-scores) - z(price residual) per row
- *  within the passed group. Pass one or more performance getters; they are
- *  z-scored separately, then averaged so the performance axis stays balanced
- *  with the price axis regardless of how many perf signals you combine.
- *  perfHigherBetter=true for hitters (OPS/wOBA up=good);
- *  perfHigherBetter=false for pitchers (WHIP/mWHIP down=good). */
-function assignCombinedScore<T extends { priceResidual?: number; combinedScore?: number }>(
-    rows: T[],
-    perfGetters: Array<(r: T) => number | undefined>,
-    perfHigherBetter: boolean,
-): void {
-    if (rows.length < 2 || perfGetters.length === 0) {
-        rows.forEach(r => { r.combinedScore = 0; });
-        return;
-    }
-    // Pre-compute mean and std per perf getter so we can z-score each card's
-    // value against its group on that specific metric.
-    const perfStats = perfGetters.map(get => {
-        const vals = rows.map(r => get(r) ?? 0);
-        return { mean: mean(vals), std: stdev(vals) || 1 };
-    });
-    const priceVals = rows.map(r => r.priceResidual ?? 0);
-    const mPrice = mean(priceVals), sPrice = stdev(priceVals) || 1;
-    for (const r of rows) {
-        // Average the per-metric z-scores so adding more signals doesn't
-        // inflate the perf side vs the single price z-score.
-        let perfZSum = 0;
-        for (let i = 0; i < perfGetters.length; i++) {
-            const v = perfGetters[i](r) ?? 0;
-            perfZSum += (v - perfStats[i].mean) / perfStats[i].std;
-        }
-        const perfZ = perfZSum / perfGetters.length;
-        const priceZ = ((r.priceResidual ?? 0) - mPrice) / sPrice;
-        const signedPerf = perfHigherBetter ? perfZ : -perfZ;
-        r.combinedScore = signedPerf - priceZ;
-    }
-}
 
 const BASE = import.meta.env.BASE_URL || '/';
 
@@ -74,9 +23,6 @@ interface ProgressMsg { type: 'progress'; phase: 'icons-on' | 'icons-off'; done:
 interface DoneMsg { type: 'done'; data: SimExportData; elapsedMs: number }
 interface ErrorMsg { type: 'error'; message: string }
 type WorkerOut = ProgressMsg | DoneMsg | ErrorMsg;
-
-const HITTER_POSITIONS = ['All Hitters', 'C', '1B', '2B', '3B', 'SS', 'LF-RF', 'CF', 'DH'];
-const PITCHER_ROLES = ['Starters', 'Relievers+Closers'];
 
 // Columns to show in the in-app viewer (compact subset; export has the full set)
 interface ViewCol<T> {
@@ -181,56 +127,6 @@ function cellClass<T>(col: ViewCol<T>, val: unknown): string {
         if (val > 0.02) return 'sim-val-bad';
     }
     return '';
-}
-
-function groupHittersByPosition(hitters: HitterFinal[]): Record<string, HitterFinal[]> {
-    const out: Record<string, HitterFinal[]> = Object.fromEntries(HITTER_POSITIONS.map(p => [p, [] as HitterFinal[]]));
-    for (const p of hitters) {
-        out['All Hitters'].push(p);
-        if (!p.Position) continue;
-        const posList = p.Position.split(',').map(pp => pp.trim().split('+')[0]);
-        // Dedupe: a card like "3B+3, IF+1" shouldn't end up in 3B twice.
-        const targets = new Set<string>();
-        for (const pos of posList) {
-            if (HITTER_POSITIONS.includes(pos)) targets.add(pos);
-            if (pos === 'IF') ['1B', '2B', '3B', 'SS'].forEach(pp => targets.add(pp));
-            if (pos === 'OF') ['LF-RF', 'CF'].forEach(pp => targets.add(pp));
-        }
-        targets.forEach(t => out[t].push(p));
-    }
-    // Compute per-group regression/percentile/value so the "Value" column matches the export
-    for (const pos of HITTER_POSITIONS) {
-        const players = out[pos];
-        if (players.length < 2) continue;
-        calculateRegressions(players, 'points', [
-            { value: 'ops', deviation: 'opsDeviation' },
-            { value: 'woba', deviation: 'wobaDeviation' },
-        ]);
-        calculatePercentiles(players, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
-        calculateHitterValueScore(players);
-        players.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
-    }
-    return out;
-}
-
-function groupPitchersByRole(pitchers: PitcherFinal[]): Record<string, PitcherFinal[]> {
-    const out: Record<string, PitcherFinal[]> = { 'Starters': [], 'Relievers+Closers': [] };
-    for (const p of pitchers) {
-        if (p.Position === 'Starter') out['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') out['Relievers+Closers'].push(p);
-    }
-    for (const role of PITCHER_ROLES) {
-        const ps = out[role];
-        if (ps.length < 2) continue;
-        calculateRegressions(ps, 'points', [
-            { value: 'whip', deviation: 'whipDeviation' },
-            { value: 'mWHIP', deviation: 'mWHIPDeviation' },
-        ]);
-        calculatePercentiles(ps, ['whip', 'mWHIP']);
-        calculatePitcherValueScore(ps);
-        ps.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
-    }
-    return out;
 }
 
 export default function SimulationPage({ onBack }: Props) {
@@ -373,8 +269,8 @@ export default function SimulationPage({ onBack }: Props) {
     const hitterPriceMap = useMemo(() => {
         if (!rawData) return null;
         const fit = fitHitterPricing(rawData.hitters);
-        const m = new Map<string, { residual: number }>();
-        for (const r of fit.rows) m.set(r.name, { residual: r.residual });
+        const m: PriceResiduals = new Map();
+        for (const r of fit.rows) m.set(r.name, r.residual);
         return m;
     }, [rawData]);
     const pitcherPriceMap = useMemo(() => {
@@ -384,30 +280,18 @@ export default function SimulationPage({ onBack }: Props) {
         // own model. Merge residuals into one name→residual map.
         const starterFit = fitStarterPricing(rawData.pitchers);
         const bullpenFit = fitBullpenPricing(rawData.pitchers);
-        const m = new Map<string, { residual: number }>();
-        for (const r of starterFit.rows) m.set(r.name, { residual: r.residual });
-        for (const r of bullpenFit.rows) m.set(r.name, { residual: r.residual });
+        const m: PriceResiduals = new Map();
+        for (const r of starterFit.rows) m.set(r.name, r.residual);
+        for (const r of bullpenFit.rows) m.set(r.name, r.residual);
         return m;
     }, [rawData]);
 
+    // Grouping copies the rows per tab, so the per-group columns of one tab
+    // never leak into another and `results` itself stays untouched.
     const hittersGrouped = useMemo(
         () => {
             const h = hittersForView(viewMode);
-            if (!h) return null;
-            const grouped = groupHittersByPosition(h);
-            // After per-position regressions populate opsDeviation, enrich each
-            // row with its pricing residual and compute a combined z-score
-            // within the position group.
-            if (hitterPriceMap) {
-                for (const pos of Object.keys(grouped)) {
-                    for (const row of grouped[pos]) {
-                        const p = hitterPriceMap.get(row.name);
-                        if (p) row.priceResidual = p.residual;
-                    }
-                    assignCombinedScore(grouped[pos], [r => r.opsDeviation, r => r.wobaDeviation], true);
-                }
-            }
-            return grouped;
+            return h ? groupHittersByPosition(h, hitterPriceMap) : null;
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [results, viewMode, hitterPriceMap]
@@ -415,19 +299,7 @@ export default function SimulationPage({ onBack }: Props) {
     const pitchersGrouped = useMemo(
         () => {
             const p = pitchersForView(viewMode);
-            if (!p) return null;
-            const grouped = groupPitchersByRole(p);
-            if (pitcherPriceMap) {
-                for (const role of Object.keys(grouped)) {
-                    for (const row of grouped[role]) {
-                        const price = pitcherPriceMap.get(row.name);
-                        if (price) row.priceResidual = price.residual;
-                    }
-                    // WHIP and mWHIP: lower is better, so flip the perf z-score.
-                    assignCombinedScore(grouped[role], [r => r.whipDeviation, r => r.mWHIPDeviation], false);
-                }
-            }
-            return grouped;
+            return p ? groupPitchersByRole(p, pitcherPriceMap) : null;
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [results, viewMode, pitcherPriceMap]

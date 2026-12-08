@@ -235,3 +235,128 @@ export function calculatePitcherFinalStats(pitchers: PitcherState[], _weights: S
         };
     });
 }
+
+// ============================================================================
+// REPORT GROUPING (shared by the Simulation page and the HTML export)
+// ============================================================================
+
+export const HITTER_POSITIONS = ['All Hitters', 'C', '1B', '2B', '3B', 'SS', 'LF-RF', 'CF', 'DH'];
+export const PITCHER_ROLES = ['Starters', 'Relievers+Closers'];
+
+/** Card display name → pricing residual (actual − predicted points). */
+export type PriceResiduals = Map<string, number>;
+
+/** Combined z-score = avg(perf z-scores) − z(price residual), per row within
+ *  the passed group. Each performance getter is z-scored separately and the
+ *  results averaged, so the performance axis stays balanced against the single
+ *  price axis however many signals are combined.
+ *  perfHigherBetter=true for hitters (OPS/wOBA up = good);
+ *  perfHigherBetter=false for pitchers (WHIP/mWHIP down = good). */
+export function assignCombinedScore<T extends { priceResidual?: number; combinedScore?: number }>(
+    rows: T[],
+    perfGetters: Array<(r: T) => number | undefined>,
+    perfHigherBetter: boolean,
+): void {
+    if (rows.length < 2 || perfGetters.length === 0) {
+        rows.forEach(r => { r.combinedScore = 0; });
+        return;
+    }
+    const perfStats = perfGetters.map(get => {
+        const vals = rows.map(r => get(r) ?? 0);
+        return { mean: mean(vals), std: standardDeviation(vals) || 1 };
+    });
+    const priceVals = rows.map(r => r.priceResidual ?? 0);
+    const priceMean = mean(priceVals);
+    const priceStd = standardDeviation(priceVals) || 1;
+    for (const r of rows) {
+        let perfZSum = 0;
+        for (let i = 0; i < perfGetters.length; i++) {
+            const v = perfGetters[i](r) ?? 0;
+            perfZSum += (v - perfStats[i].mean) / perfStats[i].std;
+        }
+        const perfZ = perfZSum / perfGetters.length;
+        const priceZ = ((r.priceResidual ?? 0) - priceMean) / priceStd;
+        r.combinedScore = (perfHigherBetter ? perfZ : -perfZ) - priceZ;
+    }
+}
+
+function attachPriceResiduals<T extends { name: string; priceResidual?: number }>(
+    rows: T[], priceResiduals: PriceResiduals,
+) {
+    for (const row of rows) {
+        const residual = priceResiduals.get(row.name);
+        if (residual !== undefined) row.priceResidual = residual;
+    }
+}
+
+/**
+ * Split hitters into the report's position tabs and fill in the group-relative
+ * columns (deviation, value rating, combined score), sorted by value rating.
+ *
+ * A hitter appears in "All Hitters" and in every position on the card, and
+ * those columns differ per group, so each group gets its own copies of the
+ * rows. The input rows are never mutated.
+ */
+export function groupHittersByPosition(
+    hitters: HitterFinal[], priceResiduals?: PriceResiduals | null,
+): Record<string, HitterFinal[]> {
+    const members: Record<string, HitterFinal[]> = Object.fromEntries(HITTER_POSITIONS.map(p => [p, [] as HitterFinal[]]));
+    for (const h of hitters) {
+        members['All Hitters'].push(h);
+        if (!h.Position) continue;
+        // A Set so a card like "3B+3, IF+1" doesn't land in 3B twice.
+        const targets = new Set<string>();
+        for (const part of h.Position.split(',')) {
+            const pos = part.trim().split('+')[0];
+            if (HITTER_POSITIONS.includes(pos)) targets.add(pos);
+            if (pos === 'IF') ['1B', '2B', '3B', 'SS'].forEach(p => targets.add(p));
+            if (pos === 'OF') ['LF-RF', 'CF'].forEach(p => targets.add(p));
+        }
+        targets.forEach(t => members[t].push(h));
+    }
+
+    const out: Record<string, HitterFinal[]> = {};
+    for (const pos of HITTER_POSITIONS) {
+        const rows = members[pos].map(h => ({ ...h }));
+        calculateRegressions(rows, 'points', [
+            { value: 'ops', deviation: 'opsDeviation' },
+            { value: 'woba', deviation: 'wobaDeviation' },
+        ]);
+        calculatePercentiles(rows, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
+        calculateHitterValueScore(rows);
+        if (priceResiduals) {
+            attachPriceResiduals(rows, priceResiduals);
+            assignCombinedScore(rows, [r => r.opsDeviation, r => r.wobaDeviation], true);
+        }
+        rows.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
+        out[pos] = rows;
+    }
+    return out;
+}
+
+/** Pitcher counterpart of groupHittersByPosition: one tab per role group. */
+export function groupPitchersByRole(
+    pitchers: PitcherFinal[], priceResiduals?: PriceResiduals | null,
+): Record<string, PitcherFinal[]> {
+    const out: Record<string, PitcherFinal[]> = { 'Starters': [], 'Relievers+Closers': [] };
+    for (const p of pitchers) {
+        if (p.Position === 'Starter') out['Starters'].push({ ...p });
+        else if (p.Position === 'Reliever' || p.Position === 'Closer') out['Relievers+Closers'].push({ ...p });
+    }
+    for (const role of PITCHER_ROLES) {
+        const rows = out[role];
+        calculateRegressions(rows, 'points', [
+            { value: 'whip', deviation: 'whipDeviation' },
+            { value: 'mWHIP', deviation: 'mWHIPDeviation' },
+        ]);
+        calculatePercentiles(rows, ['whip', 'mWHIP']);
+        calculatePitcherValueScore(rows);
+        if (priceResiduals) {
+            attachPriceResiduals(rows, priceResiduals);
+            // WHIP and mWHIP are lower-is-better, so the perf z-score is flipped.
+            assignCombinedScore(rows, [r => r.whipDeviation, r => r.mWHIPDeviation], false);
+        }
+        rows.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
+    }
+    return out;
+}
