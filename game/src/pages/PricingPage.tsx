@@ -14,6 +14,25 @@ const BASE = import.meta.env.BASE_URL || '/';
 
 interface Props { onBack: () => void; }
 
+/** "Alex Rodriguez '04 UL 104 Yankees" -> the player, then the year /
+ *  edition / number / team that tell same-name cards apart. */
+function splitCardName(full: string): [string, string] {
+    const m = /^(.+?)\s+('\d{2}\s.+)$/.exec(full);
+    return m ? [m[1], m[2]] : [full, ''];
+}
+
+/** One line on a wide screen; on a phone the details drop to a smaller
+ *  second line, so the pinned column stays narrow without cutting them. */
+function CardName({ full }: { full: string }) {
+    const [player, details] = splitCardName(full);
+    return (
+        <>
+            <span className="pricing-card-player">{player}</span>
+            {details && <span className="pricing-card-details"> {details}</span>}
+        </>
+    );
+}
+
 type SortKey = 'overUnderPct' | 'residual' | 'actualPoints' | 'predictedPoints' | 'name' | 'onBaseOrControl' | 'speedOrIp';
 type Kind = 'hitters' | 'starters' | 'bullpen';
 
@@ -265,7 +284,7 @@ export default function PricingPage({ onBack }: Props) {
                                                         onMouseEnter={() => showCardPopup(r)}
                                                         onMouseLeave={leaveNameCell}
                                                         onClick={() => openPopupNow(r)}>
-                                                        {r.name}
+                                                        <CardName full={r.name} />
                                                     </td>
                                                     <td>{r.onBaseOrControl}</td>
                                                     <td>{r.speedOrIp}</td>
