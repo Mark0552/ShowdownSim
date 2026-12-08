@@ -135,6 +135,10 @@
     margin-bottom: 16px;
 }
 
+.sim-retry {
+    margin-left: 12px;
+}
+
 .sim-progress-block {
     background: var(--bg-secondary);
     border: 1px solid var(--border);

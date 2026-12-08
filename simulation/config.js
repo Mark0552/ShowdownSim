@@ -7,7 +7,6 @@
 
 const CONFIG = {
     AT_BATS_PER_MATCHUP: 500,
-    ICON_CHARGE_THRESHOLD: 3,
     SEED: null,
     OUTPUT: 'results.html',
     FORMAT: 'html', // 'html' or 'xlsx'

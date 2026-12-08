@@ -16,9 +16,18 @@ interface Props { onBack: () => void; }
 type SortKey = 'overUnderPct' | 'residual' | 'actualPoints' | 'predictedPoints' | 'name' | 'onBaseOrControl' | 'speedOrIp';
 type Kind = 'hitters' | 'starters' | 'bullpen';
 
+/** GET a JSON file. A failed response becomes an error that names the status,
+ *  rather than a JSON parse failure on the body of an error page. */
+async function fetchJson<T>(url: string): Promise<T> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+    return res.json() as Promise<T>;
+}
+
 export default function PricingPage({ onBack }: Props) {
     const [rawData, setRawData] = useState<{ hitters: RawHitter[]; pitchers: RawPitcher[] } | null>(null);
     const [error, setError] = useState('');
+    const [loadAttempt, setLoadAttempt] = useState(0);
     const [kind, setKind] = useState<Kind>('hitters');
     const [sortKey, setSortKey] = useState<SortKey>('residual');
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -26,13 +35,15 @@ export default function PricingPage({ onBack }: Props) {
     const [hoverCard, setHoverCard] = useState<Card | null>(null);
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+    // Retry bumps loadAttempt to run the load again after a failure.
     useEffect(() => {
+        setError('');
         Promise.all([
-            fetch(`${BASE}hitters.json`).then(r => r.json() as Promise<RawHitter[]>),
-            fetch(`${BASE}pitchers.json`).then(r => r.json() as Promise<RawPitcher[]>),
+            fetchJson<RawHitter[]>(`${BASE}hitters.json`),
+            fetchJson<RawPitcher[]>(`${BASE}pitchers.json`),
         ]).then(([hitters, pitchers]) => setRawData({ hitters, pitchers }))
           .catch((err) => setError(`Failed to load card data: ${err?.message || err}`));
-    }, []);
+    }, [loadAttempt]);
 
     const hitterFit: PricingFit | null = useMemo(
         () => rawData ? fitHitterPricing(rawData.hitters) : null,
@@ -74,17 +85,15 @@ export default function PricingPage({ onBack }: Props) {
     }, [fit, sortKey, sortDir, filter]);
 
     const handleSort = (key: SortKey) => {
-        setSortKey(prev => {
-            if (prev === key) {
-                setSortDir(d => d === 'desc' ? 'asc' : 'desc');
-                return prev;
-            }
-            // Default: asc for name, desc for most numeric — asc here is
-            // "most underpriced first" for residual/overUnderPct which is the
-            // interesting direction, so we keep asc as the default.
-            setSortDir(key === 'name' ? 'asc' : (key === 'residual' || key === 'overUnderPct' ? 'asc' : 'desc'));
-            return key;
-        });
+        if (key === sortKey) {
+            setSortDir(d => d === 'desc' ? 'asc' : 'desc');
+            return;
+        }
+        setSortKey(key);
+        // Default: asc for name, desc for most numeric — asc here is
+        // "most underpriced first" for residual/overUnderPct which is the
+        // interesting direction, so we keep asc as the default.
+        setSortDir(key === 'name' || key === 'residual' || key === 'overUnderPct' ? 'asc' : 'desc');
     };
 
     const sortArrow = (key: SortKey) =>
@@ -134,13 +143,21 @@ export default function PricingPage({ onBack }: Props) {
         }, 200);
     };
     const hidePopup = () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); setHoverCard(null); };
+    // On narrow screens the popup comes with a full-screen backdrop, which
+    // appears under a pointer that is still on the name cell. Leaving the cell
+    // into the popup must not close it, or it would shut as soon as it opened;
+    // from there the backdrop and the popup's close button dismiss it.
+    const leaveNameCell = (e: React.MouseEvent) => {
+        const to = e.relatedTarget;
+        if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
+        hidePopup();
+    };
 
     // Coefficient display: sort descending by absolute value so the most
     // influential features float to the top.
     const coefSorted = useMemo(() => {
         if (!fit) return [];
         return fit.featureNames.map((name, i) => ({ name, value: fit.coefficients[i] }))
-            .map((x, i) => ({ ...x, _idx: i }))
             .sort((a, b) => {
                 // Keep intercept at top
                 if (a.name === '(intercept)') return -1;
@@ -171,7 +188,12 @@ export default function PricingPage({ onBack }: Props) {
                     </p>
                 </div>
 
-                {error && <div className="pricing-error">{error}</div>}
+                {error && (
+                    <div className="pricing-error">
+                        {error}
+                        <button className="pricing-back pricing-retry" onClick={() => setLoadAttempt(n => n + 1)}>Retry</button>
+                    </div>
+                )}
                 {!rawData && !error && <div className="pricing-loading">Loading card catalog…</div>}
 
                 {fit && (
@@ -241,7 +263,7 @@ export default function PricingPage({ onBack }: Props) {
                                                 <tr key={r.name}>
                                                     <td className="name-cell"
                                                         onMouseEnter={() => showCardPopup(r)}
-                                                        onMouseLeave={hidePopup}>
+                                                        onMouseLeave={leaveNameCell}>
                                                         {r.name}
                                                     </td>
                                                     <td>{r.onBaseOrControl}</td>
@@ -272,7 +294,7 @@ export default function PricingPage({ onBack }: Props) {
                     </>
                 )}
 
-                {hoverCard && <CardTooltip card={hoverCard} />}
+                {hoverCard && <CardTooltip card={hoverCard} onClose={hidePopup} />}
             </div>
         </div>
     );

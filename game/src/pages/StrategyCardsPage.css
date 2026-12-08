@@ -210,6 +210,10 @@
     border-color: var(--error);
 }
 
+.sc-error p {
+    margin: 0 0 16px 0;
+}
+
 .sc-hint {
     margin-top: 12px;
     color: var(--text-muted);

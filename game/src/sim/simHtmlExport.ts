@@ -5,89 +5,20 @@
  */
 
 import {
-    calculateRegressions,
-    calculatePercentiles,
-    calculateHitterValueScore,
-    calculatePitcherValueScore,
+    groupHittersByPosition,
+    groupPitchersByRole,
+    cellClass,
+    HITTER_POSITIONS,
+    PITCHER_ROLES,
+    HITTER_COLUMNS,
+    PITCHER_COLUMNS,
     type HitterFinal,
     type PitcherFinal,
+    type PriceResiduals,
+    type ReportColumn,
 } from './simStats';
 import type { SimConfig, RawHitter, RawPitcher } from './simEngine';
-import { fitHitterPricing, fitStarterPricing, fitBullpenPricing } from '../pricing/pricingRegression';
-
-export interface Column {
-    key: string;
-    label: string;
-    decimals?: number;
-    colorCode?: 'positive-good' | 'negative-good';
-    desc?: string;
-}
-
-// Columns here mirror HITTER_VIEW_COLS / PITCHER_VIEW_COLS in SimulationPage.tsx
-// EXACTLY — same keys, labels, decimals, colorCode, descriptions, order.
-const HITTER_COLUMNS: Column[] = [
-    { key: 'valueRating', label: 'Val', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of OPS and wOBA deviation vs points, scaled 0-100. 50 = average for cost, higher = better value.' },
-    { key: 'name', label: 'Name', desc: 'Player name, year, edition, card number, team.' },
-    { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost for team building.' },
-    { key: 'onBase', label: 'OB', decimals: 0, desc: 'On-Base number. Pitcher must roll d20 + Control > OB to use pitcher chart.' },
-    { key: 'Speed', label: 'Spd', decimals: 0, desc: 'Speed rating.' },
-    { key: 'Position', label: 'Pos', desc: 'Fielding position(s) with +N fielding bonus.' },
-    { key: 'icons', label: 'Ico', desc: 'Icons on this card (V, S, HR, SB, etc.).' },
-    { key: 'battingAverage', label: 'AVG', decimals: 3, desc: 'Batting Average = H / AB.' },
-    { key: 'onBasePercentage', label: 'OBP', decimals: 3, desc: 'On-Base Pct = (H + BB) / PA.' },
-    { key: 'sluggingPercentage', label: 'SLG', decimals: 3, desc: 'Slugging Pct = Total Bases / AB.' },
-    { key: 'ops', label: 'OPS', decimals: 3, desc: 'OPS = OBP + SLG.' },
-    { key: 'woba', label: 'wOBA', decimals: 3, desc: 'Weighted On-Base Avg — weights each outcome by run value: (0.69\u00B7BB + 0.88\u00B71B + 1.08\u00B71B+ + 1.24\u00B72B + 1.56\u00B73B + 1.95\u00B7HR) / PA.' },
-    { key: 'iso', label: 'ISO', decimals: 3, desc: 'Isolated Power = SLG - AVG.' },
-    { key: 'kPct', label: 'K%', decimals: 3, desc: 'Strikeout rate = SO / PA.' },
-    { key: 'bbPct', label: 'BB%', decimals: 3, desc: 'Walk rate = BB / PA.' },
-    { key: 'hrPct', label: 'HR%', decimals: 3, desc: 'HR rate = HR / AB.' },
-    { key: 'opsDeviation', label: 'OPS\u00B1', decimals: 3, colorCode: 'positive-good', desc: 'OPS deviation from points regression within position. Positive (green) = overperforming for cost.' },
-    { key: 'wobaDeviation', label: 'wOBA\u00B1', decimals: 3, colorCode: 'positive-good', desc: 'wOBA deviation from points regression. Positive (green) = overperforming for cost.' },
-    { key: 'priceResidual', label: 'Pts\u00B1', decimals: 0, colorCode: 'negative-good', desc: 'Points residual from the pricing regression (actual - predicted). Negative (green) = card costs LESS than the stats-formula predicts = underpriced. Positive (red) = overpriced per the formula.' },
-    { key: 'combinedScore', label: 'z+/\u2212', decimals: 2, colorCode: 'positive-good', desc: 'Combined z-score within position group: avg[z(OPS\u00B1), z(wOBA\u00B1)] \u2212 z(Pts\u00B1). Higher (green) = outperforms AND/OR underpriced; lower (red) = the opposite. Performance averages both OPS and wOBA deviations (same pair that feeds Val) so offense signal is balanced against price.' },
-    { key: 'hits', label: 'H', decimals: 0, desc: 'Hits = 1B + 1B+ + 2B + 3B + HR.' },
-    { key: 'doubles', label: '2B', decimals: 0, desc: 'Doubles.' },
-    { key: 'triples', label: '3B', decimals: 0, desc: 'Triples.' },
-    { key: 'homeRuns', label: 'HR', decimals: 0, desc: 'Home runs.' },
-    { key: 'walks', label: 'BB', decimals: 0, desc: 'Walks.' },
-    { key: 'strikeouts', label: 'SO', decimals: 0, desc: 'Strikeouts.' },
-    { key: 'Vused', label: 'V', decimals: 0, desc: 'V (Vision) icon uses \u2014 rerolls of outs on hitter chart (max 2 per 5-AB game).' },
-    { key: 'Sused', label: 'S', decimals: 0, desc: 'S (Speed) icon uses \u2014 singles upgraded to doubles (once per 5-AB game).' },
-    { key: 'HRused', label: 'HR*', decimals: 0, desc: 'HR (Power) icon uses \u2014 doubles/triples upgraded to HRs (once per 5-AB game).' },
-    { key: 'totalIconWobaImpact', label: 'Ico+', decimals: 3, colorCode: 'positive-good', desc: 'Total icon wOBA impact \u2014 estimated wOBA boost from all icons combined.' },
-];
-
-const PITCHER_COLUMNS: Column[] = [
-    { key: 'valueRating', label: 'Val', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation vs points.' },
-    { key: 'name', label: 'Name', desc: 'Pitcher name, year, edition, card number, team.' },
-    { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost.' },
-    { key: 'Control', label: 'Ctrl', decimals: 0, desc: 'Control \u2014 added to pitcher d20 roll.' },
-    { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity.' },
-    { key: 'Icons', label: 'Ico', desc: 'Icons (K, 20, RP).' },
-    { key: 'whip', label: 'WHIP', decimals: 3, desc: 'Walks + Hits per IP = (BB + H) / IP. Lower = better.' },
-    { key: 'mWHIP', label: 'mWHIP', decimals: 3, desc: 'Modified WHIP weighting baserunners by run value. Lower = better.' },
-    { key: 'oppAvg', label: 'OppAVG', decimals: 3, desc: 'Opponent batting avg against this pitcher. Lower = better.' },
-    { key: 'oppOps', label: 'OppOPS', decimals: 3, desc: 'Opponent OPS against this pitcher. Lower = better.' },
-    { key: 'kPct', label: 'K%', decimals: 3, desc: 'Strikeout rate = SO / BF. Higher = better.' },
-    { key: 'bbPct', label: 'BB%', decimals: 3, desc: 'Walk rate = BB / BF. Lower = better.' },
-    { key: 'kBbRatio', label: 'K/BB', decimals: 2, desc: 'Strikeout-to-walk ratio.' },
-    { key: 'hr9', label: 'HR/9', decimals: 2, desc: 'Home runs per 9 IP.' },
-    { key: 'whipDeviation', label: 'WHIP\u00B1', decimals: 3, colorCode: 'negative-good', desc: 'WHIP deviation from regression. Negative (green) = better than expected for cost.' },
-    { key: 'mWHIPDeviation', label: 'mWHIP\u00B1', decimals: 3, colorCode: 'negative-good', desc: 'mWHIP deviation from regression. Negative (green) = better than expected.' },
-    { key: 'priceResidual', label: 'Pts\u00B1', decimals: 0, colorCode: 'negative-good', desc: 'Points residual from pricing regression (actual - predicted). Negative (green) = underpriced per stats formula.' },
-    { key: 'combinedScore', label: 'z+/\u2212', decimals: 2, colorCode: 'positive-good', desc: 'Combined z-score within role group: \u2212avg[z(WHIP\u00B1), z(mWHIP\u00B1)] \u2212 z(Pts\u00B1). Higher (green) = lower WHIP AND/OR underpriced; lower (red) = the opposite. Performance averages both WHIP metrics (same pair that feeds Val) so pitching signal is balanced against price.' },
-    { key: 'battersFaced', label: 'BF', decimals: 0, desc: 'Batters Faced.' },
-    { key: 'strikeouts', label: 'SO', decimals: 0, desc: 'Strikeouts.' },
-    { key: 'walks', label: 'BB', decimals: 0, desc: 'Walks.' },
-    { key: 'homeruns', label: 'HR', decimals: 0, desc: 'Home runs allowed.' },
-    { key: 'kIconHRsBlocked', label: 'K*', decimals: 0, desc: 'K icon uses \u2014 HRs converted to strikeouts (once per 9 innings).' },
-    { key: 'twentyIconAdvantageSwings', label: '20*', decimals: 0, desc: '20 icon advantage swings \u2014 +3 control bonus flipped from hitter to pitcher chart.' },
-    { key: 'rpIconAdvantageSwings', label: 'RP*', decimals: 0, desc: 'RP icon advantage swings \u2014 first-inning +3 control bonus flipped chart.' },
-];
-
-const HITTER_POSITIONS = ['All Hitters', 'C', '1B', '2B', '3B', 'SS', 'LF-RF', 'CF', 'DH'];
-const PITCHER_ROLES = ['Starters', 'Relievers+Closers'];
+import { fitPriceResiduals } from '../pricing/pricingRegression';
 
 function escapeHtml(s: unknown): string {
     if (s === null || s === undefined) return '';
@@ -147,74 +78,14 @@ function buildCardDict(rawData: { hitters: RawHitter[]; pitchers: RawPitcher[] }
     return out;
 }
 
-function groupHittersByPosition(hitters: HitterFinal[]): Record<string, HitterFinal[]> {
-    const out: Record<string, HitterFinal[]> = Object.fromEntries(HITTER_POSITIONS.map(p => [p, [] as HitterFinal[]]));
-    for (const p of hitters) {
-        out['All Hitters'].push(p);
-        if (!p.Position) continue;
-        const posList = p.Position.split(',').map(pp => pp.trim().split('+')[0]);
-        const targets = new Set<string>();
-        for (const pos of posList) {
-            if (HITTER_POSITIONS.includes(pos)) targets.add(pos);
-            if (pos === 'IF') ['1B', '2B', '3B', 'SS'].forEach(pp => targets.add(pp));
-            if (pos === 'OF') ['LF-RF', 'CF'].forEach(pp => targets.add(pp));
-        }
-        targets.forEach(t => out[t].push(p));
-    }
-    for (const pos of HITTER_POSITIONS) {
-        const players = out[pos];
-        if (players.length < 2) continue;
-        calculateRegressions(players, 'points', [
-            { value: 'ops', deviation: 'opsDeviation' },
-            { value: 'woba', deviation: 'wobaDeviation' },
-        ]);
-        calculatePercentiles(players, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
-        calculateHitterValueScore(players);
-        players.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
-    }
-    return out;
-}
-
-function groupPitchersByRole(pitchers: PitcherFinal[]): Record<string, PitcherFinal[]> {
-    const out: Record<string, PitcherFinal[]> = { 'Starters': [], 'Relievers+Closers': [] };
-    for (const p of pitchers) {
-        if (p.Position === 'Starter') out['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') out['Relievers+Closers'].push(p);
-    }
-    for (const role of PITCHER_ROLES) {
-        const ps = out[role];
-        if (ps.length < 2) continue;
-        calculateRegressions(ps, 'points', [
-            { value: 'whip', deviation: 'whipDeviation' },
-            { value: 'mWHIP', deviation: 'mWHIPDeviation' },
-        ]);
-        calculatePercentiles(ps, ['whip', 'mWHIP']);
-        calculatePitcherValueScore(ps);
-        ps.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
-    }
-    return out;
-}
-
-function cellClass(col: Column, val: unknown): string {
-    if (!col.colorCode || typeof val !== 'number') return '';
-    if (col.colorCode === 'positive-good') {
-        if (val > 0.02) return 'sim-val-good';
-        if (val < -0.02) return 'sim-val-bad';
-    } else if (col.colorCode === 'negative-good') {
-        if (val < -0.02) return 'sim-val-good';
-        if (val > 0.02) return 'sim-val-bad';
-    }
-    return '';
-}
-
-function renderTable(rows: any[], columns: Column[]): string {
+function renderTable<T extends { name: string }>(rows: T[], columns: ReportColumn<T>[]): string {
     const headers = columns.map((c, i) => {
         const title = c.desc ? ` title="${escapeHtml(c.desc)}"` : '';
         return `<th class="sim-th-sortable" data-col="${i}" data-type="${c.decimals !== undefined ? 'num' : 'str'}" data-key="${escapeHtml(c.key)}"${title}>${escapeHtml(c.label)}<span class="sim-sort-arrow"></span></th>`;
     }).join('');
     const body = rows.map(row => {
         const tds = columns.map(c => {
-            const raw = (row as any)[c.key];
+            const raw: unknown = row[c.key];
             let text: string;
             if (raw === null || raw === undefined) text = '';
             else if (typeof raw === 'number') text = c.decimals !== undefined ? raw.toFixed(c.decimals) : String(raw);
@@ -239,78 +110,12 @@ function renderTable(rows: any[], columns: Column[]): string {
 
 interface ModeContent { hitters: string; pitchers: string }
 
-type PriceMap = Map<string, number>;
-
-function stdev(values: number[]): number {
-    if (values.length < 2) return 0;
-    const m = values.reduce((a, b) => a + b, 0) / values.length;
-    let s = 0;
-    for (const v of values) s += (v - m) ** 2;
-    return Math.sqrt(s / values.length);
-}
-function mean(values: number[]): number {
-    if (values.length === 0) return 0;
-    return values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-/** Mirror of SimulationPage.assignCombinedScore:
- *  combined = avg(perf z-scores) - z(price resid), flipping perf sign for pitchers. */
-function assignCombinedScore<T extends { priceResidual?: number; combinedScore?: number }>(
-    rows: T[],
-    perfGetters: Array<(r: T) => number | undefined>,
-    perfHigherBetter: boolean,
-): void {
-    if (rows.length < 2 || perfGetters.length === 0) {
-        rows.forEach(r => { r.combinedScore = 0; });
-        return;
-    }
-    const perfStats = perfGetters.map(get => {
-        const vals = rows.map(r => get(r) ?? 0);
-        return { mean: mean(vals), std: stdev(vals) || 1 };
-    });
-    const priceVals = rows.map(r => r.priceResidual ?? 0);
-    const mPrice = mean(priceVals), sPrice = stdev(priceVals) || 1;
-    for (const r of rows) {
-        let perfZSum = 0;
-        for (let i = 0; i < perfGetters.length; i++) {
-            const v = perfGetters[i](r) ?? 0;
-            perfZSum += (v - perfStats[i].mean) / perfStats[i].std;
-        }
-        const perfZ = perfZSum / perfGetters.length;
-        const priceZ = ((r.priceResidual ?? 0) - mPrice) / sPrice;
-        const signedPerf = perfHigherBetter ? perfZ : -perfZ;
-        r.combinedScore = signedPerf - priceZ;
-    }
-}
-
 function buildModeContent(
     hitters: HitterFinal[], pitchers: PitcherFinal[], modeId: string,
-    hitterPriceMap: PriceMap | null, pitcherPriceMap: PriceMap | null,
+    prices: { hitters: PriceResiduals; pitchers: PriceResiduals } | null,
 ): ModeContent {
-    const byPos = groupHittersByPosition(hitters);
-    const byRole = groupPitchersByRole(pitchers);
-
-    // Inject pricing residuals + compute per-group combined z-scores. Matches
-    // SimulationPage's hittersGrouped / pitchersGrouped useMemos exactly.
-    if (hitterPriceMap) {
-        for (const pos of HITTER_POSITIONS) {
-            for (const row of byPos[pos]) {
-                const resid = hitterPriceMap.get(row.name);
-                if (resid !== undefined) row.priceResidual = resid;
-            }
-            assignCombinedScore(byPos[pos], [r => r.opsDeviation, r => r.wobaDeviation], true);
-        }
-    }
-    if (pitcherPriceMap) {
-        for (const role of PITCHER_ROLES) {
-            for (const row of byRole[role]) {
-                const resid = pitcherPriceMap.get(row.name);
-                if (resid !== undefined) row.priceResidual = resid;
-            }
-            // WHIP and mWHIP are lower-better, so flip the perf z-score.
-            assignCombinedScore(byRole[role], [r => r.whipDeviation, r => r.mWHIPDeviation], false);
-        }
-    }
+    const byPos = groupHittersByPosition(hitters, prices?.hitters);
+    const byRole = groupPitchersByRole(pitchers, prices?.pitchers);
 
     const hitterSubtabs = HITTER_POSITIONS.map((pos, idx) => {
         const active = idx === 0 ? ' active' : '';
@@ -347,24 +152,9 @@ export function buildHtmlReport(
     config: SimConfig,
     rawData?: { hitters: RawHitter[]; pitchers: RawPitcher[] },
 ): string {
-    // Fit pricing regressions once per catalog and build name→residual maps.
-    // Starters and bullpen fit separately (same split as the in-app Pricing page).
-    let hitterPriceMap: PriceMap | null = null;
-    let pitcherPriceMap: PriceMap | null = null;
-    if (rawData) {
-        const hFit = fitHitterPricing(rawData.hitters);
-        hitterPriceMap = new Map<string, number>();
-        for (const r of hFit.rows) hitterPriceMap.set(r.name, r.residual);
-
-        const sFit = fitStarterPricing(rawData.pitchers);
-        const bFit = fitBullpenPricing(rawData.pitchers);
-        pitcherPriceMap = new Map<string, number>();
-        for (const r of sFit.rows) pitcherPriceMap.set(r.name, r.residual);
-        for (const r of bFit.rows) pitcherPriceMap.set(r.name, r.residual);
-    }
-
-    const on = buildModeContent(data.hittersOn, data.pitchersOn, 'on', hitterPriceMap, pitcherPriceMap);
-    const off = buildModeContent(data.hittersOff, data.pitchersOff, 'off', hitterPriceMap, pitcherPriceMap);
+    const prices = rawData ? fitPriceResiduals(rawData) : null;
+    const on = buildModeContent(data.hittersOn, data.pitchersOn, 'on', prices);
+    const off = buildModeContent(data.hittersOff, data.pitchersOff, 'off', prices);
 
     // CSS mirrors game/src/pages/SimulationPage.css with variable values inlined
     const style = `

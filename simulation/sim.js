@@ -17,6 +17,7 @@
  */
 
 const fs = require('fs');
+const path = require('path');
 const ss = require('simple-statistics');
 const seedrandom = require('seedrandom');
 const defaultConfig = require('./config');
@@ -25,30 +26,38 @@ const defaultConfig = require('./config');
 // CLI ARGUMENT PARSING
 // ============================================================================
 
+/** Parse CLI arguments into a config. Throws an Error describing any usage mistake. */
 function parseArgs(argv) {
     const args = argv.slice(2);
     const config = { ...defaultConfig };
 
+    // The value that follows the flag at index i.
+    const valueAfter = (i) => {
+        const value = args[i + 1];
+        if (value === undefined || value.startsWith('--')) {
+            throw new Error(`${args[i]} requires a value`);
+        }
+        return value;
+    };
+
     for (let i = 0; i < args.length; i++) {
         switch (args[i]) {
             case '--at-bats':
-                config.AT_BATS_PER_MATCHUP = parseInt(args[++i], 10);
+                config.AT_BATS_PER_MATCHUP = parseInt(valueAfter(i++), 10);
                 if (isNaN(config.AT_BATS_PER_MATCHUP) || config.AT_BATS_PER_MATCHUP < 1) {
-                    console.error('Error: --at-bats must be a positive integer');
-                    process.exit(1);
+                    throw new Error('--at-bats must be a positive integer');
                 }
                 break;
             case '--seed':
-                config.SEED = args[++i];
+                config.SEED = valueAfter(i++);
                 break;
             case '--output':
-                config.OUTPUT = args[++i];
+                config.OUTPUT = valueAfter(i++);
                 break;
             case '--format':
-                config.FORMAT = args[++i];
+                config.FORMAT = valueAfter(i++);
                 if (!['html', 'xlsx'].includes(config.FORMAT)) {
-                    console.error('Error: --format must be "html" or "xlsx"');
-                    process.exit(1);
+                    throw new Error('--format must be "html" or "xlsx"');
                 }
                 break;
             case '--help':
@@ -56,8 +65,7 @@ function parseArgs(argv) {
                 process.exit(0);
                 break;
             default:
-                console.error(`Unknown option: ${args[i]}. Use --help for usage.`);
-                process.exit(1);
+                throw new Error(`Unknown option: ${args[i]}. Use --help for usage.`);
         }
     }
 
@@ -130,6 +138,23 @@ function parseRange(range) {
 
 function rollInRange(roll, range) {
     return range && roll >= range.low && roll <= range.high;
+}
+
+/** A pitcher's role without the fielding-style suffix a card row can carry
+ *  (one Closer is listed as "Closer+0"). */
+function pitcherRole(position) {
+    return (position || '').split('+')[0].trim();
+}
+
+/** Split pitchers into the two report groups. */
+function groupPitchersByRole(pitchers) {
+    const byRole = { 'Starters': [], 'Relievers+Closers': [] };
+    pitchers.forEach(p => {
+        const role = pitcherRole(p.Position);
+        if (role === 'Starter') byRole['Starters'].push(p);
+        else if (role === 'Reliever' || role === 'Closer') byRole['Relievers+Closers'].push(p);
+    });
+    return byRole;
 }
 
 // ============================================================================
@@ -218,9 +243,6 @@ function precomputeRanges(players, fields) {
         fields.forEach(f => {
             player.ranges[f] = parseRange(player[f]);
         });
-        if (player.HR) {
-            player.ranges.HR = parseRange(player.HR);
-        }
     });
 }
 
@@ -259,7 +281,9 @@ function initializePitcher(pitcher) {
         kused: 0,
         twentyUsed: 0,
         RPused: 0,
-        iconCounts: { '20': 0, 'K': 0, 'RP': 0 },
+        // Inning (20) and game (K, RP) in which each limited icon was last spent,
+        // counted on this pitcher's own outs: 3 to an inning, 27 to a game.
+        iconLastUsed: { twentyInning: -1, kGame: -1, rpGame: -1 },
         hasRP: pitcher.Icons?.includes('RP') || false,
         has20: pitcher.Icons?.includes('20') || false,
         hasK: pitcher.Icons?.includes('K') || false,
@@ -316,11 +340,13 @@ function createHitterStats(hitter) {
         Sused: 0,
         HRused: 0,
         iconImpact: {
-            V: { outsAvoided: 0, hitsGained: 0, extrasGained: 0 },
+            // outsAvoided: rerolls that reached base instead of making the out they
+            // replaced. gained: what those rerolls came up as on the chart, by
+            // outcome, before any S / HR upgrade.
+            V: { outsAvoided: 0, gained: {} },
             S: { doublesFromSingles: 0, tbGained: 0 },
             HR: { hrsFromDoubles: 0, hrsFromTriples: 0, tbGained: 0 }
         },
-        iconList: icons,
         hasV: icons.includes('V'),
         hasS: icons.includes('S'),
         hasHR: icons.includes('HR')
@@ -353,7 +379,6 @@ function applyHitterIcons(outcome, stats, usingHitterChart, iconsEnabled = true)
     if (stats.hasV && stats.gameVuses < 2 && usingHitterChart && OUT_OUTCOMES.includes(outcome)) {
         stats.gameVuses++;
         stats.Vused++;
-        stats.iconImpact.V.outsAvoided++;
         return null;
     }
 
@@ -381,7 +406,25 @@ function applyHitterIcons(outcome, stats, usingHitterChart, iconsEnabled = true)
     return outcome;
 }
 
-function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
+/** Linear weight of an outcome in wOBA / mWHIP. Outs weigh nothing. */
+function outcomeWeight(outcome, weights) {
+    switch (outcome) {
+        case OUTCOME.WALK: return weights.walk;
+        case OUTCOME.SINGLE: return weights.single;
+        case OUTCOME.SINGLEPLUS: return weights.singlePlus;
+        case OUTCOME.DOUBLE: return weights.double;
+        case OUTCOME.TRIPLE: return weights.triple;
+        case OUTCOME.HOMERUN: return weights.hr;
+        default: return 0;
+    }
+}
+
+/**
+ * rollReroll is the die for V rerolls. Giving it its own stream keeps an
+ * icons-on run drawing the same pitch and swing rolls as the icons-off run
+ * it is compared with, however many rerolls happen along the way.
+ */
+function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true, rollReroll = rollDie) {
     stats.gameAbCount++;
     if (stats.gameAbCount > 5) {
         stats.gameAbCount = 1;
@@ -392,28 +435,35 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
 
     const baseRoll = rollDie() + pitcher.Control;
     let pitcherRoll = baseRoll;
-    const hitterRoll = rollDie();
+    let hitterRoll = rollDie();
 
     const wouldUsePitcherChartWithoutIcons = baseRoll > hitter.onBase;
 
+    // The outs recorded before this at-bat say which inning and game it
+    // belongs to; a limited icon is available when it was last spent in an
+    // earlier one.
+    const inning = Math.floor(pitcher.outs / 3);
+    const game = Math.floor(pitcher.outs / 27);
+    const lastUsed = pitcher.iconLastUsed;
+
     // Pitcher icons (RP, 20, K) — only when icons enabled
     if (iconsEnabled) {
-        const outsInCurrentGame = pitcher.outs % 27;
-        if (pitcher.hasRP && outsInCurrentGame < 3) {
+        // RP: +3 through the first inning of each game.
+        if (pitcher.hasRP && inning % 9 === 0) {
             pitcherRoll += 3;
-            if (pitcher.iconCounts['RP'] === 0) {
+            if (lastUsed.rpGame !== game) {
                 pitcher.RPused++;
-                pitcher.iconCounts['RP'] = 1;
+                lastUsed.rpGame = game;
             }
             if (!wouldUsePitcherChartWithoutIcons && pitcherRoll > hitter.onBase) {
                 pitcher.iconImpact.RP.advantageSwings++;
             }
         }
 
-        if (pitcher.has20 && pitcher.iconCounts['20'] < 1) {
+        if (pitcher.has20 && lastUsed.twentyInning !== inning) {
             const rollBefore20 = pitcherRoll;
             pitcherRoll += 3;
-            pitcher.iconCounts['20']++;
+            lastUsed.twentyInning = inning;
             pitcher.twentyUsed++;
             if (rollBefore20 <= hitter.onBase && pitcherRoll > hitter.onBase) {
                 pitcher.iconImpact.twenty.advantageSwings++;
@@ -424,31 +474,34 @@ function simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled = true) {
     const usePitcherChart = pitcherRoll > hitter.onBase;
     const usingHitterChart = !usePitcherChart;
     let outcome;
+    let rerolled = false;
 
     do {
-        outcome = usePitcherChart
+        const raw = usePitcherChart
             ? determineOutcome(pitcher, hitterRoll, false)
             : determineOutcome(hitter, hitterRoll, true);
-        outcome = applyHitterIcons(outcome, stats, usingHitterChart, iconsEnabled);
+        // As in the game, the defense answers the chart result first: K is
+        // spent on a rolled home run, never on one the HR icon produces, and
+        // the strikeout it makes is final (no hitter icon follows it).
+        if (iconsEnabled && raw === OUTCOME.HOMERUN && pitcher.hasK && lastUsed.kGame !== game) {
+            outcome = OUTCOME.STRIKEOUT;
+            pitcher.kused++;
+            lastUsed.kGame = game;
+            pitcher.iconImpact.K.hrsBlocked++;
+            pitcher.iconImpact.K.tbSaved += 4;
+        } else {
+            outcome = applyHitterIcons(raw, stats, usingHitterChart, iconsEnabled);
+            if (outcome === null) {
+                // V: swing again on the same chart.
+                hitterRoll = rollReroll();
+                rerolled = true;
+            } else if (rerolled && !OUT_OUTCOMES.includes(raw)) {
+                const v = stats.iconImpact.V;
+                v.outsAvoided++;
+                v.gained[raw] = (v.gained[raw] || 0) + 1;
+            }
+        }
     } while (outcome === null);
-
-    // K icon blocks home runs
-    if (iconsEnabled && outcome === OUTCOME.HOMERUN && pitcher.hasK && pitcher.iconCounts['K'] < 1) {
-        outcome = OUTCOME.STRIKEOUT;
-        pitcher.kused++;
-        pitcher.iconCounts['K']++;
-        pitcher.iconImpact.K.hrsBlocked++;
-        pitcher.iconImpact.K.tbSaved += 4;
-    }
-
-    // Icon cooldown resets (still track outs even with icons off)
-    if (pitcher.outs > 0 && pitcher.outs % 27 === 0) {
-        pitcher.iconCounts['K'] = 0;
-        pitcher.iconCounts['RP'] = 0;
-    }
-    if (pitcher.outs > 0 && pitcher.outs % 3 === 0) {
-        pitcher.iconCounts['20'] = 0;
-    }
 
     return outcome;
 }
@@ -510,12 +563,18 @@ function updatePitcherStats(pitcher, outcome, weights) {
     }
 }
 
+/** Total bases as the simulator scores them: a Single+ is worth two, like a
+ *  double. Hitter SLG and pitcher opponent SLG both go through here so the
+ *  same at-bats give the same number on either side. */
+function totalBasesOf(singles, singlePluses, doubles, triples, homeRuns) {
+    return singles + (2 * singlePluses) + (2 * doubles) + (3 * triples) + (4 * homeRuns);
+}
+
 function calculateFinalStats(stats, weights) {
     const pa = stats.atBats; // plate appearances
     const ab = pa - stats.walks; // at-bats (excluding walks)
     const singles = stats.hits - stats.doubles - stats.triples - stats.homeRuns - stats.singleplus;
-    const totalBases = singles + (2 * stats.singleplus) + (2 * stats.doubles) + (3 * stats.triples) + (4 * stats.homeRuns);
-    const totalOuts = stats.strikeouts + stats.popups + stats.flyballs + stats.groundballs;
+    const totalBases = totalBasesOf(singles, stats.singleplus, stats.doubles, stats.triples, stats.homeRuns);
 
     const battingAverage = ab === 0 ? 0 : stats.hits / ab;
     const onBasePercentage = pa === 0 ? 0 : (stats.hits + stats.walks) / pa;
@@ -545,18 +604,21 @@ function calculateFinalStats(stats, weights) {
     ) / (ab + stats.walks);
 
     const iconImpact = stats.iconImpact;
-    const vHitsEstimate = iconImpact.V.outsAvoided * 0.30;
-    const vObpImpact = pa > 0 ? vHitsEstimate / pa : 0;
+    // Every out a V reroll avoided is one more time on base, and the whole
+    // linear weight of what the reroll came up as, since an out weighs nothing.
+    const vObpImpact = pa > 0 ? iconImpact.V.outsAvoided / pa : 0;
+    const vWobaGained = Object.entries(iconImpact.V.gained)
+        .reduce((sum, [outcome, count]) => sum + count * outcomeWeight(outcome, w), 0);
     const sSlgImpact = ab > 0 ? iconImpact.S.tbGained / ab : 0;
     const hrSlgImpact = ab > 0 ? iconImpact.HR.tbGained / ab : 0;
     const totalIconSlgImpact = sSlgImpact + hrSlgImpact;
 
-    const vWobaImpact = pa > 0 ? (vHitsEstimate * w.single) / pa : 0;
+    const vWobaImpact = pa > 0 ? vWobaGained / pa : 0;
     const sWobaImpact = pa > 0 ? (iconImpact.S.doublesFromSingles * (w.double - w.single)) / pa : 0;
     const hrWobaImpact = pa > 0 ? ((iconImpact.HR.hrsFromDoubles * (w.hr - w.double)) + (iconImpact.HR.hrsFromTriples * (w.hr - w.triple))) / pa : 0;
     const totalIconWobaImpact = vWobaImpact + sWobaImpact + hrWobaImpact;
 
-    const { iconList, hasV, hasS, hasHR, iconImpact: _, gameAbCount, gameVuses, gameSused, gameHRused, ...exportStats } = stats;
+    const { hasV, hasS, hasHR, iconImpact: _, gameAbCount, gameVuses, gameSused, gameHRused, ...exportStats } = stats;
     return {
         ...exportStats,
         singles,
@@ -602,11 +664,15 @@ function calculateRegressions(players, xField, yFields) {
     });
 }
 
-function calculatePercentiles(players, fields) {
+/**
+ * Percentile rank within the group, where 100 is always the best player.
+ * Pass lowerIsBetter for stats such as WHIP, whose smallest value is the best.
+ */
+function calculatePercentiles(players, fields, lowerIsBetter = false) {
     if (!players || players.length === 0) return;
 
     fields.forEach(field => {
-        const sorted = [...players].sort((a, b) => a[field] - b[field]);
+        const sorted = [...players].sort((a, b) => lowerIsBetter ? b[field] - a[field] : a[field] - b[field]);
         const n = sorted.length;
         sorted.forEach((player, index) => {
             player[`${field}Percentile`] = Math.round((index / (n - 1 || 1)) * 100);
@@ -660,7 +726,7 @@ function calculatePitcherValueScore(pitchers) {
     });
 }
 
-function calculatePitcherFinalStats(pitchers, weights) {
+function calculatePitcherFinalStats(pitchers) {
     pitchers.forEach(p => {
         const bf = p.battersFaced || 1;
         const ip = p.outs / 3 || 1;
@@ -676,8 +742,7 @@ function calculatePitcherFinalStats(pitchers, weights) {
         p.oppAvg = ab === 0 ? 0 : totalHits / ab;
 
         // Opponent OPS
-        const oppSingles = totalHits - p.doubles - p.triples - p.homeruns;
-        const totalBases = oppSingles + (2 * p.singlepluses) + (2 * p.doubles) + (3 * p.triples) + (4 * p.homeruns);
+        const totalBases = totalBasesOf(p.singles, p.singlepluses, p.doubles, p.triples, p.homeruns);
         const oppObp = bf === 0 ? 0 : (totalHits + p.walks) / bf;
         const oppSlg = ab === 0 ? 0 : totalBases / ab;
         p.oppOps = oppObp + oppSlg;
@@ -702,7 +767,7 @@ function calculatePitcherFinalStats(pitchers, weights) {
         }
 
         delete p.iconImpact;
-        delete p.iconCounts;
+        delete p.iconLastUsed;
         delete p.ranges;
     });
 }
@@ -716,12 +781,25 @@ function escapeHtml(str) {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Card images are served by the deployed site. Pointing at it, rather than at
+// a path relative to the report, keeps the tooltips working wherever the
+// output file is written or opened.
+const CARD_URL_BASE = 'https://mark0552.github.io/ShowdownSim/';
+
+/** Absolute URL for a card's imagePath, which is stored with backslashes. */
+function absoluteImageUrl(imagePath) {
+    if (!imagePath) return '';
+    const normalized = String(imagePath).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (/^https?:\/\//.test(normalized)) return normalized;
+    return CARD_URL_BASE + normalized;
+}
+
 function generateTooltipHtml(row, isHitter) {
     const chart = row.chart;
     if (!chart) return '';
 
     const imgTag = row.imagePath
-        ? `<div class='tt-img'><img src='${escapeHtml(row.imagePath)}' alt='card'></div>`
+        ? `<div class='tt-img'><img src='${escapeHtml(absoluteImageUrl(row.imagePath))}' alt='card'></div>`
         : '';
 
     if (isHitter) {
@@ -745,7 +823,7 @@ function generateTooltipHtml(row, isHitter) {
             + `<span class='tt-label'>S:</span> ${chart.S} | <span class='tt-label'>S+:</span> ${chart.SPlus} | <span class='tt-label'>DB:</span> ${chart.DB} | <span class='tt-label'>TR:</span> ${chart.TR} | <span class='tt-label'>HR:</span> ${chart.HR}`
             + `</div>`
             + (row.Vused || row.Sused || row.HRused ? `<div class='tt-divider'></div><div class='tt-section'>`
-                + (row.Vused ? `<span class='tt-label'>V:</span> ${row.vIconOutsAvoided} outs avoided, +${(row.vIconObpImpact || 0).toFixed(3)} OBP est.<br>` : '')
+                + (row.Vused ? `<span class='tt-label'>V:</span> ${row.vIconOutsAvoided} outs avoided, +${(row.vIconObpImpact || 0).toFixed(3)} OBP<br>` : '')
                 + (row.Sused ? `<span class='tt-label'>S:</span> ${row.sIconUpgrades} upgrades, +${(row.sIconSlgImpact || 0).toFixed(3)} SLG<br>` : '')
                 + (row.HRused ? `<span class='tt-label'>HR:</span> ${row.hrIconUpgrades} upgrades, +${(row.hrIconSlgImpact || 0).toFixed(3)} SLG` : '')
                 + `</div>` : '')
@@ -902,7 +980,7 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
             { value: 'ops', deviation: 'opsDeviation' },
             { value: 'woba', deviation: 'wobaDeviation' }
         ]);
-        calculatePercentiles(players, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
+        calculatePercentiles(players, ['ops', 'woba']);
         calculateValueScore(players);
         players.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
 
@@ -911,18 +989,14 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
         hitterContent += `<div id="${prefix}-hitter-${pos}" class="tab-content ${activeClass}">${generateHtmlTable(players, hitterColumns, true)}</div>`;
     });
 
-    const pitchersByRole = { 'Starters': [], 'Relievers+Closers': [] };
-    Object.values(pitchersData).forEach(p => {
-        if (p.Position === 'Starter') pitchersByRole['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') pitchersByRole['Relievers+Closers'].push(p);
-    });
+    const pitchersByRole = groupPitchersByRole(Object.values(pitchersData));
 
     const pitcherColumns = [
-        { key: 'valueRating', label: 'Value', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation from regression, scaled to 0-100 centered at 50. Higher = better value for the card\'s point cost.' },
+        { key: 'valueRating', label: 'Value', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation from regression, scaled to 0-100 centered at 50. Higher = better value for the card\'s point cost. Every batter is faced at the card\'s full Control: IP, fatigue and the CY icon are not simulated, so a starter gets no credit here for lasting longer.' },
         { key: 'name', label: 'Name', desc: 'Player name, year, edition, card number, team. Hover for full card details.' },
         { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost for team building. Higher points = stronger card.' },
         { key: 'Control', label: 'Ctrl', decimals: 0, desc: 'Control. Added to the pitcher\'s d20 roll. Higher Control = more likely to use pitcher\'s chart.' },
-        { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity on the card.' },
+        { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity on the card. Shown for reference only: the simulation does not use it.' },
         { key: 'hand', label: 'Hand', desc: 'Throwing hand. L = Left, R = Right.' },
         { key: 'Icons', label: 'Icons', desc: 'Special ability icons. K = block HR, 20 = +3 control once/inning, RP = +3 control first inning.' },
         { key: 'whip', label: 'WHIP', decimals: 3, desc: 'Walks + Hits per Inning Pitched = (BB + H) / IP. Lower = better. Measures baserunners allowed per inning.' },
@@ -953,19 +1027,19 @@ function buildResultTabs(hittersData, pitchersData, config, prefix) {
         { key: 'kIconHRsBlocked', label: 'K HRs', decimals: 0, desc: 'K Icon: Home Runs Blocked. Times the K icon converted a HR into a strikeout (once per 9 innings).' },
         { key: 'kIconSlgImpact', label: 'K SLG-', decimals: 3, desc: 'K Icon SLG Reduction = TB saved / BF. Estimated SLG reduction from K icon blocking home runs.' },
         { key: 'twentyIconAdvantageSwings', label: '20 Swings', decimals: 0, desc: '20 Icon: Advantage Swings. Times the +3 control bonus flipped the chart from hitter to pitcher (once per inning).' },
-        { key: 'rpIconAdvantageSwings', label: 'RP Swings', decimals: 0, desc: 'RP Icon: Advantage Swings. Times the +3 relief bonus flipped the chart from hitter to pitcher (first inning per game).' }
+        { key: 'rpIconAdvantageSwings', label: 'RP Swings', decimals: 0, desc: 'RP Icon: Advantage Swings. Times the +3 relief bonus flipped the chart from hitter to pitcher (first inning per game). The simulation gives RP one inning in nine, which understates it for relievers who only pitch an inning or two.' }
     ];
 
     let pitcherTabs = '';
     let pitcherContent = '';
 
     Object.entries(pitchersByRole).forEach(([role, pitchers], idx) => {
-        calculatePitcherFinalStats(pitchers, config.WEIGHTS);
+        calculatePitcherFinalStats(pitchers);
         calculateRegressions(pitchers, 'points', [
             { value: 'whip', deviation: 'whipDeviation' },
             { value: 'mWHIP', deviation: 'mWHIPDeviation' }
         ]);
-        calculatePercentiles(pitchers, ['whip', 'mWHIP']);
+        calculatePercentiles(pitchers, ['whip', 'mWHIP'], true);
         calculatePitcherValueScore(pitchers);
         pitchers.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
 
@@ -1057,7 +1131,7 @@ function buildHtmlPage(on, off, config) {
 </head>
 <body>
     <h1>MLB Showdown Simulation Results</h1>
-    <div class="sim-info">${config.AT_BATS_PER_MATCHUP} at-bats per matchup${config.SEED ? ' | Seed: "' + config.SEED + '"' : ''}</div>
+    <div class="sim-info">${config.AT_BATS_PER_MATCHUP} at-bats per matchup${config.SEED ? ' | Seed: "' + escapeHtml(config.SEED) + '"' : ''}</div>
 
     <div class="mode-toggle">
         <button class="mode-btn active" onclick="switchMode('on')">With Icons</button>
@@ -1254,14 +1328,10 @@ function exportToXlsx(hittersData, pitchersData, filename) {
         xlsx.utils.book_append_sheet(wb, ws, position);
     });
 
-    const pitchersByRole = { 'Starters': [], 'Relievers+Closers': [] };
-    Object.values(pitchersData).forEach(p => {
-        if (p.Position === 'Starter') pitchersByRole['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') pitchersByRole['Relievers+Closers'].push(p);
-    });
+    const pitchersByRole = groupPitchersByRole(Object.values(pitchersData));
 
     Object.entries(pitchersByRole).forEach(([role, pitchers]) => {
-        calculatePitcherFinalStats(pitchers, defaultConfig.WEIGHTS);
+        calculatePitcherFinalStats(pitchers);
         calculateRegressions(pitchers, 'points', [
             { value: 'whip', deviation: 'whipDeviation' },
             { value: 'mWHIP', deviation: 'mWHIPDeviation' }
@@ -1296,7 +1366,17 @@ function printProgress(current, total, startTime, label = '') {
 // MAIN SIMULATION
 // ============================================================================
 
-function runSingleSim(hitters, pitchers, config, rollDie, iconsEnabled, label, startTime) {
+/** A d20 drawing from its own seeded stream. */
+function seededDie(seed) {
+    const rng = seedrandom(seed);
+    return () => Math.floor(rng() * 20) + 1;
+}
+
+function runSingleSim(hitters, pitchers, config, seed, iconsEnabled, label, startTime) {
+    const rollDie = seededDie(seed);
+    // V rerolls draw from their own stream so they cannot push the icons-on
+    // run out of step with an icons-off run that shares its seed.
+    const rollReroll = seededDie(`${seed}/reroll`);
     const pitcherData = pitchers.map(initializePitcher);
     const pitchersResults = {};
     pitcherData.forEach(p => {
@@ -1312,10 +1392,8 @@ function runSingleSim(hitters, pitchers, config, rollDie, iconsEnabled, label, s
         const stats = createHitterStats(hitter);
 
         for (const pitcher of pitcherData) {
-            pitcher.iconCounts = { '20': 0, 'K': 0, 'RP': 0 };
-
             for (let i = 0; i < config.AT_BATS_PER_MATCHUP; i++) {
-                const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled);
+                const outcome = simulateAtBat(hitter, pitcher, stats, rollDie, iconsEnabled, rollReroll);
                 updateHitterStats(stats, outcome);
                 updatePitcherStats(pitcher, outcome, config.WEIGHTS);
             }
@@ -1330,11 +1408,33 @@ function runSingleSim(hitters, pitchers, config, rollDie, iconsEnabled, label, s
     return { hittersResults, pitchersResults };
 }
 
+/**
+ * Run the icons-on and icons-off simulations on one seed, so both draw the
+ * same dice and differ only by what the icons do. Returns the seed used so a
+ * run that was not given one can still be repeated.
+ */
+function simulateBothModes(hitters, pitchers, config, startTime = Date.now()) {
+    const seed = config.SEED || String(Date.now());
+
+    console.log('\n--- Simulating WITH icons ---');
+    const iconsOn = runSingleSim(hitters, pitchers, config, seed, true, 'Icons ON', startTime);
+
+    console.log('--- Simulating WITHOUT icons ---');
+    const iconsOff = runSingleSim(hitters, pitchers, config, seed, false, 'Icons OFF', Date.now());
+
+    return { seed, iconsOn, iconsOff };
+}
+
+/** Load the card data that sits next to this script, whatever the working directory. */
+function loadCards() {
+    const read = file => JSON.parse(fs.readFileSync(path.join(__dirname, file), 'utf8'));
+    return { hitters: read('hitters.json'), pitchers: read('pitchers.json') };
+}
+
 function runSimulation(config) {
     const startTime = Date.now();
 
-    const hitters = JSON.parse(fs.readFileSync('./hitters.json'));
-    const pitchers = JSON.parse(fs.readFileSync('./pitchers.json'));
+    const { hitters, pitchers } = loadCards();
 
     console.log(`Hitters: ${hitters.length} | Pitchers: ${pitchers.length} | At-bats/matchup: ${config.AT_BATS_PER_MATCHUP}`);
     console.log(`Seed: ${config.SEED ? '"' + config.SEED + '"' : 'random'} | Output: ${config.OUTPUT} (${config.FORMAT})`);
@@ -1343,29 +1443,19 @@ function runSimulation(config) {
     validateData(hitters, pitchers);
 
     console.log('Pre-computing ranges...');
-    precomputeRanges(hitters, ['SO', 'GB', 'FB', 'W', 'S', 'SPlus', 'DB', 'TR', 'HR']);
-    precomputeRanges(pitchers, ['PU', 'SO', 'GB', 'FB', 'W', 'S', 'DB', 'HR']);
+    precomputeRanges(hitters, RANGE_FIELDS_HITTER);
+    precomputeRanges(pitchers, RANGE_FIELDS_PITCHER);
 
-    // Run with icons ON
-    console.log('\n--- Simulating WITH icons ---');
-    const rng1 = config.SEED ? seedrandom(config.SEED) : seedrandom(String(Date.now()));
-    const rollDie1 = () => Math.floor(rng1() * 20) + 1;
-    const iconsOn = runSingleSim(hitters, pitchers, config, rollDie1, true, 'Icons ON', startTime);
-
-    // Run with icons OFF (same seed for fair comparison)
-    console.log('--- Simulating WITHOUT icons ---');
-    const rng2 = config.SEED ? seedrandom(config.SEED) : seedrandom(String(Date.now()));
-    const rollDie2 = () => Math.floor(rng2() * 20) + 1;
-    const iconsOff = runSingleSim(hitters, pitchers, config, rollDie2, false, 'Icons OFF', Date.now());
+    const { seed, iconsOn, iconsOff } = simulateBothModes(hitters, pitchers, config, startTime);
 
     const simTime = Date.now() - startTime;
-    console.log(`Simulation complete in ${(simTime / 1000).toFixed(2)}s`);
+    console.log(`Simulation complete in ${(simTime / 1000).toFixed(2)}s (seed "${seed}")`);
     console.log('Exporting results...');
 
     if (config.FORMAT === 'xlsx') {
         exportToXlsx(iconsOn.hittersResults, iconsOn.pitchersResults, config.OUTPUT);
     } else {
-        exportToHtml(iconsOn.hittersResults, iconsOn.pitchersResults, config.OUTPUT, config, iconsOff.hittersResults, iconsOff.pitchersResults);
+        exportToHtml(iconsOn.hittersResults, iconsOn.pitchersResults, config.OUTPUT, { ...config, SEED: seed }, iconsOff.hittersResults, iconsOff.pitchersResults);
     }
 
     console.log(`Results exported to ${config.OUTPUT}`);
@@ -1373,8 +1463,20 @@ function runSimulation(config) {
 }
 
 if (require.main === module) {
-    const config = parseArgs(process.argv);
+    let config;
+    try {
+        config = parseArgs(process.argv);
+    } catch (err) {
+        console.error(`Error: ${err.message}`);
+        process.exit(1);
+    }
     runSimulation(config);
 }
 
-module.exports = { runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData };
+module.exports = {
+    runSimulation, parseRange, rollInRange, determineOutcome, applyHitterIcons, validateData,
+    precomputeRanges, initializePitcher, createHitterStats, simulateAtBat,
+    updateHitterStats, updatePitcherStats, calculateFinalStats, calculatePitcherFinalStats,
+    calculatePercentiles, groupPitchersByRole, simulateBothModes,
+    parseArgs, loadCards, absoluteImageUrl
+};

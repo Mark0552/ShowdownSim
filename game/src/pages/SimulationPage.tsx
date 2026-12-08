@@ -3,66 +3,16 @@ import type { SimConfig, RawHitter, RawPitcher } from '../sim/simEngine';
 import { DEFAULT_CONFIG } from '../sim/simEngine';
 import type { HitterFinal, PitcherFinal } from '../sim/simStats';
 import {
-    calculateRegressions, calculatePercentiles,
-    calculateHitterValueScore, calculatePitcherValueScore,
+    groupHittersByPosition, groupPitchersByRole, cellClass,
+    HITTER_POSITIONS, PITCHER_ROLES, HITTER_COLUMNS, PITCHER_COLUMNS,
 } from '../sim/simStats';
 import type { SimExportData } from '../sim/simHtmlExport';
 import { buildHtmlReport } from '../sim/simHtmlExport';
 import type { Card } from '../types/cards';
 import CardTooltip from '../components/cards/CardTooltip';
 import { hitterFinalToCard, pitcherFinalToCard } from '../components/cards/cardAdapters';
-import { fitHitterPricing, fitStarterPricing, fitBullpenPricing } from '../pricing/pricingRegression';
+import { fitPriceResiduals } from '../pricing/pricingRegression';
 import './SimulationPage.css';
-
-function stdev(values: number[]): number {
-    if (values.length < 2) return 0;
-    const mean = values.reduce((a, b) => a + b, 0) / values.length;
-    let s = 0;
-    for (const v of values) s += (v - mean) ** 2;
-    return Math.sqrt(s / values.length);
-}
-function mean(values: number[]): number {
-    if (values.length === 0) return 0;
-    return values.reduce((a, b) => a + b, 0) / values.length;
-}
-
-/** Compute combined z-score = avg(perf z-scores) - z(price residual) per row
- *  within the passed group. Pass one or more performance getters; they are
- *  z-scored separately, then averaged so the performance axis stays balanced
- *  with the price axis regardless of how many perf signals you combine.
- *  perfHigherBetter=true for hitters (OPS/wOBA up=good);
- *  perfHigherBetter=false for pitchers (WHIP/mWHIP down=good). */
-function assignCombinedScore<T extends { priceResidual?: number; combinedScore?: number }>(
-    rows: T[],
-    perfGetters: Array<(r: T) => number | undefined>,
-    perfHigherBetter: boolean,
-): void {
-    if (rows.length < 2 || perfGetters.length === 0) {
-        rows.forEach(r => { r.combinedScore = 0; });
-        return;
-    }
-    // Pre-compute mean and std per perf getter so we can z-score each card's
-    // value against its group on that specific metric.
-    const perfStats = perfGetters.map(get => {
-        const vals = rows.map(r => get(r) ?? 0);
-        return { mean: mean(vals), std: stdev(vals) || 1 };
-    });
-    const priceVals = rows.map(r => r.priceResidual ?? 0);
-    const mPrice = mean(priceVals), sPrice = stdev(priceVals) || 1;
-    for (const r of rows) {
-        // Average the per-metric z-scores so adding more signals doesn't
-        // inflate the perf side vs the single price z-score.
-        let perfZSum = 0;
-        for (let i = 0; i < perfGetters.length; i++) {
-            const v = perfGetters[i](r) ?? 0;
-            perfZSum += (v - perfStats[i].mean) / perfStats[i].std;
-        }
-        const perfZ = perfZSum / perfGetters.length;
-        const priceZ = ((r.priceResidual ?? 0) - mPrice) / sPrice;
-        const signedPerf = perfHigherBetter ? perfZ : -perfZ;
-        r.combinedScore = signedPerf - priceZ;
-    }
-}
 
 const BASE = import.meta.env.BASE_URL || '/';
 
@@ -71,81 +21,17 @@ interface Props { onBack: () => void; }
 type Phase = 'idle' | 'loading' | 'running' | 'done' | 'error';
 
 interface ProgressMsg { type: 'progress'; phase: 'icons-on' | 'icons-off'; done: number; total: number; elapsedMs: number }
-interface DoneMsg { type: 'done'; data: SimExportData; elapsedMs: number }
+interface DoneMsg { type: 'done'; data: SimExportData; seed: string; elapsedMs: number }
 interface ErrorMsg { type: 'error'; message: string }
 type WorkerOut = ProgressMsg | DoneMsg | ErrorMsg;
 
-const HITTER_POSITIONS = ['All Hitters', 'C', '1B', '2B', '3B', 'SS', 'LF-RF', 'CF', 'DH'];
-const PITCHER_ROLES = ['Starters', 'Relievers+Closers'];
-
-// Columns to show in the in-app viewer (compact subset; export has the full set)
-interface ViewCol<T> {
-    key: keyof T;
-    label: string;
-    decimals?: number;
-    desc?: string;
-    colorCode?: 'positive-good' | 'negative-good';
+/** GET a JSON file. A failed response becomes an error that names the status,
+ *  rather than a JSON parse failure on the body of an error page. */
+async function fetchJson<T>(url: string): Promise<T> {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`${url} returned HTTP ${res.status}`);
+    return res.json() as Promise<T>;
 }
-const HITTER_VIEW_COLS: ViewCol<HitterFinal>[] = [
-    { key: 'valueRating', label: 'Val', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of OPS and wOBA deviation vs points, scaled 0-100. 50 = average for cost, higher = better value.' },
-    { key: 'name', label: 'Name', desc: 'Player name, year, edition, card number, team.' },
-    { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost for team building.' },
-    { key: 'onBase', label: 'OB', decimals: 0, desc: 'On-Base number. Pitcher must roll d20 + Control > OB to use pitcher chart.' },
-    { key: 'Speed', label: 'Spd', decimals: 0, desc: 'Speed rating.' },
-    { key: 'Position', label: 'Pos', desc: 'Fielding position(s) with +N fielding bonus.' },
-    { key: 'icons', label: 'Ico', desc: 'Icons on this card (V, S, HR, SB, etc.).' },
-    { key: 'battingAverage', label: 'AVG', decimals: 3, desc: 'Batting Average = H / AB.' },
-    { key: 'onBasePercentage', label: 'OBP', decimals: 3, desc: 'On-Base Pct = (H + BB) / PA.' },
-    { key: 'sluggingPercentage', label: 'SLG', decimals: 3, desc: 'Slugging Pct = Total Bases / AB.' },
-    { key: 'ops', label: 'OPS', decimals: 3, desc: 'OPS = OBP + SLG.' },
-    { key: 'woba', label: 'wOBA', decimals: 3, desc: 'Weighted On-Base Avg — weights each outcome by run value: (0.69·BB + 0.88·1B + 1.08·1B+ + 1.24·2B + 1.56·3B + 1.95·HR) / PA.' },
-    { key: 'iso', label: 'ISO', decimals: 3, desc: 'Isolated Power = SLG - AVG.' },
-    { key: 'kPct', label: 'K%', decimals: 3, desc: 'Strikeout rate = SO / PA.' },
-    { key: 'bbPct', label: 'BB%', decimals: 3, desc: 'Walk rate = BB / PA.' },
-    { key: 'hrPct', label: 'HR%', decimals: 3, desc: 'HR rate = HR / AB.' },
-    { key: 'opsDeviation', label: 'OPS±', decimals: 3, colorCode: 'positive-good', desc: 'OPS deviation from points regression within position. Positive (green) = overperforming for cost.' },
-    { key: 'wobaDeviation', label: 'wOBA±', decimals: 3, colorCode: 'positive-good', desc: 'wOBA deviation from points regression. Positive (green) = overperforming for cost.' },
-    { key: 'priceResidual', label: 'Pts±', decimals: 0, colorCode: 'negative-good', desc: 'Points residual from the pricing regression (actual - predicted). Negative (green) = card costs LESS than the stats-formula predicts = underpriced. Positive (red) = overpriced per the formula.' },
-    { key: 'combinedScore', label: 'z+/−', decimals: 2, colorCode: 'positive-good', desc: 'Combined z-score within position group: avg[z(OPS±), z(wOBA±)] − z(Pts±). Higher (green) = outperforms AND/OR underpriced; lower (red) = the opposite. Performance averages both OPS and wOBA deviations (same pair that feeds Val) so offense signal is balanced against price.' },
-    { key: 'hits', label: 'H', decimals: 0, desc: 'Hits = 1B + 1B+ + 2B + 3B + HR.' },
-    { key: 'doubles', label: '2B', decimals: 0, desc: 'Doubles.' },
-    { key: 'triples', label: '3B', decimals: 0, desc: 'Triples.' },
-    { key: 'homeRuns', label: 'HR', decimals: 0, desc: 'Home runs.' },
-    { key: 'walks', label: 'BB', decimals: 0, desc: 'Walks.' },
-    { key: 'strikeouts', label: 'SO', decimals: 0, desc: 'Strikeouts.' },
-    { key: 'Vused', label: 'V', decimals: 0, desc: 'V (Vision) icon uses — rerolls of outs on hitter chart (max 2 per 5-AB game).' },
-    { key: 'Sused', label: 'S', decimals: 0, desc: 'S (Speed) icon uses — singles upgraded to doubles (once per 5-AB game).' },
-    { key: 'HRused', label: 'HR*', decimals: 0, desc: 'HR (Power) icon uses — doubles/triples upgraded to HRs (once per 5-AB game).' },
-    { key: 'totalIconWobaImpact', label: 'Ico+', decimals: 3, colorCode: 'positive-good', desc: 'Total icon wOBA impact — estimated wOBA boost from all icons combined.' },
-];
-
-const PITCHER_VIEW_COLS: ViewCol<PitcherFinal>[] = [
-    { key: 'valueRating', label: 'Val', decimals: 0, desc: 'Value Rating (0-100). Combined z-score of WHIP and mWHIP deviation vs points.' },
-    { key: 'name', label: 'Name', desc: 'Pitcher name, year, edition, card number, team.' },
-    { key: 'points', label: 'Pts', decimals: 0, desc: 'Card point cost.' },
-    { key: 'Control', label: 'Ctrl', decimals: 0, desc: 'Control — added to pitcher d20 roll.' },
-    { key: 'IP', label: 'IP', decimals: 0, desc: 'Innings Pitched capacity.' },
-    { key: 'Icons', label: 'Ico', desc: 'Icons (K, 20, RP).' },
-    { key: 'whip', label: 'WHIP', decimals: 3, desc: 'Walks + Hits per IP = (BB + H) / IP. Lower = better.' },
-    { key: 'mWHIP', label: 'mWHIP', decimals: 3, desc: 'Modified WHIP weighting baserunners by run value. Lower = better.' },
-    { key: 'oppAvg', label: 'OppAVG', decimals: 3, desc: 'Opponent batting avg against this pitcher. Lower = better.' },
-    { key: 'oppOps', label: 'OppOPS', decimals: 3, desc: 'Opponent OPS against this pitcher. Lower = better.' },
-    { key: 'kPct', label: 'K%', decimals: 3, desc: 'Strikeout rate = SO / BF. Higher = better.' },
-    { key: 'bbPct', label: 'BB%', decimals: 3, desc: 'Walk rate = BB / BF. Lower = better.' },
-    { key: 'kBbRatio', label: 'K/BB', decimals: 2, desc: 'Strikeout-to-walk ratio.' },
-    { key: 'hr9', label: 'HR/9', decimals: 2, desc: 'Home runs per 9 IP.' },
-    { key: 'whipDeviation', label: 'WHIP±', decimals: 3, colorCode: 'negative-good', desc: 'WHIP deviation from regression. Negative (green) = better than expected for cost.' },
-    { key: 'mWHIPDeviation', label: 'mWHIP±', decimals: 3, colorCode: 'negative-good', desc: 'mWHIP deviation from regression. Negative (green) = better than expected.' },
-    { key: 'priceResidual', label: 'Pts±', decimals: 0, colorCode: 'negative-good', desc: 'Points residual from pricing regression (actual - predicted). Negative (green) = underpriced per stats formula.' },
-    { key: 'combinedScore', label: 'z+/−', decimals: 2, colorCode: 'positive-good', desc: 'Combined z-score within role group: −avg[z(WHIP±), z(mWHIP±)] − z(Pts±). Higher (green) = lower WHIP AND/OR underpriced; lower (red) = the opposite. Performance averages both WHIP metrics (same pair that feeds Val) so pitching signal is balanced against price.' },
-    { key: 'battersFaced', label: 'BF', decimals: 0, desc: 'Batters Faced.' },
-    { key: 'strikeouts', label: 'SO', decimals: 0, desc: 'Strikeouts.' },
-    { key: 'walks', label: 'BB', decimals: 0, desc: 'Walks.' },
-    { key: 'homeruns', label: 'HR', decimals: 0, desc: 'Home runs allowed.' },
-    { key: 'kIconHRsBlocked', label: 'K*', decimals: 0, desc: 'K icon uses — HRs converted to strikeouts (once per 9 innings).' },
-    { key: 'twentyIconAdvantageSwings', label: '20*', decimals: 0, desc: '20 icon advantage swings — +3 control bonus flipped from hitter to pitcher chart.' },
-    { key: 'rpIconAdvantageSwings', label: 'RP*', decimals: 0, desc: 'RP icon advantage swings — first-inning +3 control bonus flipped chart.' },
-];
 
 function sortRows<T extends Record<string, any>>(rows: T[], key: keyof T, dir: 'asc' | 'desc'): T[] {
     const mult = dir === 'desc' ? -1 : 1;
@@ -171,68 +57,6 @@ function formatCell(val: unknown, decimals?: number): string {
     return String(val);
 }
 
-function cellClass<T>(col: ViewCol<T>, val: unknown): string {
-    if (!col.colorCode || typeof val !== 'number') return '';
-    if (col.colorCode === 'positive-good') {
-        if (val > 0.02) return 'sim-val-good';
-        if (val < -0.02) return 'sim-val-bad';
-    } else if (col.colorCode === 'negative-good') {
-        if (val < -0.02) return 'sim-val-good';
-        if (val > 0.02) return 'sim-val-bad';
-    }
-    return '';
-}
-
-function groupHittersByPosition(hitters: HitterFinal[]): Record<string, HitterFinal[]> {
-    const out: Record<string, HitterFinal[]> = Object.fromEntries(HITTER_POSITIONS.map(p => [p, [] as HitterFinal[]]));
-    for (const p of hitters) {
-        out['All Hitters'].push(p);
-        if (!p.Position) continue;
-        const posList = p.Position.split(',').map(pp => pp.trim().split('+')[0]);
-        // Dedupe: a card like "3B+3, IF+1" shouldn't end up in 3B twice.
-        const targets = new Set<string>();
-        for (const pos of posList) {
-            if (HITTER_POSITIONS.includes(pos)) targets.add(pos);
-            if (pos === 'IF') ['1B', '2B', '3B', 'SS'].forEach(pp => targets.add(pp));
-            if (pos === 'OF') ['LF-RF', 'CF'].forEach(pp => targets.add(pp));
-        }
-        targets.forEach(t => out[t].push(p));
-    }
-    // Compute per-group regression/percentile/value so the "Value" column matches the export
-    for (const pos of HITTER_POSITIONS) {
-        const players = out[pos];
-        if (players.length < 2) continue;
-        calculateRegressions(players, 'points', [
-            { value: 'ops', deviation: 'opsDeviation' },
-            { value: 'woba', deviation: 'wobaDeviation' },
-        ]);
-        calculatePercentiles(players, ['ops', 'woba', 'battingAverage', 'onBasePercentage', 'sluggingPercentage']);
-        calculateHitterValueScore(players);
-        players.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
-    }
-    return out;
-}
-
-function groupPitchersByRole(pitchers: PitcherFinal[]): Record<string, PitcherFinal[]> {
-    const out: Record<string, PitcherFinal[]> = { 'Starters': [], 'Relievers+Closers': [] };
-    for (const p of pitchers) {
-        if (p.Position === 'Starter') out['Starters'].push(p);
-        else if (p.Position === 'Reliever' || p.Position === 'Closer') out['Relievers+Closers'].push(p);
-    }
-    for (const role of PITCHER_ROLES) {
-        const ps = out[role];
-        if (ps.length < 2) continue;
-        calculateRegressions(ps, 'points', [
-            { value: 'whip', deviation: 'whipDeviation' },
-            { value: 'mWHIP', deviation: 'mWHIPDeviation' },
-        ]);
-        calculatePercentiles(ps, ['whip', 'mWHIP']);
-        calculatePitcherValueScore(ps);
-        ps.sort((a, b) => (b.valueRating || 0) - (a.valueRating || 0));
-    }
-    return out;
-}
-
 export default function SimulationPage({ onBack }: Props) {
     // Store the raw input string so the user can fully clear / retype without
     // the onChange handler snapping it back to a fallback number.
@@ -240,6 +64,8 @@ export default function SimulationPage({ onBack }: Props) {
     const parsedAtBats = parseInt(atBatsInput, 10);
     const atBatsValid = !Number.isNaN(parsedAtBats) && parsedAtBats >= 1 && parsedAtBats <= 2000;
     const atBats = atBatsValid ? parsedAtBats : 0;
+    // Blank = let the worker pick a seed; it reports back the one it used.
+    const [seedInput, setSeedInput] = useState('');
     const [phase, setPhase] = useState<Phase>('idle');
     const [errorMsg, setErrorMsg] = useState('');
     const [iconsOnProgress, setIconsOnProgress] = useState({ done: 0, total: 0 });
@@ -248,6 +74,7 @@ export default function SimulationPage({ onBack }: Props) {
     const [results, setResults] = useState<SimExportData | null>(null);
     const [usedConfig, setUsedConfig] = useState<SimConfig | null>(null);
     const [rawData, setRawData] = useState<{ hitters: RawHitter[]; pitchers: RawPitcher[] } | null>(null);
+    const [loadAttempt, setLoadAttempt] = useState(0);
 
     // View-state (tabs)
     const [viewMode, setViewMode] = useState<'on' | 'off'>('on');
@@ -265,13 +92,14 @@ export default function SimulationPage({ onBack }: Props) {
 
     const workerRef = useRef<Worker | null>(null);
 
-    // Preload card data so the first run doesn't pay the fetch cost
+    // Preload card data so the first run doesn't pay the fetch cost.
+    // Retry bumps loadAttempt to run the load again after a failure.
     useEffect(() => {
         if (rawData) return;
         setPhase('loading');
         Promise.all([
-            fetch(`${BASE}hitters.json`).then(r => r.json() as Promise<RawHitter[]>),
-            fetch(`${BASE}pitchers.json`).then(r => r.json() as Promise<RawPitcher[]>),
+            fetchJson<RawHitter[]>(`${BASE}hitters.json`),
+            fetchJson<RawPitcher[]>(`${BASE}pitchers.json`),
         ]).then(([hitters, pitchers]) => {
             setRawData({ hitters, pitchers });
             setPhase('idle');
@@ -279,7 +107,7 @@ export default function SimulationPage({ onBack }: Props) {
             setErrorMsg(`Failed to load card data: ${err?.message || err}`);
             setPhase('error');
         });
-    }, [rawData]);
+    }, [rawData, loadAttempt]);
 
     const terminateWorker = useCallback(() => {
         if (workerRef.current) {
@@ -302,7 +130,7 @@ export default function SimulationPage({ onBack }: Props) {
         const config: SimConfig = {
             ...DEFAULT_CONFIG,
             AT_BATS_PER_MATCHUP: atBats,
-            SEED: null,
+            SEED: seedInput.trim() || null,
         };
         setUsedConfig(config);
 
@@ -317,6 +145,7 @@ export default function SimulationPage({ onBack }: Props) {
                 else if (msg.phase === 'icons-off') setIconsOffProgress({ done: msg.done, total: msg.total });
                 setElapsedMs(msg.elapsedMs);
             } else if (msg.type === 'done') {
+                setUsedConfig({ ...config, SEED: msg.seed });
                 setResults(msg.data);
                 setElapsedMs(msg.elapsedMs);
                 setPhase('done');
@@ -339,7 +168,7 @@ export default function SimulationPage({ onBack }: Props) {
             hitters: rawData.hitters,
             pitchers: rawData.pitchers,
         });
-    }, [rawData, atBats, terminateWorker]);
+    }, [rawData, atBats, seedInput, terminateWorker]);
 
     const cancel = useCallback(() => {
         terminateWorker();
@@ -368,69 +197,27 @@ export default function SimulationPage({ onBack }: Props) {
         if (!results) return null;
         return mode === 'on' ? results.pitchersOn : results.pitchersOff;
     };
-    // Fit the pricing regression once per card catalog load — resulting
-    // residuals and value ratios are merged into each sim row below.
-    const hitterPriceMap = useMemo(() => {
-        if (!rawData) return null;
-        const fit = fitHitterPricing(rawData.hitters);
-        const m = new Map<string, { residual: number }>();
-        for (const r of fit.rows) m.set(r.name, { residual: r.residual });
-        return m;
-    }, [rawData]);
-    const pitcherPriceMap = useMemo(() => {
-        if (!rawData) return null;
-        // Starters and bullpen have fundamentally different pricing scales
-        // (IP range alone makes a combined fit noisy), so each group gets its
-        // own model. Merge residuals into one name→residual map.
-        const starterFit = fitStarterPricing(rawData.pitchers);
-        const bullpenFit = fitBullpenPricing(rawData.pitchers);
-        const m = new Map<string, { residual: number }>();
-        for (const r of starterFit.rows) m.set(r.name, { residual: r.residual });
-        for (const r of bullpenFit.rows) m.set(r.name, { residual: r.residual });
-        return m;
-    }, [rawData]);
+    // Fit the pricing regressions once per card catalog load; the grouping
+    // below merges the residuals into each sim row.
+    const priceResiduals = useMemo(() => rawData ? fitPriceResiduals(rawData) : null, [rawData]);
 
+    // Grouping copies the rows per tab, so the per-group columns of one tab
+    // never leak into another and `results` itself stays untouched.
     const hittersGrouped = useMemo(
         () => {
             const h = hittersForView(viewMode);
-            if (!h) return null;
-            const grouped = groupHittersByPosition(h);
-            // After per-position regressions populate opsDeviation, enrich each
-            // row with its pricing residual and compute a combined z-score
-            // within the position group.
-            if (hitterPriceMap) {
-                for (const pos of Object.keys(grouped)) {
-                    for (const row of grouped[pos]) {
-                        const p = hitterPriceMap.get(row.name);
-                        if (p) row.priceResidual = p.residual;
-                    }
-                    assignCombinedScore(grouped[pos], [r => r.opsDeviation, r => r.wobaDeviation], true);
-                }
-            }
-            return grouped;
+            return h ? groupHittersByPosition(h, priceResiduals?.hitters) : null;
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [results, viewMode, hitterPriceMap]
+        [results, viewMode, priceResiduals]
     );
     const pitchersGrouped = useMemo(
         () => {
             const p = pitchersForView(viewMode);
-            if (!p) return null;
-            const grouped = groupPitchersByRole(p);
-            if (pitcherPriceMap) {
-                for (const role of Object.keys(grouped)) {
-                    for (const row of grouped[role]) {
-                        const price = pitcherPriceMap.get(row.name);
-                        if (price) row.priceResidual = price.residual;
-                    }
-                    // WHIP and mWHIP: lower is better, so flip the perf z-score.
-                    assignCombinedScore(grouped[role], [r => r.whipDeviation, r => r.mWHIPDeviation], false);
-                }
-            }
-            return grouped;
+            return p ? groupPitchersByRole(p, priceResiduals?.pitchers) : null;
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [results, viewMode, pitcherPriceMap]
+        [results, viewMode, priceResiduals]
     );
 
     // Apply the user's click-sort on top of the default-grouped order.
@@ -454,7 +241,7 @@ export default function SimulationPage({ onBack }: Props) {
                 return { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
             }
             // default: strings asc, numbers desc
-            const col = HITTER_VIEW_COLS.find(c => c.key === key);
+            const col = HITTER_COLUMNS.find(c => c.key === key);
             const dir: 'asc' | 'desc' = col?.decimals === undefined && key !== 'valueRating' ? 'asc' : 'desc';
             return { key, dir };
         });
@@ -465,7 +252,7 @@ export default function SimulationPage({ onBack }: Props) {
             if (prev && prev.key === key) {
                 return { key, dir: prev.dir === 'desc' ? 'asc' : 'desc' };
             }
-            const col = PITCHER_VIEW_COLS.find(c => c.key === key);
+            const col = PITCHER_COLUMNS.find(c => c.key === key);
             const dir: 'asc' | 'desc' = col?.decimals === undefined && key !== 'valueRating' ? 'asc' : 'desc';
             return { key, dir };
         });
@@ -487,6 +274,15 @@ export default function SimulationPage({ onBack }: Props) {
     const hidePopup = () => {
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
         setHoverCard(null);
+    };
+    // On narrow screens the popup comes with a full-screen backdrop, which
+    // appears under a pointer that is still on the name cell. Leaving the cell
+    // into the popup must not close it, or it would shut as soon as it opened;
+    // from there the backdrop and the popup's close button dismiss it.
+    const leaveNameCell = (e: React.MouseEvent) => {
+        const to = e.relatedTarget;
+        if (to instanceof Element && to.closest('.ct-backdrop, .card-tooltip')) return;
+        hidePopup();
     };
 
     // Hide the popup if the active tab (mode / kind / position / role) changes,
@@ -521,6 +317,14 @@ export default function SimulationPage({ onBack }: Props) {
                                 </span>
                             )}
                         </label>
+                        <label>
+                            Seed (optional)
+                            <input
+                                type="text" value={seedInput} placeholder="random"
+                                disabled={phase === 'running' || phase === 'loading'}
+                                onChange={e => setSeedInput(e.target.value)}
+                            />
+                        </label>
                         <div className="sim-run-controls">
                             {phase === 'running' ? (
                                 <button className="sim-btn sim-btn-danger" onClick={cancel}>Cancel</button>
@@ -540,7 +344,14 @@ export default function SimulationPage({ onBack }: Props) {
                     )}
                 </div>
 
-                {phase === 'error' && <div className="sim-error">{errorMsg}</div>}
+                {phase === 'error' && (
+                    <div className="sim-error">
+                        {errorMsg}
+                        {!rawData && (
+                            <button className="sim-btn sim-retry" onClick={() => setLoadAttempt(n => n + 1)}>Retry</button>
+                        )}
+                    </div>
+                )}
 
                 {phase === 'running' && (
                     <div className="sim-progress-block">
@@ -552,12 +363,15 @@ export default function SimulationPage({ onBack }: Props) {
                     </div>
                 )}
 
-                {hoverCard && <CardTooltip card={hoverCard} />}
+                {hoverCard && <CardTooltip card={hoverCard} onClose={hidePopup} />}
 
                 {results && phase === 'done' && (
                     <div className="sim-results">
                         <div className="sim-results-head">
-                            <span>Simulation complete in {(elapsedMs / 1000).toFixed(1)}s</span>
+                            <span>
+                                Simulation complete in {(elapsedMs / 1000).toFixed(1)}s
+                                {usedConfig?.SEED && <> &middot; seed &ldquo;{usedConfig.SEED}&rdquo;</>}
+                            </span>
                             <button className="sim-btn sim-btn-primary" onClick={exportHtml}>Export HTML</button>
                         </div>
 
@@ -583,11 +397,11 @@ export default function SimulationPage({ onBack }: Props) {
                                 <div className="sim-table-wrap">
                                     <table className="sim-table">
                                         <thead>
-                                            <tr>{HITTER_VIEW_COLS.map(c => {
+                                            <tr>{HITTER_COLUMNS.map(c => {
                                                 const active = hitterSort?.key === c.key;
                                                 return (
                                                     <th
-                                                        key={c.key as string}
+                                                        key={c.key}
                                                         title={c.desc}
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
                                                         onClick={() => handleHitterSort(c.key)}
@@ -600,15 +414,15 @@ export default function SimulationPage({ onBack }: Props) {
                                         <tbody>
                                             {(sortedHitterRows || []).map(p => (
                                                 <tr key={p.name}>
-                                                    {HITTER_VIEW_COLS.map(c => {
+                                                    {HITTER_COLUMNS.map(c => {
                                                         const val = p[c.key];
                                                         const isName = c.key === 'name';
                                                         return (
                                                             <td
-                                                                key={c.key as string}
+                                                                key={c.key}
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showHitterPopup(p) : undefined}
-                                                                onMouseLeave={isName ? hidePopup : undefined}
+                                                                onMouseLeave={isName ? leaveNameCell : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>
@@ -634,11 +448,11 @@ export default function SimulationPage({ onBack }: Props) {
                                 <div className="sim-table-wrap">
                                     <table className="sim-table">
                                         <thead>
-                                            <tr>{PITCHER_VIEW_COLS.map(c => {
+                                            <tr>{PITCHER_COLUMNS.map(c => {
                                                 const active = pitcherSort?.key === c.key;
                                                 return (
                                                     <th
-                                                        key={c.key as string}
+                                                        key={c.key}
                                                         title={c.desc}
                                                         className={`sim-th-sortable ${active ? 'sim-th-active' : ''}`}
                                                         onClick={() => handlePitcherSort(c.key)}
@@ -651,15 +465,15 @@ export default function SimulationPage({ onBack }: Props) {
                                         <tbody>
                                             {(sortedPitcherRows || []).map(p => (
                                                 <tr key={p.name}>
-                                                    {PITCHER_VIEW_COLS.map(c => {
+                                                    {PITCHER_COLUMNS.map(c => {
                                                         const val = p[c.key];
                                                         const isName = c.key === 'name';
                                                         return (
                                                             <td
-                                                                key={c.key as string}
+                                                                key={c.key}
                                                                 className={`${cellClass(c, val)} ${isName ? 'sim-name-cell' : ''}`}
                                                                 onMouseEnter={isName ? () => showPitcherPopup(p) : undefined}
-                                                                onMouseLeave={isName ? hidePopup : undefined}
+                                                                onMouseLeave={isName ? leaveNameCell : undefined}
                                                             >
                                                                 {formatCell(val, c.decimals)}
                                                             </td>

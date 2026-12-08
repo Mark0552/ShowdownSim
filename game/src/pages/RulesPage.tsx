@@ -149,41 +149,43 @@ function GettingStarted() {
 
                 <h3>Hitter Cards</h3>
                 <pre className="rules-formula">
-{`Name      Albert Pujols
-Position  1B            ← where this hitter plays in the field
-Points    460           ← cost against the 5,000-pt team cap
-On-Base   12            ← duels the pitcher's roll (higher = on base more often)
-Speed     12            ← steals, double plays, extra-base attempts
-Icons     HR, S, G      ← one-time game effects
+{`Name      Albert Pujols    ('05 Base Set #311)
+Position  1B+1          ← where this hitter plays, and his fielding bonus there
+Points    640           ← cost against the 5,000-pt team cap
+On-Base   13            ← duels the pitcher's roll (higher = on base more often)
+Speed     11            ← steals, double plays, extra-base attempts
+Icons     HR, S         ← one-time game effects
 
 Chart (the d20 outcome table when the duel goes to the hitter):
   SO   1
-  GB   2-3
-  FB   4-5
-  W    —
-  S    6-11        ← single
+  GB   2-4
+  FB   5
+  W    6-10        ← walk
+  S    11-16       ← single
   S+   —
-  DB   12-15       ← double
+  DB   17-18       ← double
   TR   —
-  HR   16-20       ← bigger range = more power`}
+  HR   19+         ← bigger range = more power`}
                 </pre>
 
                 <h3>Pitcher Cards</h3>
                 <pre className="rules-formula">
-{`Name      Roy Halladay
+{`Name      Roy Halladay     ('04 Base Set #341)
 Position  Starter       ← Starter, Reliever, or Closer
 Points    500
 Control   5             ← duels the batter's On-Base
-IP        7             ← effective innings before fatigue
-Icons     CY, 20
+IP        8             ← effective innings before fatigue
+Icons     20, CY
 
 Chart (the d20 outcome table when the duel goes to the pitcher):
-  PU   1-3        ← pop-out
-  SO   4-9        ← strikeouts — wide range = power pitcher
-  GB   10-15
-  FB   16-19
-  W    20
-  ...`}
+  PU   1-2        ← pop-out
+  SO   3-8        ← strikeouts — wide range = power pitcher
+  GB   9-15
+  FB   16-17
+  W    —
+  S    18-20
+  DB   21-23      ← above 20: out of reach of a plain d20 swing
+  HR   24+`}
                 </pre>
 
                 <h3>What matters most</h3>
@@ -335,8 +337,10 @@ Otherwise (PITCH ROLL ≤ On-Base)
                     <li>
                         <strong>Baserunning.</strong> Runners advance per the outcome. If a ground ball
                         lands with runners on, the defense picks: try a double play, force at home, or
-                        hold runners. Each choice has its own roll. After hits, the offense may send
-                        runners for an extra base, and the defense rolls to throw them out.
+                        hold runners. The double play and the hold are rolls; the force at home is
+                        automatic. After a single or double, and on a
+                        fly-ball out (tagging up), the offense may send runners for an extra base, and
+                        the defense rolls to throw one out. A fly ball never scores a runner on its own.
                     </li>
                 </ol>
 
@@ -363,8 +367,8 @@ Otherwise (PITCH ROLL ≤ On-Base)
                     <li><strong>HR</strong> <em>(hitter)</em> — Upgrade a double or triple to a home run. Once per game.</li>
                     <li><strong>V</strong> <em>(hitter)</em> — Reroll an out (not a K-converted strikeout). Twice per game.</li>
                     <li><strong>S</strong> <em>(hitter)</em> — Upgrade a single or single+ to a double. Once per game.</li>
-                    <li><strong>SB</strong> <em>(hitter)</em> — Auto-steal the next base after reaching on any play. Once per game.</li>
-                    <li><strong>G</strong> <em>(either)</em> — +10 fielding bonus on a double play or extra-base throw. Pitcher G also lets them play their own position. Requires the player to be on-card at their assigned position.</li>
+                    <li><strong>SB</strong> <em>(hitter)</em> — While on 1st or 2nd, steal the next open base with no throw. The offense chooses when: before a pitch, or in place of the roll on a steal attempt. Once per game.</li>
+                    <li><strong>G</strong> <em>(hitter)</em> — +10 fielding bonus on a ground-ball roll (double play or hold), an extra-base throw, or a catcher's throw on a steal. Requires the player to be on-card at their assigned position. Once per game.</li>
                 </ul>
             </section>
 
@@ -485,9 +489,8 @@ function AdvancedRules() {
                 <h2>Icons Reference</h2>
                 <p>
                     Icons appear on individual cards and grant one-time (or limited) effects. The
-                    <strong> Used by</strong> column indicates whether the icon appears on pitcher cards,
-                    hitter cards, or both. G is the only icon that appears on both card types and has
-                    slightly different rules for each.
+                    <strong> Used by</strong> column indicates whether the icon belongs to pitcher cards
+                    or hitter cards.
                 </p>
                 <table className="rules-table">
                     <thead>
@@ -539,14 +542,14 @@ function AdvancedRules() {
                         <tr>
                             <td><strong>SB</strong></td>
                             <td>Hitter</td>
-                            <td>Batter auto-steals the next open base after reaching on any on-base result.</td>
+                            <td>A runner on 1st or 2nd steals the next open base automatically (no roll). The offense chooses when: in Pre-Pitch, or in place of the roll on a steal attempt.</td>
                             <td>1× per game</td>
                         </tr>
                         <tr>
                             <td><strong>G</strong></td>
-                            <td>Either</td>
-                            <td>+10 fielding bonus on a DP or extra-base roll. <em>Pitcher:</em> also lets them play their own position. <em>Hitter:</em> applies at their assigned slot; defense chooses which G player to use when multiple are eligible. Either way, requires the player to be on-card at their assigned position (penalty = 0).</td>
-                            <td>Pitcher: 1× per game. Hitter: 1× per player per game.</td>
+                            <td>Hitter</td>
+                            <td>+10 fielding bonus on one roll: a ground-ball roll (DP or hold) for an infielder, an extra-base throw for an outfielder, a steal throw for the catcher. The defense chooses which G player to use when several are eligible. Requires the player to be on-card at their assigned position (penalty = 0).</td>
+                            <td>1× per player per game</td>
                         </tr>
                         <tr>
                             <td><strong>R / RY</strong></td>
@@ -658,8 +661,9 @@ function AdvancedRules() {
                         with runners on base. Defense picks Double Play, Force at Home, or Hold Runners.
                     </li>
                     <li>
-                        <strong>Extra Base Offer</strong> <em>(offense)</em> — entered on a single with a
-                        runner on 1st (or similar multi-base scenarios). Offense chooses whom to send.
+                        <strong>Extra Base Offer</strong> <em>(offense)</em> — entered after a single, a
+                        double or a fly-ball out that leaves a runner able to try for one more base (see
+                        Baserunning). Offense chooses whom to send.
                     </li>
                     <li>
                         <strong>Extra Base Throw</strong> <em>(defense)</em> — entered after the offense
@@ -742,7 +746,7 @@ else                              → use HITTER'S chart`}
                         <tr><td>PU</td><td>Pop Up</td><td>Automatic out. Runners hold.</td></tr>
                         <tr><td>SO</td><td>Strikeout</td><td>Out. Runners hold (unless a steal was triggered).</td></tr>
                         <tr><td>GB</td><td>Ground Ball</td><td>Out at 1st by default. Defense may choose DP / force home / hold runners depending on base state.</td></tr>
-                        <tr><td>FB</td><td>Fly Ball</td><td>Out. Sac-fly scores runner from 3rd if fewer than 2 outs.</td></tr>
+                        <tr><td>FB</td><td>Fly Ball</td><td>Out. Nobody scores automatically: unless it is the third out, runners on 3rd and 2nd may tag up, which is an extra-base attempt the defense can throw out.</td></tr>
                         <tr><td>W</td><td>Walk</td><td>Batter to 1st. Forced runners advance. No pitch count.</td></tr>
                         <tr><td>S</td><td>Single</td><td>Batter to 1st. Runners advance one base.</td></tr>
                         <tr><td>S+</td><td>Single Plus</td><td>Batter to 1st (runners advance one). Batter then auto-steals 2nd if open.</td></tr>
@@ -765,22 +769,32 @@ else                              → use HITTER'S chart`}
             <section id="baserunning">
                 <h2>Baserunning</h2>
 
-                <h3>Forced Advancement</h3>
+                <h3>Automatic Advancement</h3>
                 <p>
-                    On a walk, hit by pitch, or single, only runners who are <em>forced</em> advance mandatorily.
-                    All other base movement is governed by the outcome's advancement rule (S / DB / TR / HR).
+                    On a walk, only runners who are <em>forced</em> move up. On a hit every runner advances
+                    with the outcome: one base on a single, two on a double (so a runner from 1st stops at
+                    3rd), and all runners score on a triple or a home run.
                 </p>
 
                 <h3>Extra Base Attempts</h3>
                 <p>
-                    On a Single with a runner on 1st (or a Double with a runner on 1st), the offense may attempt
-                    to take an extra base. Speed-based bonuses are added to the <em>runner's target</em>, making
-                    them harder to throw out:
+                    Once a result has moved the runners, the offense may send any eligible runner for one
+                    more base:
+                </p>
+                <ul>
+                    <li><strong>Single or Single+:</strong> the runner who went 2nd → 3rd may try for home, and the runner who went 1st → 2nd may try for 3rd. (A Single+ batter's own auto-steal of 2nd does not make him eligible.)</li>
+                    <li><strong>Double:</strong> the runner who went 1st → 3rd may try for home.</li>
+                    <li><strong>Fly ball (tag-up):</strong> unless the catch is the third out, a runner on 3rd may tag and try for home, and a runner on 2nd may tag and try for 3rd. A fly ball never scores a runner on its own.</li>
+                </ul>
+                <p>
+                    Speed-based bonuses are added to the <em>runner's target</em>, making them harder to
+                    throw out:
                 </p>
                 <pre className="rules-formula">
 {`Runner Target = Runner Speed
             +5 if the runner is going home
-            +5 if there are already 2 outs
+            +5 if there were already 2 outs before the swing
+               (so never on a tag-up)
 
 Defense Roll = d20 + Outfield Fielding Total
             +10 if the G icon is activated (on-card OF only)
@@ -789,8 +803,10 @@ if Defense Roll > Runner Target → runner OUT
 else                            → runner SAFE  (ties go to the runner)`}
                 </pre>
                 <p>
-                    The offense decides first whether to send the runner; the defense then chooses which
-                    runner to throw at when multiple are eligible.
+                    The offense decides first which eligible runners to send. The defense then throws at
+                    one of them, or lets them all advance; every other runner who was sent advances safely.
+                    If the runner going to 3rd is thrown out, a runner sent home on the same play still
+                    scores, even when that out is the third.
                 </p>
 
                 <h3>Ground Ball Decision</h3>
@@ -853,7 +869,7 @@ else                → batter SAFE at 1st, runners held`}
                 <h3>G Icon</h3>
                 <ul>
                     <li>Available only when the player is on-card at their assigned position (penalty = 0).</li>
-                    <li>Adds +10 to a DP roll or an extra-base throw.</li>
+                    <li>Adds +10 to a ground-ball roll (DP or hold) for an infielder, an extra-base throw for an outfielder, or a steal throw for the catcher.</li>
                     <li>1× per player per game.</li>
                     <li>When multiple eligible G players exist, the defense chooses which one to activate.</li>
                 </ul>
