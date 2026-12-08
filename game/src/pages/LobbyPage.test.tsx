@@ -71,6 +71,7 @@ beforeEach(() => {
 
 afterEach(() => {
     cleanup();
+    vi.useRealTimers();
 });
 
 describe('LobbyPage: my own open game', () => {
@@ -205,5 +206,54 @@ describe('LobbyPage: error banner', () => {
 
         expect((await screen.findByRole('alert')).textContent).toContain('Failed to save lineup: offline');
         expect(screen.getByText('Select Lineup')).toBeTruthy();
+    });
+});
+
+describe('LobbyPage: open games list', () => {
+    const openGame = game({ id: 'g2-0000-0000', home_user_id: 'host', home_username: 'Host' });
+    const setVisibility = (state: 'visible' | 'hidden') =>
+        Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+
+    afterEach(() => setVisibility('visible'));
+
+    it('drops a game someone else joined or cancelled without waiting for a realtime event', async () => {
+        // Only the poll's interval is faked; findBy* keeps its real timers.
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        vi.mocked(getOpenGames).mockResolvedValueOnce([openGame]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        expect(await screen.findByText('Host')).toBeTruthy();
+
+        act(() => { vi.advanceTimersByTime(5000); });
+
+        expect(await screen.findByText('No open games. Create one!')).toBeTruthy();
+        expect(screen.queryByText('Host')).toBeNull();
+    });
+
+    it('does not poll while the tab is hidden, and catches up when it is shown again', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        vi.mocked(getOpenGames).mockResolvedValueOnce([openGame]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        expect(await screen.findByText('Host')).toBeTruthy();
+        const callsWhenShown = vi.mocked(getOpenGames).mock.calls.length;
+
+        setVisibility('hidden');
+        act(() => { vi.advanceTimersByTime(30_000); });
+        expect(getOpenGames).toHaveBeenCalledTimes(callsWhenShown);
+
+        setVisibility('visible');
+        act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+        expect(await screen.findByText('No open games. Create one!')).toBeTruthy();
+    });
+
+    it('leaves the list alone while a game is being set up', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+        vi.mocked(getMyGames).mockResolvedValue([game()]);
+        render(<LobbyPage onBack={vi.fn()} onGameStart={vi.fn()} />);
+        fireEvent.click(await screen.findByText('Continue'));
+        const callsBefore = vi.mocked(getOpenGames).mock.calls.length;
+
+        act(() => { vi.advanceTimersByTime(30_000); });
+
+        expect(getOpenGames).toHaveBeenCalledTimes(callsBefore);
     });
 });

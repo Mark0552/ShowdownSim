@@ -16,6 +16,9 @@ interface Props {
     onGameStart: (gameId: string, target?: 'game' | 'draft') => void;
 }
 
+/** How often the Open Games list is re-read while it is on screen. */
+const OPEN_GAMES_POLL_MS = 5000;
+
 /**
  * Route a game to the right page based on its CURRENT lifecycle phase.
  *
@@ -168,6 +171,25 @@ export default function LobbyPage({ onBack, onGameStart }: Props) {
         return () => {
             channel.unsubscribe();
             clearInterval(poll);
+        };
+    }, [activeGameId]);
+
+    // The realtime subscription cannot be relied on to take a game off the
+    // Open Games list: a joined game stops matching its status filter (and
+    // stops being readable by anyone but its two players), and a delete
+    // event carries no status to match. So the list is also re-read on a
+    // timer while it is showing, and when the tab comes back into view.
+    useEffect(() => {
+        if (activeGameId) return;
+        const refetch = () => {
+            if (document.visibilityState !== 'visible') return;
+            getOpenGames().then(setOpenGames).catch(() => { /* keep the list; the next round retries */ });
+        };
+        const poll = setInterval(refetch, OPEN_GAMES_POLL_MS);
+        document.addEventListener('visibilitychange', refetch);
+        return () => {
+            clearInterval(poll);
+            document.removeEventListener('visibilitychange', refetch);
         };
     }, [activeGameId]);
 

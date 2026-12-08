@@ -348,8 +348,10 @@ export function subscribeToLobby(callback: (games: GameRow[]) => void): Realtime
         .channel('lobby')
         // Scope the trigger to rows where status=waiting so other chatty
         // mid-game writes don't refetch the entire lobby on every action.
-        // DELETEs of rows that WERE waiting still fire because the filter
-        // matched the old row's status.
+        // That also means a game leaving the list is not reliably
+        // announced: once joined it no longer matches, and a delete event
+        // carries no status to match. Callers that show the list re-read
+        // it on a timer as well (see LobbyPage).
         .on('postgres_changes', {
             event: '*',
             schema: 'public',
