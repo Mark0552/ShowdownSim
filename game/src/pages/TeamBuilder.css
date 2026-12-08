@@ -355,6 +355,18 @@
         overflow: hidden;
     }
 
+    /* While a slot is being filled the card list is what matters, and the
+       full-size lineup row took ~260px of a ~660px screen, leaving room
+       for one candidate. The row shrinks to position / name / points
+       (still tappable to switch slots) and comes back after the pick. */
+    .team-builder.picking .lineup-img,
+    .team-builder.picking .lineup-card .lineup-mobile-ctl { display: none; }
+    .team-builder.picking .lineup-card,
+    .team-builder.picking .lineup-card.empty {
+        min-height: 0;
+        padding-bottom: 4px;
+    }
+
     /* Slot banner sticks to the top of the catalog view so the user
        always sees what they're picking for as they scroll the card list. */
     .tb-slot-banner {

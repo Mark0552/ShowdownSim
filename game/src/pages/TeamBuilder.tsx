@@ -300,7 +300,11 @@ export default function TeamBuilder({ cards, teamStore, dragStore, editingLineup
     };
 
     return (
-        <div className="team-builder" onDragOver={handleRemoveDragOver} onDrop={handleRemoveDrop}>
+        <div
+            className={`team-builder${activeSlot ? ' picking' : ''}`}
+            onDragOver={handleRemoveDragOver}
+            onDrop={handleRemoveDrop}
+        >
             <header className="tb-header">
                 <div className="tb-header-left">
                     {onBack && <button className="header-btn back-btn" onClick={handleBack}>&larr;</button>}
