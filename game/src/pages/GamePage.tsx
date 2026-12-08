@@ -430,10 +430,15 @@ export default function GamePage({ gameId, onBack }: Props) {
     // Keep readyNext in sync with the DB's home_ready_next / away_ready_next
     // columns via both realtime AND a 3s poll. The poll is the authoritative
     // source of truth; realtime is a latency optimization that we can't fully
-    // trust here (UPDATE payloads only carry changed columns, and missed
-    // events have happened in practice).
+    // trust here (missed events have happened in practice).
+    //
+    // Only between series games: the flags mean nothing until a series game
+    // has ended, and during play the server rewrites this row on every
+    // action, so a subscription would re-deliver the whole game state that
+    // already arrives over the WebSocket.
+    const awaitingNextGame = !!gameState?.isOver && !!gameRow?.series_id;
     useEffect(() => {
-        if (!gameId) return;
+        if (!gameId || !awaitingNextGame) return;
 
         const applyFromDb = (home: boolean, away: boolean) => {
             setReadyNext(prev => {
@@ -468,23 +473,15 @@ export default function GamePage({ gameId, onBack }: Props) {
 
         const ch = supabase
             .channel(`game-row-${gameId}`)
-            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, (payload) => {
-                const n = payload.new as any;
-                if (!n) return;
-                // Only react if at least one of the readyNext columns is in
-                // the payload — UPDATE payloads carry only changed columns,
-                // so the server's state-only writes won't trip us up.
-                const hasHome = Object.prototype.hasOwnProperty.call(n, 'home_ready_next');
-                const hasAway = Object.prototype.hasOwnProperty.call(n, 'away_ready_next');
-                if (!hasHome && !hasAway) return;
-                // Re-fetch instead of trusting partial payload — a single
-                // round trip is fine and guarantees we see both columns.
+            .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: `id=eq.${gameId}` }, () => {
+                // Re-fetch rather than read the payload: one small round
+                // trip that goes through the same reconcile as the poll.
                 fetchAndApply();
             })
             .subscribe();
 
         return () => { clearInterval(poll); ch.unsubscribe(); };
-    }, [gameId, myRole]);
+    }, [gameId, myRole, awaitingNextGame]);
 
     // Auto-advance when both players are ready for the next game in the series.
     // Hold the advance for 2.5s with a visible countdown so the game-over

@@ -38,8 +38,8 @@ vi.mock('../lib/supabase', () => {
     const channel: any = { on: () => channel, subscribe: () => channel, unsubscribe: vi.fn() };
     return {
         supabase: {
-            from: () => query,
-            channel: () => channel,
+            from: vi.fn(() => query),
+            channel: vi.fn(() => channel),
             removeChannel: vi.fn(),
         },
     };
@@ -65,6 +65,7 @@ vi.mock('../lib/series', async (importOriginal) => ({
 }));
 
 import GamePage from './GamePage';
+import { supabase } from '../lib/supabase';
 import { getGame } from '../lib/games';
 import { getSeries, ensureNextSeriesGame, syncSeriesWinsFromGames, finalizeSeriesGame } from '../lib/series';
 
@@ -171,6 +172,8 @@ beforeEach(() => {
     readyRow.away_ready_next = false;
     readyRow.failing = false;
     window.location.hash = '';
+    vi.mocked(supabase.from).mockClear();
+    vi.mocked(supabase.channel).mockClear();
     vi.mocked(getGame).mockReset();
     vi.mocked(getSeries).mockReset();
     vi.mocked(syncSeriesWinsFromGames).mockReset();
@@ -403,6 +406,35 @@ describe('GamePage socket lifecycle', () => {
         await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
 
         expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+});
+
+describe('GamePage ready-for-next-game sync', () => {
+    it('does not poll or subscribe to the game row while the game is being played', async () => {
+        const row = gameRow({ series_id: 's1', game_number: 1 });
+        vi.mocked(getSeries).mockResolvedValue(seriesRow());
+        vi.mocked(finalizeSeriesGame).mockResolvedValue(seriesRow({ home_wins: 1 }));
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { ws } = await mountInGame(row);
+
+        await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+        expect(supabase.from).not.toHaveBeenCalled();
+        expect(supabase.channel).not.toHaveBeenCalled();
+
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(3500); });
+        expect(supabase.from).toHaveBeenCalledWith('games');
+        expect(supabase.channel).toHaveBeenCalledTimes(1);
+    });
+
+    it('never starts for a standalone game', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const { ws } = await mountInGame(gameRow());
+        act(() => ws.receive({ type: 'game_state', state: finalState(), turn: 'home' }));
+        await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+
+        expect(supabase.from).not.toHaveBeenCalled();
+        expect(supabase.channel).not.toHaveBeenCalled();
     });
 });
 
