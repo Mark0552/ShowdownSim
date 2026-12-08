@@ -73,6 +73,23 @@
 
 .login-toggle:hover { color: var(--accent); }
 
+/* Touch screens never show the hover colour, so the secondary actions
+   carry an underline to read as links rather than helper text. */
+.login-link,
+.login-toggle {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* "Already have an account? Sign in": only the action is the link. */
+.login-toggle-split { text-decoration: none; }
+.login-toggle-split .login-link-strong {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.login-toggle-split:hover .login-link-strong { color: var(--accent); }
+
 .login-error {
     color: var(--error);
     font-size: 13px;
@@ -156,5 +173,9 @@
        page from jumping when the user taps Username / Password. */
     .login-card input { padding: 14px 14px; font-size: 16px; }
     .login-btn { padding: 14px; font-size: 16px; min-height: 48px; }
-    .login-toggle { padding: 12px 0; font-size: 14px; }
+    .login-toggle { padding: 12px 0; font-size: 14px; min-height: 44px; }
+    /* Forgot password / Create account / Resend code / Back to sign in:
+       thumb-sized, matching the toggle on the other views. */
+    .login-links { margin-top: 0; }
+    .login-link { font-size: 14px; padding: 12px 0; min-height: 44px; }
 }

@@ -304,8 +304,8 @@ export default function LoginPage({ onLogin }: Props) {
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Create Account'}
                         </button>
-                        <button type="button" className="login-toggle" onClick={() => switchView('signin')}>
-                            Already have an account? Sign in
+                        <button type="button" className="login-toggle login-toggle-split" onClick={() => switchView('signin')}>
+                            Already have an account? <span className="login-link-strong">Sign in</span>
                         </button>
                     </form>
                 )}
