@@ -113,6 +113,20 @@ describe('SimulationPage', () => {
         expect(document.querySelectorAll('.sim-table tbody tr')).toHaveLength(HITTERS.length);
     });
 
+    test('names each card by player, then the year / edition / number / team that tell same-name cards apart', async () => {
+        await runToResults();
+        const cells = [...document.querySelectorAll('td.sim-name-cell')];
+        const full = (h: RawHitter) => `${h.Name} ${h['Yr.']} ${h.Ed} ${h['#']} ${h.Team}`;
+        // Read as one line (the desktop layout) each cell is still the full card name.
+        expect(new Set(cells.map(td => td.textContent))).toEqual(new Set(HITTERS.map(full)));
+        // The phone layout puts the details on a second line: each part is its own element.
+        for (const td of cells) {
+            const h = HITTERS.find(x => full(x) === td.textContent)!;
+            expect(td.querySelector('.sim-card-player')!.textContent).toBe(h.Name);
+            expect(td.querySelector('.sim-card-details')!.textContent!.trim()).toBe(`${h['Yr.']} ${h.Ed} ${h['#']} ${h.Team}`);
+        }
+    });
+
     test('opens a card popup from a name cell and closes it from its own button', async () => {
         await runToResults();
         const nameCell = document.querySelector('td.sim-name-cell')!;
