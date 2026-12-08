@@ -147,12 +147,13 @@ export default function LoginPage({ onLogin }: Props) {
         }
     };
 
-    const handleResendOtp = async () => {
+    /** "Resend code" on either code screen: the sign-up code or the reset code. */
+    const handleResend = async (send: (email: string) => Promise<void>) => {
         setError('');
         setInfo('');
         setLoading(true);
         try {
-            await resendSignupOtp(email);
+            await send(email);
             setInfo('New code sent. Check your email.');
         } catch (err: any) {
             setError(err.message || 'Could not resend code.');
@@ -335,7 +336,7 @@ export default function LoginPage({ onLogin }: Props) {
                             {loading ? '...' : 'Verify & Sign In'}
                         </button>
                         <div className="login-links">
-                            <button type="button" className="login-link" onClick={handleResendOtp} disabled={loading}>
+                            <button type="button" className="login-link" onClick={() => handleResend(resendSignupOtp)} disabled={loading}>
                                 Resend code
                             </button>
                             <button type="button" className="login-link" onClick={() => {
@@ -414,9 +415,18 @@ export default function LoginPage({ onLogin }: Props) {
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Set New Password & Sign In'}
                         </button>
-                        <button type="button" className="login-toggle" onClick={() => switchView('signin')}>
-                            Back to sign in
-                        </button>
+                        <div className="login-links">
+                            {/* Once the code has been accepted it is spent and
+                                only the password is left, so no new code. */}
+                            {!recoveryVerified && (
+                                <button type="button" className="login-link" onClick={() => handleResend(resetPasswordForEmail)} disabled={loading}>
+                                    Resend code
+                                </button>
+                            )}
+                            <button type="button" className="login-link" onClick={() => switchView('signin')}>
+                                Back to sign in
+                            </button>
+                        </div>
                     </form>
                 )}
             </div>

@@ -84,6 +84,31 @@ describe('LoginPage password reset', () => {
         expect(verifyRecoveryOtp).toHaveBeenCalledTimes(2);
         expect(updatePassword).toHaveBeenCalledTimes(1);
     });
+
+    it('sends a new reset code from the new-password screen', async () => {
+        await reachNewPasswordScreen();
+
+        fireEvent.click(screen.getByText('Resend code'));
+
+        expect(await screen.findByText('New code sent. Check your email.')).toBeTruthy();
+        expect(resetPasswordForEmail).toHaveBeenCalledTimes(2);
+        expect(resetPasswordForEmail).toHaveBeenLastCalledWith('a@b.co');
+    });
+
+    it('stops offering a new code once the code has been accepted', async () => {
+        await reachNewPasswordScreen();
+        vi.mocked(verifyRecoveryOtp).mockResolvedValue({} as any);
+        vi.mocked(updatePassword).mockRejectedValue(new Error('New password should be different from the old password.'));
+
+        type('Verification code', '123456');
+        type('New password (min 8 characters)', 'oldpassword');
+        type('Confirm new password', 'oldpassword');
+        submit('Verification code');
+        await screen.findByText(/should be different from the old password/);
+
+        expect(screen.queryByText('Resend code')).toBeNull();
+        expect(screen.getByText('Back to sign in')).toBeTruthy();
+    });
 });
 
 describe('LoginPage messages that accompany a view change', () => {

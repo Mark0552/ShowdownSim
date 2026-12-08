@@ -112,6 +112,9 @@
     margin-top: 8px;
 }
 
+/* "Back to sign in" stays on the right when it is the only link. */
+.login-links > :last-child { margin-left: auto; }
+
 .login-link {
     background: none;
     border: none;
