@@ -58,6 +58,8 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
     const reconnectAttemptRef = useRef(0);
     const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const connDataRef = useRef<{ userId: string; role: PlayerRole } | null>(null);
+    /** pickIndex of the last draft state received; null until the first one. */
+    const lastPickIndexRef = useRef<number | null>(null);
 
     // The parent passes a new onPlayStart function on every render. Reading it
     // through a ref keeps connectWs, and so the socket effect below, from
@@ -110,8 +112,11 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
         //     arriving only when the id is not our own;
         //   - 'draft_ready_update' means the opponent readied up, which the
         //     server only accepts with both players present.
-        // State messages say nothing about presence: the server also sends
-        // them to a player who (re)joins alone.
+        // A state message by itself says nothing about presence (the server
+        // also sends the current state to a player who joins alone), but one
+        // that shows an action went through does: a pick counted since the
+        // last state we saw, or a lineup submission. Those keep a missed
+        // signal from leaving the page paused while the draft moves on.
         ws.onmessage = (event) => {
             if (!mountedRef.current) return;
             const msg = JSON.parse(event.data);
@@ -139,6 +144,10 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     if (!msg.ready?.[role]) sendAction({ type: 'READY_FOR_DRAFT' });
                     break;
                 case 'draft_state':
+                    if (lastPickIndexRef.current !== null && msg.state.pickIndex > lastPickIndexRef.current) {
+                        setOpponentDisconnected(false);
+                    }
+                    lastPickIndexRef.current = msg.state.pickIndex;
                     setDraftState(msg.state);
                     setTurn(msg.turn);
                     setNotice('');
@@ -154,6 +163,7 @@ export default function DraftPage({ gameId, onBack, onPlayStart }: Props) {
                     setNotice('');
                     break;
                 case 'set_lineup_update':
+                    setOpponentDisconnected(false);
                     setSettingLineup({
                         homeLineup: msg.state.homeLineup,
                         awayLineup: msg.state.awayLineup,

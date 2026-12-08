@@ -633,6 +633,20 @@ describe('connection', () => {
         expect(poolCard('Free Catcher')).toBeDisabled();
     });
 
+    test('a pick going through shows the opponent is there even if their arrival was missed', async () => {
+        const { socket } = await mountDraft();
+        socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
+        socket.receive({ type: 'draft_state', state: draftState({ pickIndex: 1 }), turn: 'away' });
+        await screen.findByText('AWAY IS PICKING');
+        expect(screen.getByText(/waiting for opponent to reconnect/)).toBeInTheDocument();
+
+        // No player_joined reached us, but the opponent's pick was accepted,
+        // which the server only does with both players connected.
+        socket.receive({ type: 'draft_state', state: draftState({ pickIndex: 3 }), turn: 'home' });
+        expect(screen.queryByText(/waiting for opponent to reconnect/)).not.toBeInTheDocument();
+        expect(poolCard('Free Catcher')).toBeEnabled();
+    });
+
     test('losing my own connection is shown, blocks picking, and clears on reconnect', async () => {
         const { socket } = await mountPicking();
         vi.useFakeTimers();
@@ -776,6 +790,17 @@ describe('set-lineup screen connection', () => {
         socket.drop();
         expect(screen.getByRole('status')).toHaveTextContent(/Connection lost/);
         expect(submit()).toBeDisabled();
+    });
+
+    test('a lineup submission going through shows the opponent is there', async () => {
+        const mounted = await mountDraft();
+        mounted.socket.receive({ type: 'joined', gameId: 'game-1', role: 'home', players: 1 });
+        mounted.socket.receive({ type: 'draft_complete', state: settingLineupState() });
+        await screen.findByText('Set Your Lineup');
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeDisabled();
+
+        mounted.socket.receive({ type: 'set_lineup_update', state: settingLineupState({ awaySubmitted: true }) });
+        expect(screen.getByRole('button', { name: 'SUBMIT LINEUP' })).toBeEnabled();
     });
 
     test('a rejected lineup shows the server message and keeps the edits', async () => {
