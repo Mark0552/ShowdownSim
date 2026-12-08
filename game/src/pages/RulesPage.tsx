@@ -145,7 +145,7 @@ export default function RulesPage({ onBack }: Props) {
             <div className="rules-container">
                 <div className="rules-stickytop" ref={stickyRef}>
                     <div className="rules-header">
-                        <button className="rules-back" onClick={onBack}>&larr; Menu</button>
+                        <button className="rules-back" onClick={onBack}>&larr; Back</button>
                         <h1>Showdown Rules</h1>
                         <div className="rules-header-spacer" />
                     </div>

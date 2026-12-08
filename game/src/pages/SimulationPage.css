@@ -9,20 +9,24 @@
     margin: 0 auto;
 }
 
+/* Back | title | empty column of the same flexible width, so the title
+   sits at the true centre whatever the Back button's width. */
 .sim-header {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     margin-bottom: 24px;
 }
 
 .sim-header h1 {
+    text-align: center;
     font-size: 24px;
     color: var(--accent);
     margin: 0;
 }
 
 .sim-back {
+    justify-self: start;
     background: none;
     border: 1px solid var(--border);
     color: var(--text-dim);
