@@ -129,10 +129,10 @@ describe('LoginPage messages that accompany a view change', () => {
         render(<LoginPage onLogin={vi.fn()} />);
         fireEvent.click(screen.getByText('Create account'));
         type('Email', 'new@player.co');
-        type('Username', 'newplayer');
+        type('Username (3-20 characters)', 'newplayer');
         type('Password (min 8 characters)', 'hunter222');
         type('Confirm password', 'hunter222');
-        submit('Username');
+        submit('Username (3-20 characters)');
 
         expect(await screen.findByText(/Account created\. Check your email/)).toBeTruthy();
     });
@@ -151,10 +151,10 @@ describe('LoginPage messages that accompany a view change', () => {
         render(<LoginPage onLogin={vi.fn()} />);
         fireEvent.click(screen.getByText('Create account'));
         type('Email', 'new@player.co');
-        type('Username', 'newplayer');
+        type('Username (3-20 characters)', 'newplayer');
         type('Password (min 8 characters)', 'hunter222');
         type('Confirm password', 'hunter222');
-        submit('Username');
+        submit('Username (3-20 characters)');
         await screen.findByText(/Account created/);
 
         type('Verification code', '111111');
@@ -194,7 +194,7 @@ describe('LoginPage handle fields on a phone keyboard', () => {
     it('does not capitalise or autocorrect a new username', () => {
         render(<LoginPage onLogin={vi.fn()} />);
         fireEvent.click(screen.getByText('Create account'));
-        expectTypedAsIs(screen.getByPlaceholderText('Username'));
+        expectTypedAsIs(screen.getByPlaceholderText('Username (3-20 characters)'));
     });
 });
 
@@ -251,14 +251,14 @@ describe('LoginPage marks the inputs an error is about', () => {
         render(<LoginPage onLogin={vi.fn()} />);
         fireEvent.click(screen.getByText('Create account'));
         type('Email', 'new@player.co');
-        type('Username', 'newplayer');
+        type('Username (3-20 characters)', 'newplayer');
         type('Password (min 8 characters)', 'hunter222');
         type('Confirm password', confirm);
     }
 
     it('marks the confirmation when the passwords differ', async () => {
         fillSignUp('hunter223');
-        submit('Username');
+        submit('Username (3-20 characters)');
 
         await screen.findByText('Passwords do not match.');
         expect(invalidInputs()).toEqual(['Confirm password']);
@@ -267,10 +267,10 @@ describe('LoginPage marks the inputs an error is about', () => {
     it('marks the username the server says is taken', async () => {
         vi.mocked(signUp).mockRejectedValue(Object.assign(new Error('That username is already taken. Try another.'), { field: 'username' }));
         fillSignUp();
-        submit('Username');
+        submit('Username (3-20 characters)');
 
         await screen.findByText(/already taken/);
-        expect(invalidInputs()).toEqual(['Username']);
+        expect(invalidInputs()).toEqual(['Username (3-20 characters)']);
     });
 
     it('marks only the empty sign-in field', async () => {
@@ -294,5 +294,15 @@ describe('LoginPage marks the inputs an error is about', () => {
         submit('Password');
         await screen.findByText(/Invalid login/);
         expect(invalidInputs()).toEqual([]);
+    });
+});
+
+describe('LoginPage field names', () => {
+    it('names every input for assistive tech, not only by placeholder', () => {
+        render(<LoginPage onLogin={vi.fn()} />);
+        fireEvent.click(screen.getByText('Create account'));
+
+        const named = ['Email', 'Username', 'Password', 'Confirm password'].map(name => screen.getByLabelText(name));
+        expect(named).toEqual(Array.from(document.querySelectorAll('input')));
     });
 });

@@ -51,7 +51,9 @@
 }
 .login-card input[aria-invalid="true"] { border-color: var(--error); }
 .login-card input[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.3); }
-.login-card input::placeholder { color: var(--text-muted); }
+/* Placeholders are the only field names on screen, so they need to be
+   readable: --text-dim is ~4.6:1 on the input, --text-muted was ~2.3:1. */
+.login-card input::placeholder { color: var(--text-dim); }
 
 .login-btn {
     padding: 12px;

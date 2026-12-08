@@ -267,6 +267,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="text"
                             placeholder="Email or username"
+                            aria-label="Email or username"
                             aria-invalid={invalid('identifier')}
                             value={identifier}
                             onChange={e => setIdentifier(e.target.value)}
@@ -280,6 +281,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Password"
+                            aria-label="Password"
                             aria-invalid={invalid('password')}
                             value={password}
                             onChange={e => setPassword(e.target.value)}
@@ -307,6 +309,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="email"
                             placeholder="Email"
+                            aria-label="Email"
                             aria-invalid={invalid('email')}
                             value={email}
                             onChange={e => setEmail(e.target.value)}
@@ -315,7 +318,8 @@ export default function LoginPage({ onLogin }: Props) {
                         />
                         <input
                             type="text"
-                            placeholder="Username"
+                            placeholder="Username (3-20 characters)"
+                            aria-label="Username"
                             aria-invalid={invalid('username')}
                             value={username}
                             onChange={e => setUsername(e.target.value)}
@@ -329,6 +333,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Password (min 8 characters)"
+                            aria-label="Password"
                             aria-invalid={invalid('password')}
                             value={password}
                             onChange={e => setPassword(e.target.value)}
@@ -339,6 +344,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Confirm password"
+                            aria-label="Confirm password"
                             aria-invalid={invalid('confirm')}
                             value={confirmPassword}
                             onChange={e => setConfirmPassword(e.target.value)}
@@ -369,6 +375,7 @@ export default function LoginPage({ onLogin }: Props) {
                             inputMode="numeric"
                             pattern="\d{6,10}"
                             placeholder="Verification code"
+                            aria-label="Verification code"
                             aria-invalid={invalid('code')}
                             value={otpCode}
                             onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
@@ -403,6 +410,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="email"
                             placeholder="Email"
+                            aria-label="Email"
                             aria-invalid={invalid('email')}
                             value={email}
                             onChange={e => setEmail(e.target.value)}
@@ -431,6 +439,7 @@ export default function LoginPage({ onLogin }: Props) {
                             inputMode="numeric"
                             pattern="\d{6,10}"
                             placeholder="Verification code"
+                            aria-label="Verification code"
                             aria-invalid={invalid('code')}
                             value={otpCode}
                             onChange={e => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 10))}
@@ -443,6 +452,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="New password (min 8 characters)"
+                            aria-label="New password"
                             aria-invalid={invalid('password')}
                             value={password}
                             onChange={e => setPassword(e.target.value)}
@@ -453,6 +463,7 @@ export default function LoginPage({ onLogin }: Props) {
                         <input
                             type="password"
                             placeholder="Confirm new password"
+                            aria-label="Confirm new password"
                             aria-invalid={invalid('confirm')}
                             value={confirmPassword}
                             onChange={e => setConfirmPassword(e.target.value)}
