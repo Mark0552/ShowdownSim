@@ -35,15 +35,17 @@
     transition: border-color 0.15s;
 }
 
+/* Empty slots: a dashed outline at full strength (see LineupBar.css). */
 .rp-card.empty {
-    opacity: 0.3;
     min-height: calc(var(--card-h) + 40px);
     justify-content: center;
+    background: transparent;
+    border: 2px dashed var(--border);
 }
 
-.rp-card.empty:hover { opacity: 1; border-color: var(--accent); }
-.rp-card.active { border-color: var(--accent); opacity: 1; background: var(--bg-hover); }
-.rp-card.drop-target { border-color: var(--success); opacity: 1; background: rgba(74, 222, 128, 0.1); }
+.rp-card.empty:hover { border-color: var(--accent); }
+.rp-card.active { border-color: var(--accent); border-style: solid; opacity: 1; background: var(--bg-hover); }
+.rp-card.drop-target { border-color: var(--success); border-style: solid; opacity: 1; background: rgba(74, 222, 128, 0.1); }
 .rp-card.filled:hover { border-color: var(--accent-dim); }
 .rp-card.filled { cursor: grab; }
 .rp-card.dragging { opacity: 0.3; }
@@ -76,9 +78,8 @@
 }
 
 .rp-card-empty {
-    font-size: 10px;
-    color: var(--text-muted);
-    font-style: italic;
+    font-size: 12px;
+    color: var(--text-dim);
 }
 
 /* Mobile-only controls — hidden on desktop where drag-and-drop covers
@@ -94,7 +95,7 @@
     .rp-card-name { font-size: 11px; }
     .rp-card-sub { font-size: 10px; }
     .rp-card.empty { min-height: calc(var(--card-h) + 50px); }
-    .rp-card-empty { font-size: 11px; }
+    .rp-card-empty { font-size: 12px; }
 
     /* Filled cards reserve space at the bottom for the mobile control bar. */
     .rp-card.filled { padding-bottom: 36px; }
