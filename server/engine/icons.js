@@ -2,6 +2,8 @@
  * Icon usage tracking helpers.
  */
 
+import { gIconEligible, normalizePosition } from './fielding.js';
+
 export const ICON_MAX_USES = { K: 1, G: 1, HR: 1, SB: 1, '20': Infinity, CY: Infinity, RP: 1, S: 1, V: 2 };
 
 export function canUseIcon(team, cardId, icon) {
@@ -26,23 +28,19 @@ export function findGPlayer(team) {
     return team.lineup.find(p => playerHasIcon(p, 'G') && canUseIcon(team, p.cardId, 'G'));
 }
 
-// Find ALL players on team with unused G icon (for player choice)
-// Phase 6: out-of-position players cannot use the G icon (gIconEligible check).
+// Find ALL fielders on team with an unused G icon (for player choice),
+// optionally only those at the given positions. A Gold Glove needs a glove
+// in the field at the player's own position: the DH has none, and a player
+// out of position cannot use his (gIconEligible, the same test the plays
+// apply when the icon is spent).
 export function findAllGPlayers(team, positionFilter) {
     return team.lineup
-        .filter(p => {
-            if (!playerHasIcon(p, 'G') || !canUseIcon(team, p.cardId, 'G')) return false;
-            if (positionFilter) {
-                const pos = (p.assignedPosition || '').replace(/-\d+$/, '');
-                if (!positionFilter.includes(pos)) return false;
-            }
-            // G only available when the player is on-card at their assigned position.
-            const slot = p.assignedPosition || '';
-            const onCard = (p.positions || []).some(cp => {
-                if (slot === 'LF-RF') return cp.position === 'LF' || cp.position === 'RF' || cp.position === 'LF-RF';
-                return cp.position === slot.replace(/-\d+$/, '');
-            });
-            return onCard;
+        .map(p => ({ player: p, position: normalizePosition(p.assignedPosition) }))
+        .filter(({ player, position }) => {
+            if (!position || position === 'DH' || position === 'bench') return false;
+            if (positionFilter && !positionFilter.includes(position)) return false;
+            if (!playerHasIcon(player, 'G') || !canUseIcon(team, player.cardId, 'G')) return false;
+            return gIconEligible(player, player.assignedPosition);
         })
-        .map(p => ({ cardId: p.cardId, name: p.name, position: (p.assignedPosition || '').replace(/-\d+$/, '') }));
+        .map(({ player, position }) => ({ cardId: player.cardId, name: player.name, position }));
 }
