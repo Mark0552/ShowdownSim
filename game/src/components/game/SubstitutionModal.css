@@ -133,6 +133,32 @@
 .sm-lineup-name { font-weight: 600; }
 .sm-lineup-pos { color: #d4a018; font-size: 11px; text-align: right; }
 
+/* A list row plus its card button (phone only). */
+.sm-row-wrap {
+    display: flex;
+    gap: 4px;
+}
+.sm-row-wrap > .sm-player-row,
+.sm-row-wrap > .sm-lineup-row {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+/* On desktop hovering a row shows its card; on the phone this button does. */
+.sm-row-info {
+    display: none;
+}
+.sm-row-info-icon {
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font: italic 700 13px Georgia, 'Times New Roman', serif;
+    line-height: 1;
+}
+
 /* Base buttons (pinch run) */
 .sm-base-buttons {
     display: flex;
@@ -252,6 +278,20 @@
     /* Thumb-sized rows (40px). */
     .sm-player-row { padding: 10px 12px; font-size: 12px; min-height: 40px; }
     .sm-lineup-row { padding: 10px 12px; font-size: 12px; min-height: 40px; }
+    .sm-row-info {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 40px;
+        min-height: 40px;
+        padding: 0;
+        background: #0a1628;
+        border: 1px solid #1f4068;
+        border-radius: 4px;
+        color: #8aade0;
+        cursor: pointer;
+    }
+    .sm-row-info:active { border-color: #d4a018; color: #d4a018; }
     .sm-base-btn { padding: 12px 8px; font-size: 13px; }
 
     /* One line, "IN Ortiz → OUT Matheny": the stacked IN / ↓ / OUT
