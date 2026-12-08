@@ -90,10 +90,15 @@
 }
 .login-toggle-split:hover .login-link-strong { color: var(--accent); }
 
+/* Errors get the same banner as info messages, so the more important
+   message is not the less visible one. Spacing comes from the form gap. */
 .login-error {
     color: var(--error);
     font-size: 13px;
     text-align: left;
+    padding: 10px 12px;
+    background: rgba(248, 113, 113, 0.1);
+    border-radius: 6px;
 }
 
 .login-info {
@@ -103,7 +108,6 @@
     padding: 10px 12px;
     background: rgba(74, 222, 128, 0.1);
     border-radius: 6px;
-    margin-bottom: 12px;
 }
 
 .login-links {

@@ -253,8 +253,8 @@ export default function LoginPage({ onLogin }: Props) {
                             required
                             autoComplete="current-password"
                         />
-                        {error && <div className="login-error">{error}</div>}
-                        {info && <div className="login-info">{info}</div>}
+                        {error && <div className="login-error" role="alert">{error}</div>}
+                        {info && <div className="login-info" role="status">{info}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Sign In'}
                         </button>
@@ -309,7 +309,7 @@ export default function LoginPage({ onLogin }: Props) {
                             minLength={8}
                             autoComplete="new-password"
                         />
-                        {error && <div className="login-error">{error}</div>}
+                        {error && <div className="login-error" role="alert">{error}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Create Account'}
                         </button>
@@ -338,8 +338,8 @@ export default function LoginPage({ onLogin }: Props) {
                             autoComplete="one-time-code"
                             maxLength={10}
                         />
-                        {error && <div className="login-error">{error}</div>}
-                        {info && <div className="login-info">{info}</div>}
+                        {error && <div className="login-error" role="alert">{error}</div>}
+                        {info && <div className="login-info" role="status">{info}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Verify & Sign In'}
                         </button>
@@ -370,7 +370,7 @@ export default function LoginPage({ onLogin }: Props) {
                             required
                             autoComplete="email"
                         />
-                        {error && <div className="login-error">{error}</div>}
+                        {error && <div className="login-error" role="alert">{error}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Send Reset Code'}
                         </button>
@@ -418,8 +418,8 @@ export default function LoginPage({ onLogin }: Props) {
                             minLength={8}
                             autoComplete="new-password"
                         />
-                        {error && <div className="login-error">{error}</div>}
-                        {info && <div className="login-info">{info}</div>}
+                        {error && <div className="login-error" role="alert">{error}</div>}
+                        {info && <div className="login-info" role="status">{info}</div>}
                         <button className="login-btn" type="submit" disabled={loading}>
                             {loading ? '...' : 'Set New Password & Sign In'}
                         </button>

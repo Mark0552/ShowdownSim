@@ -179,3 +179,25 @@ describe('LoginPage handle fields on a phone keyboard', () => {
         expectTypedAsIs(screen.getByPlaceholderText('Username'));
     });
 });
+
+describe('LoginPage message announcements', () => {
+    it('announces errors as alerts', async () => {
+        vi.mocked(signIn).mockRejectedValue(new Error('Invalid login. Check your email/username and password.'));
+        render(<LoginPage onLogin={vi.fn()} />);
+        type('Email or username', 'someone');
+        type('Password', 'wrong');
+        submit('Password');
+
+        expect((await screen.findByRole('alert')).textContent).toMatch(/Invalid login/);
+    });
+
+    it('announces confirmations as status messages', async () => {
+        vi.mocked(resetPasswordForEmail).mockResolvedValue(undefined);
+        render(<LoginPage onLogin={vi.fn()} />);
+        fireEvent.click(screen.getByText('Forgot password?'));
+        type('Email', 'a@b.co');
+        submit('Email');
+
+        expect((await screen.findByRole('status')).textContent).toMatch(/reset code is on its way/);
+    });
+});
