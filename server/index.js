@@ -1106,12 +1106,12 @@ function startPlayFromSubmittedLineups(room) {
 
 // Valid actions per game phase. The sender is always the side whoseTurn()
 // names for the phase, so each list holds only that side's actions:
-// pre_atbat belongs to the offence and therefore has no DEFENSIVE_SUB.
+// pre_atbat belongs to the offence and therefore has no defensive change.
 const VALID_ACTIONS = {
     'sp_roll':           ['ROLL_STARTERS'],
-    'defense_setup':     ['DEFENSE_SETUP_COMMIT', 'POSITION_SWAP'],
+    'defense_setup':     ['DEFENSE_SETUP_COMMIT'],
     'pre_atbat':         ['PINCH_HIT', 'PINCH_RUN', 'SKIP_SUB', 'USE_ICON', 'STEAL'],
-    'defense_sub':       ['PITCHING_CHANGE', 'DEFENSIVE_SUB', 'DEFENSE_SETUP_COMMIT', 'POSITION_SWAP', 'SKIP_SUB', 'USE_ICON', 'INTENTIONAL_WALK', 'ROLL_PITCH'],
+    'defense_sub':       ['PITCHING_CHANGE', 'DEFENSE_SETUP_COMMIT', 'SKIP_SUB', 'USE_ICON', 'INTENTIONAL_WALK', 'ROLL_PITCH'],
     'bunt_decision':     ['SAC_BUNT', 'SKIP_BUNT'],
     'pitch':             ['ROLL_PITCH', 'USE_ICON'],
     'swing':             ['ROLL_SWING'],
@@ -1197,26 +1197,18 @@ function handleAction(conn, msg) {
         console.log(`Ignored invalid action '${actionType}' for phase '${room.state.phase}' (likely race condition)`);
         return;
     }
-    // Two engine handlers take a card id from the message on trust. Here,
-    // where the sender is known, the card has to be the sender's own.
-    const ownTeam = playerRole === 'home' ? room.state.homeTeam : room.state.awayTeam;
     const iconsHere = USE_ICON_BY_PHASE[room.state.phase];
     if (actionType === 'USE_ICON' && iconsHere) {
         // A pre-pitch icon is spent by the sender's pitcher or one of their
         // batters, and that card must carry it. Usage is counted per card
         // id, so a made-up id would otherwise be a fresh icon every time.
+        // Here, where the sender is known, the card has to be their own.
+        const ownTeam = playerRole === 'home' ? room.state.homeTeam : room.state.awayTeam;
         const holder = [ownTeam?.pitcher, ...(ownTeam?.lineup || [])].find(p => p && p.cardId === action.cardId);
         if (!iconsHere.includes(action.icon) || !holder?.icons?.includes(action.icon)) {
             console.log(`Ignored USE_ICON '${String(action.icon)}' in phase '${room.state.phase}' (game ${room.gameId})`);
             return;
         }
-    }
-    // DEFENSIVE_SUB changes whichever team's bench holds the named card, so
-    // only the sender's own bench may be named: otherwise the defence could
-    // swap players in and out of the offence's lineup.
-    if (actionType === 'DEFENSIVE_SUB' && !ownTeam?.bench?.some(p => p.cardId === action.benchCardId)) {
-        console.log(`Ignored DEFENSIVE_SUB by ${playerRole} for a card not on their bench (game ${room.gameId})`);
-        return;
     }
 
     // Process the action (server rolls the dice). Engine handlers return a

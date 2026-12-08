@@ -6,11 +6,8 @@
 import { initializeGame, handleRollStarters } from './init.js';
 import { diceRolled } from './dice.js';
 import { handlePitch, handleSwing } from './phases/pitch.js';
-import {
-    handlePinchHit, handlePitchingChange, handleSkipSub,
-    handlePinchRun, handleDefensiveSub,
-} from './phases/substitutions.js';
-import { handleDefenseSetupCommit, handlePositionSwap } from './phases/defenseSetup.js';
+import { handlePinchHit, handlePitchingChange, handleSkipSub, handlePinchRun } from './phases/substitutions.js';
+import { handleDefenseSetupCommit } from './phases/defenseSetup.js';
 import { handleUseIcon, handleSkipIcons } from './phases/resultIcons.js';
 import { handleGbDecision } from './phases/groundball.js';
 import { handleSteal, handleStealSbDecision, handleStealTrailingDecision, handleStealGDecision } from './phases/steal.js';
@@ -63,9 +60,9 @@ function dispatch(state, action) {
         case 'PINCH_HIT':          return handlePinchHit(state, action);
         case 'PITCHING_CHANGE':    return handlePitchingChange(state, action);
         case 'PINCH_RUN':          return handlePinchRun(state, action);
-        case 'DEFENSIVE_SUB':      return handleDefensiveSub(state, action);
+        // Every defensive change (substitution, position swap, or both at
+        // once) is one DEFENSE_SETUP_COMMIT carrying the whole alignment.
         case 'DEFENSE_SETUP_COMMIT': return handleDefenseSetupCommit(state, action);
-        case 'POSITION_SWAP':      return handlePositionSwap(state, action);
         case 'USE_ICON':           return handleUseIcon(state, action);
         case 'GB_DECISION':        return handleGbDecision(state, action);
         case 'STEAL':              return handleSteal(state, action);

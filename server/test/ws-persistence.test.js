@@ -335,13 +335,18 @@ describe('acting with cards the sender does not hold', () => {
         return { ...game, state };
     }
 
-    test("the defence cannot substitute into the offence's lineup", async () => {
+    test('the single-step defensive actions of older clients change nothing', async () => {
+        // Defensive changes are one DEFENSE_SETUP_COMMIT. These two bypassed
+        // its rules, and DEFENSIVE_SUB once reached into the offence's lineup.
         const { home, away, state } = await seventhInningDefence();
         const batter = state.awayTeam.lineup[state.awayTeam.currentBatterIndex];
         home.action({ type: 'DEFENSIVE_SUB', position: batter.assignedPosition, benchCardId: state.awayTeam.bench[0].cardId });
+        home.action({ type: 'DEFENSIVE_SUB', position: 'DH', benchCardId: state.homeTeam.bench[0].cardId });
+        home.action({ type: 'POSITION_SWAP', slotA: '2B', slotB: 'SS' });
         await home.sync();
         await away.sync();
-        assert.equal(away.peek('game_state').length, 0, "the opponent's lineup is not the defence's to change");
+        assert.equal(away.peek('game_state').length, 0, 'no new state: neither lineup changed');
+        assert.equal(home.peek('error').length, 0);
         home.close();
         away.close();
     });

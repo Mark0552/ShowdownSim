@@ -67,7 +67,7 @@ test(`${SUB_GAMES} seeded random games with substitutions hold every engine and 
     }
 
     for (const kind of [
-        'PINCH_HIT', 'PINCH_RUN', 'PITCHING_CHANGE', 'DEFENSE_SETUP_COMMIT', 'DEFENSIVE_SUB', 'POSITION_SWAP',
+        'PINCH_HIT', 'PINCH_RUN', 'PITCHING_CHANGE', 'DEFENSE_SETUP_COMMIT',
         'forced defense setup', 'pinch hit for a runner', 'one-player defensive change', 'multi-player defensive change',
     ]) {
         assert.ok(seen[kind] > 0, `never played: ${kind}`);

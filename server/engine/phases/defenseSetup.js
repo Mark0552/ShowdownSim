@@ -225,33 +225,3 @@ export function handleDefenseSetupCommit(state, action) {
     }
     return newState;
 }
-
-/**
- * POSITION_SWAP { slotA, slotB } — swap the assignedPosition of two
- * players currently in the defending team's lineup. Valid in defense_sub
- * and defense_setup phases. No subs, no archives.
- */
-export function handlePositionSwap(state, action) {
-    if (state.phase !== 'defense_sub' && state.phase !== 'defense_setup') return state;
-    const defSide = defSideFromHalf(state.halfInning);
-    const team = { ...state[defSide] };
-    const lineup = [...(team.lineup || [])];
-    const a = lineup.findIndex(p => p.assignedPosition === action?.slotA);
-    const b = lineup.findIndex(p => p.assignedPosition === action?.slotB);
-    if (a === -1 || b === -1 || a === b) {
-        return { ...state, gameLog: [...state.gameLog, 'Position swap rejected'] };
-    }
-
-    const pa = placeAtSlot(lineup[a], lineup[b].assignedPosition);
-    const pb = placeAtSlot(lineup[b], lineup[a].assignedPosition);
-    lineup[a] = pa;
-    lineup[b] = pb;
-    team.lineup = lineup;
-    refreshDefense(team);
-
-    return {
-        ...state,
-        [defSide]: team,
-        gameLog: [...state.gameLog, `Defense swap: ${pa.name} ↔ ${pb.name}`],
-    };
-}

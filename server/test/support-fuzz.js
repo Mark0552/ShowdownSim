@@ -135,14 +135,6 @@ export function legalActionsWithSubs(state, rand, options = {}) {
 
     if (state.phase === 'defense_sub') {
         add({ type: 'DEFENSE_SETUP_COMMIT', alignment: solveAlignment(state, rand, rand() < 0.6) }, 0.3);
-        // The two older single-step actions the server still accepts.
-        const [slotA, slotB] = shuffled(rand, FIELD_SLOTS);
-        add({ type: 'POSITION_SWAP', slotA, slotB }, 0.08);
-        for (const sub of eligibleBench(state, field)) {
-            const action = { type: 'DEFENSIVE_SUB', benchCardId: sub.cardId, position: pick(rand, FIELD_SLOTS) };
-            if (rand() < 0.3) action.lineupSlot = Math.floor(rand() * 9);
-            add(action, 0.08);
-        }
     }
     return out;
 }
