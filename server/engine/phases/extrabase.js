@@ -135,6 +135,9 @@ export function handleExtraBaseThrow(state, action) {
     const defenseTotal = roll + ofFielding;
     // Defense must BEAT the target. Ties go to runner.
     const safe = !(defenseTotal > target.targetWithBonuses);
+    // Every line that reports this throw carries the die: the client counts
+    // a fielding roll by the d20(N) in the log.
+    const throwMath = `d20(${roll})+OF(${ofFielding})=${defenseTotal}`;
 
     const bases = { ...state.bases };
     const logs = [];
@@ -159,10 +162,10 @@ export function handleExtraBaseThrow(state, action) {
     if (safe) {
         if (target.toBase === 'home') {
             scored.push(target.runnerId);
-            logs.push(`${target.runnerName} scores! Spd ${target.targetWithBonuses} vs d20(${roll})+OF(${ofFielding})=${defenseTotal}`);
+            logs.push(`${target.runnerName} scores! Spd ${target.targetWithBonuses} vs ${throwMath}`);
         } else {
             bases[target.toBase] = runnerIdAtFromBase[target.fromBase];
-            logs.push(`${target.runnerName} advances to ${target.toBase}! Target ${target.targetWithBonuses} vs ${defenseTotal}`);
+            logs.push(`${target.runnerName} advances to ${target.toBase}! Target ${target.targetWithBonuses} vs ${throwMath}`);
         }
     } else {
         outs++;
@@ -171,9 +174,9 @@ export function handleExtraBaseThrow(state, action) {
         if (target.toBase === 'third' && otherHomeRunner) {
             // The home runner scores even if this out is the 3rd out
             scored.push(otherHomeRunner.runnerId);
-            logs.push(`${target.runnerName} thrown out at 3rd, but ${otherHomeRunner.runnerName}'s run still scores!`);
+            logs.push(`${target.runnerName} thrown out at 3rd, but ${otherHomeRunner.runnerName}'s run still scores! Target ${target.targetWithBonuses} vs ${throwMath}`);
         } else {
-            logs.push(`${target.runnerName} thrown out! Target ${target.targetWithBonuses} vs d20(${roll})+OF(${ofFielding})=${defenseTotal}`);
+            logs.push(`${target.runnerName} thrown out! Target ${target.targetWithBonuses} vs ${throwMath}`);
         }
         // Target's from-base was already cleared by the pre-clear above.
     }

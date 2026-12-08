@@ -62,6 +62,41 @@ test('on a fly-ball tag-up the runner on 2nd cannot go unless the runner on 3rd 
     assert.equal(state.bases.third, trail.cardId);
 });
 
+test('every outcome of a throw logs the die and the fielding it was added to', () => {
+    // The Dice Rolls overlay counts a throw by the d20(N) in its log line.
+    const throwLine = (state, before) => state.gameLog.slice(before).filter(line => /d20\(\d+\)\+OF\(-?\d+\)=-?\d+/.test(line));
+    const outfield = (state) => state.homeTeam.totalOutfieldFielding;
+
+    // Safe at 3rd.
+    {
+        const { offer, trail, lead } = singleWithTwoOn();
+        const sent = act(offer, { type: 'SEND_RUNNERS', runnerIds: [lead.cardId, trail.cardId] });
+        const after = act(sent, { type: 'EXTRA_BASE_THROW', runnerId: trail.cardId }, [1]);
+        assert.equal(after.bases.third, trail.cardId);
+        assert.deepEqual(throwLine(after, sent.gameLog.length),
+            [`${trail.name} advances to third! Target ${trail.speed} vs d20(1)+OF(${outfield(sent)})=${1 + outfield(sent)}`]);
+    }
+    // Out at 3rd while the runner ahead of him scores.
+    {
+        const { offer, trail, lead } = singleWithTwoOn();
+        let sent = act(offer, { type: 'SEND_RUNNERS', runnerIds: [lead.cardId, trail.cardId] });
+        sent = { ...sent, extraBaseEligible: sent.extraBaseEligible.map(e => (e.runnerId === trail.cardId ? { ...e, targetWithBonuses: 1 } : e)) };
+        const after = act(sent, { type: 'EXTRA_BASE_THROW', runnerId: trail.cardId }, [20]);
+        assert.equal(after.outs, 1);
+        assert.equal(after.score.away, 1);
+        assert.deepEqual(throwLine(after, sent.gameLog.length),
+            [`${trail.name} thrown out at 3rd, but ${lead.name}'s run still scores! Target 1 vs d20(20)+OF(${outfield(sent)})=${20 + outfield(sent)}`]);
+    }
+    // Safe at home and out at home already carried it.
+    for (const [roll, target] of [[1, 99], [20, 1]]) {
+        const { offer, lead } = singleWithTwoOn();
+        let sent = act(offer, { type: 'SEND_RUNNERS', runnerIds: [lead.cardId] });
+        sent = { ...sent, extraBaseEligible: sent.extraBaseEligible.map(e => ({ ...e, targetWithBonuses: target })) };
+        const after = act(sent, { type: 'EXTRA_BASE_THROW', runnerId: lead.cardId }, [roll]);
+        assert.equal(throwLine(after, sent.gameLog.length).length, 1);
+    }
+});
+
 test('an extra-base throw is logged once', () => {
     const start = withRunners(plainGame(), { second: 5 });
     const runner = batterAt(start, 5);
