@@ -333,7 +333,12 @@ export function subscribeToGame(
             schema: 'public',
             table: 'games',
             filter: `id=eq.${gameId}`,
-        }, () => {
+        }, (payload) => {
+            // Realtime cannot be relied on to apply a row filter to DELETE
+            // events, so check the id the event carries (the old record
+            // always has the primary key). Otherwise a game deleted by
+            // anyone, anywhere, could be taken for this one.
+            if ((payload.old as { id?: string } | null)?.id !== gameId) return;
             onDelete();
         });
     }
