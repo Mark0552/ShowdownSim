@@ -836,16 +836,10 @@ export default function GamePage({ gameId, onBack }: Props) {
                     NEXT GAME IN {advanceCountdown}…
                 </div>
             )}
+            {/* Placement (bottom right on desktop, top centre on a phone)
+                lives in GamePage.css (.game-notice). */}
             {toast && (
-                <div style={{
-                    position: 'fixed', bottom: 16, right: 16, zIndex: 3000,
-                    background: toast.kind === 'ok' ? 'rgba(34,197,94,0.95)' : 'rgba(239,68,68,0.95)',
-                    color: '#fff', padding: '10px 16px', borderRadius: 6,
-                    fontFamily: 'Arial, sans-serif', fontSize: 13, fontWeight: 600,
-                    boxShadow: '0 6px 16px rgba(0,0,0,0.5)',
-                    // It sits over the action bar on phones: never swallow a tap.
-                    maxWidth: 'calc(100vw - 32px)', pointerEvents: 'none',
-                }}>
+                <div className={`game-notice ${toast.kind}`}>
                     {toast.text}
                 </div>
             )}

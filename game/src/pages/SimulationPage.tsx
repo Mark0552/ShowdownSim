@@ -61,6 +61,25 @@ function ColumnGuide({ columns }: { columns: { key: string; label: string; desc?
     );
 }
 
+/** "Alex Rodriguez '04 UL 104 Yankees" -> the player, then the year /
+ *  edition / number / team that tell same-name cards apart. */
+function splitCardName(full: string): [string, string] {
+    const m = /^(.+?)\s+('\d{2}\s.+)$/.exec(full);
+    return m ? [m[1], m[2]] : [full, ''];
+}
+
+/** One line on a wide screen; on a phone the details drop to a smaller
+ *  second line, so the pinned column stays narrow without cutting them. */
+function CardName({ full }: { full: string }) {
+    const [player, details] = splitCardName(full);
+    return (
+        <>
+            <span className="sim-card-player">{player}</span>
+            {details && <span className="sim-card-details"> {details}</span>}
+        </>
+    );
+}
+
 function formatCell(val: unknown, decimals?: number): string {
     if (val === null || val === undefined) return '';
     if (typeof val === 'number') return decimals !== undefined ? val.toFixed(decimals) : String(val);
@@ -447,7 +466,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 onMouseLeave={isName ? leaveNameCell : undefined}
                                                                 onClick={isName ? () => openPopupNow(hitterFinalToCard(p)) : undefined}
                                                             >
-                                                                {formatCell(val, c.decimals)}
+                                                                {isName ? <CardName full={p.name} /> : formatCell(val, c.decimals)}
                                                             </td>
                                                         );
                                                     })}
@@ -501,7 +520,7 @@ export default function SimulationPage({ onBack }: Props) {
                                                                 onMouseLeave={isName ? leaveNameCell : undefined}
                                                                 onClick={isName ? () => openPopupNow(pitcherFinalToCard(p)) : undefined}
                                                             >
-                                                                {formatCell(val, c.decimals)}
+                                                                {isName ? <CardName full={p.name} /> : formatCell(val, c.decimals)}
                                                             </td>
                                                         );
                                                     })}

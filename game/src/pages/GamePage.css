@@ -83,3 +83,47 @@
     letter-spacing: 1px;
     cursor: pointer;
 }
+
+/* Status toasts: "Stats saved", a refused action, a next game that could
+   not start. They sit over the board, so they never swallow a tap. On the
+   desktop board, bottom right over the log footer. */
+.game-notice {
+    position: fixed;
+    bottom: 16px;
+    right: 16px;
+    z-index: 3000;
+    max-width: calc(100vw - 32px);
+    box-sizing: border-box;
+    padding: 10px 16px;
+    border-radius: 6px;
+    color: #fff;
+    font-family: Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
+.game-notice.ok { background: rgba(34, 197, 94, 0.95); }
+.game-notice.err { background: rgba(239, 68, 68, 0.95); }
+
+@media (max-width: 899px) {
+    /* On a phone the bottom of the screen is the action bar: at the end of
+       a game the toast sat on EXIT TO LOBBY and hid its label (for good,
+       when the stats failed to save, as that toast stays up). Top centre
+       instead, over the scoreboard, whose final score the game-over card
+       repeats; the play toasts run below the scoreboard, so the two do not
+       meet. */
+    .game-notice {
+        top: max(8px, env(safe-area-inset-top));
+        bottom: auto;
+        right: auto;
+        left: 50%;
+        transform: translateX(-50%);
+        width: max-content;
+        text-align: center;
+    }
+    /* Below the connection banner while that is up, not over it. */
+    .game-conn-banner ~ .game-notice {
+        top: calc(max(8px, env(safe-area-inset-top)) + 56px);
+    }
+}

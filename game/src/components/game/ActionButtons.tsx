@@ -1,4 +1,4 @@
-import { Children } from 'react';
+import { Children, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import type {
     GameState, GameAction, TeamState, BaseState, ExtraBaseCandidate, GPlayerOption, GbChoice,
     StealAttempt, StealThrowTarget,
@@ -109,6 +109,83 @@ function MainGrid({ children }: { children: React.ReactNode }) {
     return (
         <div className="gb-m-actions-main" data-count={String(filtered.length)}>
             {filtered}
+        </div>
+    );
+}
+
+/** Options of a band that lie out of its view, above and below. */
+interface HiddenOptions { above: number; below: number }
+
+/** Count the band's options that are not fully in view. 1px of slack keeps
+ *  sub-pixel layout from counting a visible option as cut off. */
+function hiddenOptions(list: HTMLElement): HiddenOptions {
+    const view = list.getBoundingClientRect();
+    let above = 0, below = 0;
+    for (const option of Array.from(list.children)) {
+        const r = option.getBoundingClientRect();
+        if (r.bottom > view.bottom + 1) below++;
+        else if (r.top < view.top - 1) above++;
+    }
+    return { above, below };
+}
+
+/**
+ * The "USE G ..." band under the main buttons. In a short bar (a Safari tab)
+ * it has room for one option and the rest scroll, which on its own gave no
+ * sign that another G play existed. While any option is out of view a narrow
+ * "+N" button sits beside the list: it counts the options below (or, once
+ * scrolled to the end, above) and scrolls the next one in. The list keeps
+ * the full height of the band, so the main buttons above never move.
+ */
+function SubBand({ children }: { children: React.ReactNode }) {
+    const listRef = useRef<HTMLDivElement>(null);
+    const [hidden, setHidden] = useState<HiddenOptions>({ above: 0, below: 0 });
+
+    const measure = useCallback(() => {
+        const list = listRef.current;
+        if (!list) return;
+        const next = hiddenOptions(list);
+        setHidden(prev => (prev.above === next.above && prev.below === next.below ? prev : next));
+    }, []);
+
+    // After every render (the options change with the phase), and whenever
+    // the band itself is resized (rotation, toolbars showing or hiding).
+    useLayoutEffect(measure);
+    useLayoutEffect(() => {
+        const list = listRef.current;
+        if (!list || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(list);
+        return () => observer.disconnect();
+    }, [measure]);
+
+    const showMore = () => {
+        const list = listRef.current;
+        if (!list) return;
+        const view = list.getBoundingClientRect();
+        let top = 0;
+        if (hidden.below > 0) {
+            // Bring the first option that is cut off fully into view.
+            const nextOption = Array.from(list.children).find(o => o.getBoundingClientRect().bottom > view.bottom + 1);
+            if (nextOption) top = list.scrollTop + nextOption.getBoundingClientRect().bottom - view.bottom;
+        }
+        if (typeof list.scrollTo === 'function') list.scrollTo({ top, behavior: 'smooth' });
+        else list.scrollTop = top;
+    };
+
+    const count = hidden.below || hidden.above;
+    return (
+        <div className="gb-m-actions-sub">
+            <div className="gb-m-actions-sub-list" ref={listRef} onScroll={measure}>
+                {children}
+            </div>
+            {count > 0 && (
+                <button type="button" className="gb-m-actions-more" onClick={showMore}
+                    aria-label={`Show ${count} more G option${count === 1 ? '' : 's'}`}>
+                    <span className="gb-m-actions-more-count">+{count}</span>
+                    <span className="gb-m-actions-more-dir">MORE {hidden.below > 0 ? '▾' : '▴'}</span>
+                </button>
+            )}
         </div>
     );
 }
@@ -521,13 +598,13 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             ))}
                         </MainGrid>
                         {gPlayers.length > 0 && (
-                            <div className="gb-m-actions-sub">
+                            <SubBand>
                                 {btns.filter(b => b.needsRoll).map((b, bi) => gPlayers.map((gp, gi) => (
                                     <MobileBtn key={`gbg-${bi}-${gi}`} label={`USE G: ${gp.name}`}
                                         sub={`(${gp.position}) ${b.useHoldRoll ? holdRollVsG : rollVsG} → ${b.label}`} color="blue"
                                         onClick={() => onAction({ type: 'GB_DECISION', choice: b.choice, goldGloveCardId: gp.cardId })}/>
                                 )))}
-                            </div>
+                            </SubBand>
                         )}
                     </div>
                 );
@@ -599,7 +676,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             })}
                         </MainGrid>
                         {hasG && (
-                            <div className="gb-m-actions-sub">
+                            <SubBand>
                                 {targets.map((t, i) => {
                                     const def = `d20+Arm(${arm}+10)${t.throwBonus ? `+${t.throwBonus}(${t.toBase})` : ''} vs Spd ${t.runnerSpeed}`;
                                     return (
@@ -608,7 +685,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                             onClick={() => onAction({ type: 'STEAL_G_DECISION', targetRunnerId: t.runnerId, goldGloveCardId: catchers[0].cardId })}/>
                                     );
                                 })}
-                            </div>
+                            </SubBand>
                         )}
                     </div>
                 );
@@ -635,7 +712,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                             })}
                         </MainGrid>
                         {gPlayers.length > 0 && (
-                            <div className="gb-m-actions-sub">
+                            <SubBand>
                                 {/* One per runner × G outfielder: each says which
                                     runner the throw goes after, as the ground-ball
                                     G buttons name their play. */}
@@ -647,7 +724,7 @@ export default function ActionButtons({ state, myRole, isMyTurn, onAction, batti
                                             onClick={() => onAction({ type: 'EXTRA_BASE_THROW', runnerId: r.runnerId, goldGloveCardId: gp.cardId })}/>
                                     );
                                 }))}
-                            </div>
+                            </SubBand>
                         )}
                     </div>
                 );

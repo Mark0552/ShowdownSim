@@ -449,8 +449,10 @@
     .sim-table-wrap { max-height: 60vh; background: var(--bg-primary); }
 
     /* The Name column stays put while the numbers scroll sideways under
-       it (Val slides beneath it); long names end in an ellipsis (a tap
-       shows the card). */
+       it (Val slides beneath it). Year / edition / number / team drop to
+       a smaller second line, so same-name cards (two '04 A-Rods) stay
+       told apart in a narrow column: the longest ("'05 UL 148
+       Diamondbacks", 23 characters at 10px) fits in 150px. */
     .sim-table th:nth-child(2) {
         left: 0;
         z-index: 2;
@@ -459,8 +461,19 @@
         position: sticky;
         left: 0;
         z-index: 1;
-        max-width: 140px;
+        max-width: 150px;
         background: var(--bg-primary);
+    }
+    .sim-card-player,
+    .sim-card-details {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .sim-card-details {
+        font-size: 10px;
+        font-weight: normal;
+        color: var(--text-dim);
     }
     .sim-legend summary { min-height: 40px; display: flex; align-items: center; }
     .sim-legend summary::before { content: '\25B8'; margin-right: 6px; }

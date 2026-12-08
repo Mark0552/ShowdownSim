@@ -67,6 +67,22 @@ describe('PricingPage', { timeout: 30_000 }, () => {
         expect(sorted()).toEqual([['Actual ▼', 'descending']]);
     });
 
+    test('names each card by player, then the year / edition / number / team that tell same-name cards apart', async () => {
+        render(<PricingPage onBack={() => {}} />);
+        await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });
+        fireEvent.change(screen.getByPlaceholderText(/Filter by name/), { target: { value: 'alex rodriguez' } });
+        const cells = [...document.querySelectorAll('td.name-cell')];
+        const arods = HITTERS.filter(h => h.Name === 'Alex Rodriguez');
+        expect(cells).toHaveLength(arods.length);
+        // The phone layout puts the details on a second line: each part is its own element.
+        expect(new Set(cells.map(td => td.querySelector('.pricing-card-player')!.textContent))).toEqual(new Set(['Alex Rodriguez']));
+        const details = cells.map(td => td.querySelector('.pricing-card-details')!.textContent!.trim());
+        expect(new Set(details).size).toBe(arods.length);
+        expect(details).toContain(`'04 UL 104 Yankees`);
+        // Read as one line (the desktop layout) the cell is the full card name.
+        expect(cells.map(td => td.textContent)).toContain(`Alex Rodriguez '04 UL 104 Yankees`);
+    });
+
     test('opens the card popup at once on a tap of the name cell', async () => {
         render(<PricingPage onBack={() => {}} />);
         await screen.findByRole('button', { name: `Hitters (${HITTERS.length})` });

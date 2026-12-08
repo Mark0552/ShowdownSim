@@ -328,7 +328,9 @@
     .pricing-table-wrap { max-height: 60vh; background: var(--bg-primary); }
 
     /* The Name column stays put while the numbers scroll sideways under
-       it; long names end in an ellipsis (a tap shows the card). */
+       it. Year / edition / number / team drop to a smaller second line,
+       so same-name cards (three '04 A-Rods) stay told apart while the
+       column keeps to 140px: at 9px the longest one fits. */
     .pricing-table th:first-child {
         left: 0;
         z-index: 2;
@@ -339,6 +341,17 @@
         z-index: 1;
         max-width: 140px;
         background: var(--bg-primary);
+    }
+    .pricing-card-player,
+    .pricing-card-details {
+        display: block;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .pricing-card-details {
+        font-size: 9px;
+        font-weight: normal;
+        color: var(--text-dim);
     }
     .pricing-table { font-size: 10px; }
     .pricing-table th { padding: 5px 6px; font-size: 9px; }

@@ -110,34 +110,42 @@ describe('full game log scrolling', () => {
     const lines = (n: number) => Array.from({ length: n }, (_, i) => `Derek Jeter vs Pitcher ${i}`);
     const body = (container: HTMLElement) => container.querySelector('.overlay-panel-body') as HTMLElement;
 
-    it('opens at the latest entry', () => {
-        const { container } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+    it('opens a finished game\'s log (the stats page) at the first line, and leaves it there', () => {
+        const { container, rerender } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+        expect(body(container).scrollTop).toBe(0);
+        contentHeight = 1100;
+        rerender(<GameLogOverlay gameLog={lines(88)} onClose={vi.fn()} />);
+        expect(body(container).scrollTop).toBe(0);
+    });
+
+    it('opens the live log at the latest entry', () => {
+        const { container } = render(<GameLogOverlay follow gameLog={lines(80)} onClose={vi.fn()} />);
         expect(body(container).scrollTop).toBe(CONTENT);
     });
 
     it('follows new entries while the view is at the bottom', () => {
-        const { container, rerender } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+        const { container, rerender } = render(<GameLogOverlay follow gameLog={lines(80)} onClose={vi.fn()} />);
         fireEvent.scroll(body(container));
 
         contentHeight = 1100;
-        rerender(<GameLogOverlay gameLog={lines(88)} onClose={vi.fn()} />);
+        rerender(<GameLogOverlay follow gameLog={lines(88)} onClose={vi.fn()} />);
         expect(body(container).scrollTop).toBe(1100);
     });
 
     it('stays put when the user has scrolled back through the game', () => {
-        const { container, rerender } = render(<GameLogOverlay gameLog={lines(80)} onClose={vi.fn()} />);
+        const { container, rerender } = render(<GameLogOverlay follow gameLog={lines(80)} onClose={vi.fn()} />);
         body(container).scrollTop = 300;
         fireEvent.scroll(body(container));
 
         contentHeight = 1100;
-        rerender(<GameLogOverlay gameLog={lines(88)} onClose={vi.fn()} />);
+        rerender(<GameLogOverlay follow gameLog={lines(88)} onClose={vi.fn()} />);
         expect(body(container).scrollTop).toBe(300);
 
         // Scrolling back down to the end resumes following.
         body(container).scrollTop = 1100 - VIEWPORT;
         fireEvent.scroll(body(container));
         contentHeight = 1200;
-        rerender(<GameLogOverlay gameLog={lines(96)} onClose={vi.fn()} />);
+        rerender(<GameLogOverlay follow gameLog={lines(96)} onClose={vi.fn()} />);
         expect(body(container).scrollTop).toBe(1200);
     });
 });
