@@ -74,6 +74,31 @@ interface Props {
  *  first-to-third run has finished) would keep playing the old path. */
 const runnerAnimKey = (anim: RunnerMovement) => `ra-${anim.cardId}-${anim.fromBase}-${anim.toBase}`;
 
+/** Where a runner card sits `elapsedMs` into its animation along
+ *  `positions` (one waypoint per base, at least two). Each segment eases in
+ *  and out on its own.
+ *
+ *  `elapsedMs` can be negative: the first requestAnimationFrame timestamp
+ *  is the frame's start time, which may predate the performance.now() taken
+ *  when the animation began. That has to read as "not started yet" — an
+ *  unclamped negative progress indexes positions[-1] and throws, which kills
+ *  the animation loop and leaves the card frozen at its first base. */
+export function runnerPathPoint(
+    positions: { x: number; y: number }[], elapsedMs: number, totalMs: number,
+): { point: { x: number; y: number }; progress: number } {
+    const totalSegs = positions.length - 1;
+    const progress = Math.min(Math.max(elapsedMs / totalMs, 0), 1);
+    const segFloat = progress * totalSegs;
+    const segIdx = Math.min(Math.floor(segFloat), totalSegs - 1);
+    const segProgress = segFloat - segIdx;
+    const eased = segProgress < 0.5
+        ? 2 * segProgress * segProgress
+        : 1 - Math.pow(-2 * segProgress + 2, 2) / 2;
+    const p0 = positions[segIdx];
+    const p1 = positions[segIdx + 1];
+    return { point: { x: p0.x + (p1.x - p0.x) * eased, y: p0.y + (p1.y - p0.y) * eased }, progress };
+}
+
 /** Animated runner card — pure SVG with requestAnimationFrame interpolation */
 function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
     anim: RunnerMovement; baseCoords: Record<string, { x: number; y: number }>; baseAnimMs: number;
@@ -113,22 +138,8 @@ function RunnerAnimOverlay({ anim, baseCoords, baseAnimMs }: {
         let raf: number;
 
         const tick = (now: number) => {
-            const elapsed = now - startTime;
-            const progress = Math.min(elapsed / totalDur, 1);
-
-            // Find which segment we're in and how far along it
-            const segFloat = progress * totalSegs;
-            const segIdx = Math.min(Math.floor(segFloat), totalSegs - 1);
-            const segProgress = segFloat - segIdx;
-
-            // Ease in-out per segment
-            const eased = segProgress < 0.5
-                ? 2 * segProgress * segProgress
-                : 1 - Math.pow(-2 * segProgress + 2, 2) / 2;
-
-            const p0 = positions[segIdx];
-            const p1 = positions[segIdx + 1];
-            setPos({ x: p0.x + (p1.x - p0.x) * eased, y: p0.y + (p1.y - p0.y) * eased });
+            const { point, progress } = runnerPathPoint(positions, now - startTime, totalDur);
+            setPos(point);
 
             // Out animations fade out on last 30% (visual feedback for the throw).
             // Scoring runners disappear instantly when they touch home — no fade.

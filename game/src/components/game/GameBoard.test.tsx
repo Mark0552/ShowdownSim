@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, act, fireEvent } from '@testing-library/react';
 import type { DpResult, GameState, PlayerSlot, TeamState } from '../../engine/gameEngine';
-import GameBoard, { describeRoll, resolveRollType } from './GameBoard';
+import GameBoard, { describeRoll, resolveRollType, runnerPathPoint } from './GameBoard';
 import { playSound } from '../../lib/sounds';
 import { BASE_COORDS } from './Diamond';
 
@@ -415,6 +415,22 @@ describe('log overlays during a roll', () => {
             expect(shown()).toContain('20');
         },
     );
+});
+
+describe('runnerPathPoint', () => {
+    const path = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+
+    it('holds the first base for a frame stamped before the animation began', () => {
+        // The first requestAnimationFrame timestamp can predate the
+        // performance.now() taken when the animation started.
+        expect(runnerPathPoint(path, -8, 1000)).toEqual({ point: { x: 0, y: 0 }, progress: 0 });
+    });
+
+    it('walks the waypoints and stops on the last one', () => {
+        expect(runnerPathPoint(path, 500, 1000).point).toEqual({ x: 100, y: 0 });
+        expect(runnerPathPoint(path, 1000, 1000)).toEqual({ point: { x: 100, y: 100 }, progress: 1 });
+        expect(runnerPathPoint(path, 1400, 1000).point).toEqual({ x: 100, y: 100 });
+    });
 });
 
 describe('runner animation overlay', () => {
