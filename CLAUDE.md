@@ -281,7 +281,7 @@ Images are 251x350px JPEGs from TCDB. Referenced via `imagePath` field on each c
 - Builds the game with Vite, copies simulation data + card images, deploys to GitHub Pages
 - Vite base path: `/ShowdownSim/`
 - Live at: `https://mark0552.github.io/ShowdownSim/`
-- The game server deploys to Railway separately (`server/railway.json`, `server/Dockerfile`, healthcheck `/health`); it needs `SUPABASE_SERVICE_KEY` set.
+- The game server deploys to Railway separately (`server/railway.json`, `server/Dockerfile`, healthcheck `/health`); it needs `SUPABASE_SERVICE_KEY` set. Railway project "Showdown", service "ShowdownSim", environment production, root directory `/server`, deploys from main. Railway is retiring `railway.json` (config as code), so the service's own settings hold the same values (Dockerfile `Dockerfile`, start `node index.js`, healthcheck `/health`, restart on failure up to 10 times) plus 10s draining, which covers the server's 8s save flush. A deploy setting changed in one place must be changed in the other, or moved to Railway's Infrastructure as Code.
 
 ## Known Issues / TODO
 
@@ -298,7 +298,7 @@ Images are 251x350px JPEGs from TCDB. Referenced via `imagePath` field on each c
 - A submitted draft lineup is kept off the opponent's socket but saved to `games.state`, which both participants can select before both have submitted.
 - `index.html` lacks `viewport-fit=cover`, so safe-area insets are not applied.
 - Four migrations are written but not applied; run them by hand in the Supabase SQL editor. On the live project, in this order: `game/supabase-migration-drop-legacy-usernames.sql`, `game/supabase-migration-stats-columns.sql`, then `game/supabase-migration-guard-game-writes.sql` (read its header first; the server must be using the service-role key). `game/supabase-migration-baseline.sql` is only for a new project: run it, then the guard migration.
-- On shutdown the server flushes saves for up to 8s; Railway's draining period is not set in `server/railway.json`, so confirm the host waits that long before SIGKILL.
+- `server/railway.json` stops being read when Railway retires config as code (reported as 2026-12-01, later as 2027-01-01). The service settings were set to match it on 2026-12-17 (see Deployment); after the cutoff, delete the file or replace it with Railway's Infrastructure as Code.
 
 ## Desired Features
 
