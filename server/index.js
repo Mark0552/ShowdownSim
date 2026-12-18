@@ -51,7 +51,7 @@
  *
  * Environment: PORT, SUPABASE_URL, SUPABASE_SERVICE_KEY (required when
  * NODE_ENV=production), and the tuning knobs ROOM_IDLE_MS, WS_HEARTBEAT_MS,
- * WS_MAX_MESSAGES_PER_SECOND and DB_TIMEOUT_MS.
+ * WS_MAX_MESSAGES_PER_SECOND, DB_TIMEOUT_MS and SUPABASE_KEEPALIVE_MS.
  */
 
 import express from 'express';
@@ -105,6 +105,36 @@ if (!supabase && process.env.NODE_ENV === 'production') {
 
 // Per-request limit on Supabase calls; fetch has no timeout of its own.
 const DB_TIMEOUT_MS = Number(process.env.DB_TIMEOUT_MS) || 8000;
+
+// Supabase's free plan pauses a project after a week of low activity (its
+// guide: "a few user requests to the database each day"), and a paused
+// project stays down until someone restores it by hand; in December 2026 the
+// first restore failed. The server only touches the database while games are
+// played, so a quiet week was enough. It runs around the clock, so it reads
+// one row at start-up and then on this interval.
+// SUPABASE_KEEPALIVE_MS is a whole number of milliseconds. 0 turns the
+// keep-alive off. Any other value under DB_KEEPALIVE_MIN_MS, or anything that
+// is not a whole number, falls back to the default with a warning: a typo
+// such as 12 (meant as hours) would otherwise read every 12 ms. setInterval
+// cannot wait longer than 2^31-1 ms, so larger values are capped there.
+const DB_KEEPALIVE_DEFAULT_MS = 60 * 60 * 1000;
+const DB_KEEPALIVE_MIN_MS = 1000;
+const DB_KEEPALIVE_MS = (() => {
+    const raw = (process.env.SUPABASE_KEEPALIVE_MS ?? '').trim();
+    if (raw === '') return DB_KEEPALIVE_DEFAULT_MS;
+    const value = /^\d+$/.test(raw) ? Number(raw) : NaN;
+    if (value === 0) return 0;
+    if (!(value >= DB_KEEPALIVE_MIN_MS)) {
+        console.warn(`SUPABASE_KEEPALIVE_MS=${JSON.stringify(raw)} is not 0 or a whole number of milliseconds `
+            + `of at least ${DB_KEEPALIVE_MIN_MS}; using the default (${DB_KEEPALIVE_DEFAULT_MS} ms).`);
+        return DB_KEEPALIVE_DEFAULT_MS;
+    }
+    return Math.min(value, 2 ** 31 - 1);
+})();
+// How much later than two intervals the last good read may be before
+// /health/db reports the keep-alive as stalled (one read can take ~25s).
+const DB_KEEPALIVE_SLACK_MS = 60 * 1000;
+
 // Waits before the second and third attempt of a failed read.
 const DB_READ_RETRY_DELAYS_MS = [200, 600];
 
@@ -161,6 +191,29 @@ async function dbRead(what, buildQuery) {
             throw new DbReadError(`Supabase read failed (${what}): ${error.message}`, retryable);
         }
         await sleep(DB_READ_RETRY_DELAYS_MS[attempt]);
+    }
+}
+
+/** When the keep-alive last reached the database and whether it worked; null before the first try. */
+let lastDbPing = null;
+// The keep-alive timer, set once the server is listening when it is on.
+let keepAlive = null;
+
+// True while a keep-alive read is out, so a slow database never stacks them.
+let pingInFlight = false;
+
+/** One keep-alive read (see DB_KEEPALIVE_MS). Never throws: a failure is logged and shown on /health. */
+async function pingDatabase() {
+    if (pingInFlight) return;
+    pingInFlight = true;
+    try {
+        await dbRead('keep-alive', () => supabase.from('games').select('id').limit(1));
+        lastDbPing = { at: new Date().toISOString(), ok: true };
+    } catch (err) {
+        lastDbPing = { at: new Date().toISOString(), ok: false };
+        console.error(`Supabase keep-alive failed: ${err.message}`);
+    } finally {
+        pingInFlight = false;
     }
 }
 
@@ -280,8 +333,23 @@ app.get('/', (req, res) => {
 
 app.get('/health', (req, res) => {
     // `persistence` is false when the server runs without the Supabase
-    // service key: it answers, but saves and restores nothing.
-    res.json({ ok: true, rooms: rooms.size, uptime: process.uptime(), persistence: !!supabase });
+    // service key: it answers, but saves and restores nothing. `dbPing` is
+    // the last keep-alive ({ at, ok }, null before the first or when it is
+    // off). A failed ping does not make the server unhealthy: restarting it
+    // would not bring the database back.
+    res.json({ ok: true, rooms: rooms.size, uptime: process.uptime(), persistence: !!supabase, dbPing: lastDbPing });
+});
+
+// For an outside uptime monitor: 200 while the keep-alive is working; 503
+// when there is no database, the keep-alive is off, it has not succeeded
+// yet, its last read failed, or its last read is more than two intervals old.
+// Railway's deploy healthcheck stays on /health, which ignores the database.
+app.get('/health/db', (req, res) => {
+    const keepAliveMs = supabase ? DB_KEEPALIVE_MS : 0;
+    const fresh = !!lastDbPing
+        && Date.now() - Date.parse(lastDbPing.at) <= 2 * keepAliveMs + DB_KEEPALIVE_SLACK_MS;
+    const ok = keepAliveMs > 0 && !!lastDbPing?.ok && fresh;
+    res.status(ok ? 200 : 503).json({ ok, keepAliveMs, dbPing: lastDbPing });
 });
 
 const server = createServer(app);
@@ -1355,6 +1423,7 @@ async function shutdown(signal) {
     shuttingDown = true;
     console.log(`${signal} received: saving games before exit`);
     clearInterval(heartbeat);
+    clearInterval(keepAlive);
     await Promise.race([
         Promise.all([...rooms.values()].map(room => room.flushSaves())),
         sleep(SHUTDOWN_FLUSH_MS),
@@ -1394,6 +1463,14 @@ server.listen(PORT, () => {
     console.log(`MLB Showdown Game Server running on port ${server.address().port}`);
     if (supabase) {
         console.log(`Supabase: configured (${SUPABASE_URL})`);
+        if (DB_KEEPALIVE_MS > 0) {
+            console.log(`Supabase keep-alive: every ${DB_KEEPALIVE_MS / 1000} s`);
+            pingDatabase();
+            // unref: the keep-alive alone never keeps the process running.
+            keepAlive = setInterval(pingDatabase, DB_KEEPALIVE_MS).unref();
+        } else {
+            console.log('Supabase keep-alive: off');
+        }
     } else {
         console.warn('Supabase: not configured (no SUPABASE_SERVICE_KEY). Games are NOT saved and draft mode is unavailable.');
     }

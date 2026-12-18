@@ -25,11 +25,14 @@ export const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
  * Start the game server. `env` is merged over a baseline that picks a free
- * port and disables persistence. Resolves once the server is listening.
+ * port and disables persistence and the database keep-alive. Resolves once
+ * the server is listening.
  */
 export async function startServer(env = {}) {
     const child = spawn(process.execPath, [SERVER_ENTRY], {
-        env: { ...process.env, PORT: '0', SUPABASE_SERVICE_KEY: '', NODE_ENV: 'test', ...env },
+        // The keep-alive is off unless a test turns it on: its reads would
+        // land in the fake database's request log of whichever test is running.
+        env: { ...process.env, PORT: '0', SUPABASE_SERVICE_KEY: '', NODE_ENV: 'test', SUPABASE_KEEPALIVE_MS: '0', ...env },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
