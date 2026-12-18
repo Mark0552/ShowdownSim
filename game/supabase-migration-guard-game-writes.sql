@@ -54,8 +54,8 @@
 --   home_user_id, home_username, series_id, game_number, mode, password,
 --   created_at or pending_action; replace an away user who has already
 --   joined; touch the opponent's ready flag, lineup or ready-next flag. The
---   unused helpers startGame() and updateGameState() in lib/games.ts do
---   exactly these writes and will now be rejected; nothing calls them.
+--   legacy SQL function set_ready_for_next_game (still on the live database,
+--   writes pending_action, called by no client) is now refused as well.
 --
 -- SERIES: what a browser session may still do on UPDATE
 --   * home_wins, away_wins, status, starter_offset, reliever_history: free,
@@ -63,8 +63,10 @@
 --     starter_offset effect in GamePage.tsx).
 --   * winner_user_id: null or one of the two users on the series row.
 --   * away_user_id / away_username: only to fill an empty away seat, and only
---     with a user who already plays in one of the series' games (joinGame's
---     series mirror and the backfill in ensureNextSeriesGame).
+--     with a user who already plays in one of the series' games (the backfill
+--     in ensureNextSeriesGame). joinGame's series mirror would pass too, but
+--     the live UPDATE policy hides the row from a joiner whose away seat is
+--     still empty, so it changes nothing (an existing gap; see CLAUDE.md).
 --   Everything else on the row (home_user_id, home_username, best_of, mode,
 --   created_at, the unused lineup columns) is read-only. INSERT and DELETE
 --   are not guarded.
@@ -288,14 +290,19 @@ create trigger series_guard_client_update
 commit;
 
 -- -----------------------------------------------------------------------------
--- Smoke test after applying (SQL editor; rolls itself back)
+-- Smoke test after applying (SQL editor, as postgres; rolls itself back)
 -- -----------------------------------------------------------------------------
--- Replace the two placeholders with a finished game's id and one of its
--- players' ids. Expect: ERROR 42501 "games.winner_user_id cannot be changed
--- by a client while the game is finished".
+-- Replace the placeholders with a finished game's id and one of its players'
+-- ids. The update clears the winner, so it is a real change whoever won: the
+-- guard ignores a write that sets a column to the value it already has.
+-- Expect: ERROR 42501 "games.winner_user_id cannot be changed by a client
+-- while the game is finished". The error aborts the transaction, so nothing
+-- is kept; finish with the rollback (the SQL editor may need it run again).
+-- Run it with write access: a read-only session cannot SET ROLE or update,
+-- and fails with its own errors, one of them also 42501.
 --
 --   begin;
 --   set local role authenticated;
 --   select set_config('request.jwt.claims', '{"sub":"<PLAYER-UUID>","role":"authenticated"}', true);
---   update public.games set winner_user_id = '<PLAYER-UUID>' where id = '<GAME-UUID>';
+--   update public.games set winner_user_id = null where id = '<GAME-UUID>';
 --   rollback;
